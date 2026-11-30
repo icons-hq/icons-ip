@@ -70,7 +70,9 @@ begin
   if types is null or cardinality(types) < 10 then raise exception 'notifications_type_check_unreadable: %', definition; end if;
   if not 'order_out_for_delivery' = any(types) then types := types || 'order_out_for_delivery'::text; end if;
   alter table public.notifications drop constraint notifications_type_check;
-  execute format('alter table public.notifications add constraint notifications_type_check check (type = any (%L::text[]))', types);
+  -- 다른 migration과 같은 모양(array['a', 'b', ...])으로 다시 만든다 — 다음 migration도 같은 방법으로 목록을 읽을 수 있게.
+  execute format('alter table public.notifications add constraint notifications_type_check check (type = any (array[%s]))',
+    (select string_agg(quote_literal(t), ', ' order by ordinality) from unnest(types) with ordinality t));
 end $$;
 
 -- 커밋 때(지연 제약 트리거) 판단한다: 한 번의 기록에 배송 출발과 배달완료가 함께 오면(조회 간격 사이에 배달까지 끝난 경우) 이미 늦은 안내라
