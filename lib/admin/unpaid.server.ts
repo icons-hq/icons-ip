@@ -40,6 +40,38 @@ interface DepositRow {
 }
 
 /**
+ * 입금 내역이 제안한 주문의 금액과 주문번호(주문 id → 값). 금액은 화면이 "입금액이 주문 금액과 다르다"를 말하고 금액이 다른
+ * 이유를 받을지 가리는 데, 주문번호는 확정한 뒤 결과 한 줄이 어느 주문인지 말하는 데만 쓴다 — 확정할 때의 판정은
+ * DB(admin_confirm_bank_deposit)가 같은 두 금액으로 다시 한다.
+ * 지금 쪽 목록에 있는 주문은 그 줄의 값을 쓰고, 없는 주문만 따로 읽는다(주문 조회 권한으로 읽는 읽기 전용 조회).
+ * 읽지 못한 주문은 비워 둔다 — 그 줄은 입금 제안의 확신도('주문코드 일치 · 금액 다름')로 가리고 입금확인코드로 가리킨다.
+ */
+async function suggestedOrderFacts(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  rows: readonly UnpaidRow[],
+  depositRows: readonly DepositRow[],
+): Promise<Map<string, { total: number | null; orderNumber: string | null }>> {
+  const facts = new Map<string, { total: number | null; orderNumber: string | null }>();
+  const fact = (total: unknown, orderNumber: unknown) => ({
+    total: typeof total === 'number' && Number.isSafeInteger(total) ? total : null,
+    orderNumber: typeof orderNumber === 'string' && orderNumber ? orderNumber : null,
+  });
+  const wanted = new Set(depositRows.map((row) => row.suggested_order_id).filter((id): id is string => Boolean(id)));
+  if (wanted.size === 0) return facts;
+  for (const row of rows) if (wanted.has(row.order_id)) facts.set(row.order_id, fact(row.total, row.order_number));
+  const missing = [...wanted].filter((id) => !facts.has(id));
+  if (missing.length === 0) return facts;
+  try {
+    const { data, error } = await supabase.from('orders').select('id,total,order_number').in('id', missing);
+    if (error) return facts;
+    for (const row of (data ?? []) as { id?: unknown; total?: unknown; order_number?: unknown }[]) {
+      if (typeof row.id === 'string') facts.set(row.id, fact(row.total, row.order_number));
+    }
+  } catch { /* 주문을 못 읽어도 목록은 그대로 보인다. */ }
+  return facts;
+}
+
+/**
  * 미입금 무통장 주문 목록.
  *
  * staff RLS만으로는 주문·품목·프로필을 한 번에 읽을 수 없어 전용 RPC를 쓴다.
@@ -70,7 +102,9 @@ export async function getAdminUnpaidOrders(
   if (depositError) throw new Error(`Failed to load bank deposits: ${depositError.message}`);
 
   const rows = (data ?? []) as UnpaidRow[];
-  const deposits: AdminBankDepositRow[] = ((depositData ?? []) as DepositRow[]).map((row) => ({
+  const depositRows = (depositData ?? []) as DepositRow[];
+  const suggestedOrders = await suggestedOrderFacts(supabase, rows, depositRows);
+  const deposits: AdminBankDepositRow[] = depositRows.map((row) => ({
     id: row.deposit_id,
     source: row.source,
     externalId: row.external_id,
@@ -81,6 +115,8 @@ export async function getAdminUnpaidOrders(
     suggestedOrderId: row.suggested_order_id,
     suggestedOrderCode: row.suggested_order_code,
     suggestedConfidence: normalizeBankDepositConfidence(row.suggested_confidence),
+    suggestedOrderTotal: row.suggested_order_id ? suggestedOrders.get(row.suggested_order_id)?.total ?? null : null,
+    suggestedOrderNumber: row.suggested_order_id ? suggestedOrders.get(row.suggested_order_id)?.orderNumber ?? null : null,
   }));
   const unpaid: AdminUnpaidOrderRow[] = rows.map((row) => ({
     id: row.order_id,

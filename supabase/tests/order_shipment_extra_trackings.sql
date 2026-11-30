@@ -134,7 +134,8 @@ select pg_temp.xt_error(format('select public.admin_add_shipment_extra_tracking(
 select pg_temp.xt_error(format('select public.admin_add_shipment_extra_tracking(%L,%L,%L,%L,%L)',pg_temp.xt_id(4,3),'hanjin','XT30000002','중복',pg_temp.xt_id(5,2)),'extra_tracking_duplicate');
 select pg_temp.xt_error(format('select public.admin_add_shipment_extra_tracking(%L,%L,%L,%L,%L)',pg_temp.xt_id(4,3),'hanjin','XT30000001','대표',pg_temp.xt_id(5,3)),'extra_tracking_is_representative');
 select pg_temp.xt_error(format('select public.admin_add_shipment_extra_tracking(%L,%L,%L,%L,%L)',pg_temp.xt_id(4,3),'epost','XT20000001','다른 고객 번호',pg_temp.xt_id(5,4)),'tracking_number_in_use');
-select pg_temp.xt_error(format('select public.admin_add_shipment_extra_tracking(%L,%L,%L,%L,%L)',pg_temp.xt_id(4,3),'hanjin','XT30000004','  ',pg_temp.xt_id(5,5)),'extra_tracking_reason_required');
+-- 사유는 선택이다(20261128100000). 500자를 넘는 글만 거절한다. 빈 사유로 더하고 지우는 길은 shipment_tracking_pack_reason_optional.sql이 본다.
+select pg_temp.xt_error(format('select public.admin_add_shipment_extra_tracking(%L,%L,%L,%L,%L)',pg_temp.xt_id(4,3),'hanjin','XT30000004',repeat('가',501),pg_temp.xt_id(5,5)),'extra_tracking_reason_required');
 select pg_temp.xt_error(format('select public.admin_add_shipment_extra_tracking(%L,%L,%L,%L,%L)',pg_temp.xt_id(4,3),'hanjin','12','형식',pg_temp.xt_id(5,6)),'invalid_tracking_input');
 -- 발송 전 배송 건에는 붙이지 않는다(대표 운송장이 먼저다).
 select pg_temp.xt_error(format('select public.admin_add_shipment_extra_tracking(%L,%L,%L,%L,%L)',pg_temp.xt_id(4,4),'epost','XT40000002','발송 전',pg_temp.xt_id(5,7)),'order_not_shipped');
@@ -148,7 +149,7 @@ reset role;
 select id as gimpo_extra from public.order_shipment_extra_trackings where shipment_id=pg_temp.xt_id(4,3) \gset
 set local role authenticated;
 select pg_temp.xt_as(2);
-select pg_temp.xt_error(format('select public.admin_remove_shipment_extra_tracking(%L,%L,%L)',:'gimpo_extra','',pg_temp.xt_id(5,9)),'extra_tracking_reason_required');
+select pg_temp.xt_error(format('select public.admin_remove_shipment_extra_tracking(%L,%L,%L)',:'gimpo_extra',repeat('가',501),pg_temp.xt_id(5,9)),'extra_tracking_reason_required');
 select pg_temp.xt_assert((public.admin_remove_shipment_extra_tracking(:'gimpo_extra','회신 오기 정정',pg_temp.xt_id(5,10)))->>'status'='removed','logistics removes extra');
 select pg_temp.xt_assert((public.admin_remove_shipment_extra_tracking(:'gimpo_extra','회신 오기 정정',pg_temp.xt_id(5,10)))->>'status'='unchanged','removal replays');
 select pg_temp.xt_error(format('select public.admin_remove_shipment_extra_tracking(%L,%L,%L)',:'gimpo_extra','다시',pg_temp.xt_id(5,11)),'extra_tracking_not_found');

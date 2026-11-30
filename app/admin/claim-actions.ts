@@ -154,14 +154,14 @@ function rpcErrorMessage(message: string | null | undefined, fallback: string) {
   if (value.includes('origin_collection_required')) return '출고지별 회수 확인에서 각 배송 건의 입고를 기록해주세요.';
   if (value.includes('claim_return_address_required')) return '회수 주소가 없는 상품이 있습니다. 상품의 반품/교환지를 고르거나 출고지 설정에 반품 주소를 등록한 뒤 다시 진행해주세요.';
   if (value.includes('claim_collection_bundle_required')) return '반품지가 둘 이상인 배송 건입니다. 반품지별 회수 확인에서 도착한 곳을 골라 확인해주세요.';
-  if (value.includes('claim_collection_conflict')) return '이미 다른 근거로 회수 확인된 배송 건입니다. 이력을 확인해주세요.';
+  if (value.includes('claim_collection_conflict')) return '이미 회수를 확인한 배송 건인데 메모나 입고일이 그때와 다릅니다. 회수 기록을 확인해주세요.';
   /* 출고지시가 나간 발송 전 배송 건의 창고 보관 확인은 창고 회신 기록이 근거다(ADR-0046). */
   if (value.includes('claim_collection_warehouse_already_shipped') || value.includes('claim_collection_warehouse_reply_required')) return warehouseStopErrorMessage(value);
   if (value.includes('claim_collection_not_found')) return '이 클레임에 속한 회수 배송 건을 찾을 수 없습니다.';
-  if (value.includes('invalid_collection_evidence')) return '회수 확인 근거를 500자 이내로 입력해주세요.';
+  if (value.includes('invalid_collection_evidence')) return '회수 확인 메모는 500자 안으로 적어주세요.';
   if (value.includes('invalid_collection_received_on')) return '실제 입고일은 주문일부터 오늘 사이의 날짜로 입력해주세요.';
-  if (value.includes('invalid_reshipment_delivery_evidence')) return '교환품 배송완료 확인 근거를 500자 이내로 입력해주세요.';
-  if (value.includes('reshipment_delivery_conflict')) return '이미 기록된 배송완료 확인과 다릅니다. 담당자와 근거를 확인해주세요.';
+  if (value.includes('invalid_reshipment_delivery_evidence')) return '교환품 배송완료 메모는 500자 안으로 적어주세요.';
+  if (value.includes('reshipment_delivery_conflict')) return '이미 다른 담당자가 기록했거나 메모가 그때와 다릅니다. 배송완료 기록을 확인해주세요.';
   if (value.includes('claim_not_reshipped') || value.includes('claim_reshipment_not_dispatched')) return '재출고 운송장이 기록된 교환만 배송완료를 확인할 수 있습니다.';
   if (value.includes('order_not_cancelable') || value.includes('claim_not_cancelable')) return '발주확인 이후 주문은 취소를 승인할 수 없습니다. 배송·회수 상태와 접수 이력을 확인해주세요.';
   if (value.includes('withdrawal_deadline_expired')) {
@@ -215,7 +215,7 @@ function rpcErrorMessage(message: string | null | undefined, fallback: string) {
   if (value.includes('claim_not_held')) return '보류 상태가 아닙니다.';
   if (value.includes('claim_not_found')) return '클레임을 찾을 수 없습니다.';
   if (value.includes('claim_operational_fee_conflict')) return '다른 담당자가 먼저 금액을 바꿨습니다. 새로고침해 바뀐 금액을 확인한 뒤 다시 저장해주세요.';
-  if (value.includes('invalid_claim_operational_fee')) return '운영 확인액(0~1,000,000원)·비용 유형·비용 메모(1~500자)·확인 근거(1~1,000자)를 확인해주세요.';
+  if (value.includes('invalid_claim_operational_fee')) return '운영 확인액(0~1,000,000원)과 비용 유형을 확인해주세요. 비용 메모는 500자, 확인 근거는 1,000자 안으로 적습니다.';
   if (value.includes('unknown shipping carrier')) return '쓸 수 없는 택배사입니다. 택배사를 다시 골라주세요.';
   /* 운송장 등록 판정(SHP-030~032). 재출고·일괄 재출고 결과표가 같은 문구를 쓴다. */
   if (value.includes('tracking_number_in_use')) return '다른 주문의 배송 건(대표·추가 운송장 또는 교환 재출고)에 이미 등록된 운송장번호입니다. 교환품 상자의 운송장번호를 다시 확인해주세요.';
@@ -497,8 +497,8 @@ export async function recordOrderClaimCollectionAction(
   if (!normalized.ok) return { error: normalized.error };
 
   const supabase = await createClient();
-  /* 실제 입고일(1027T-033)은 입고 확인 때만 보낸다. 비우면 DB가 오늘로 적는다. 레거시에는 근거 열이 없어 받은 근거는
-     감사 기록에 남는다(선택). */
+  /* 실제 입고일(1027T-033)은 입고 확인 때만 보낸다. 비우면 DB가 오늘로 적는다. 화면에는 근거 칸이 없다 — 레거시에는 근거 열이 없어
+     적은 글이 감사 기록에만 남았다. 옛 양식이 보낸 근거가 있으면 그대로 넘기고, 없으면 null이다. */
   const { error } = await supabase.rpc('admin_record_order_claim_collection', {
     p_claim_id: normalized.value.claimId,
     p_stage: normalized.value.stage,
@@ -526,7 +526,8 @@ export async function recordOrderClaimOriginCollectionAction(
   if (!normalized.ok) return fail(normalized.error);
   const supabase = await createClient();
   /* 실제 입고일(1027T-033)을 함께 남긴다. 비우면 DB가 오늘로 적는다. 환급 기한은 모든 출고지 중 가장 늦은 입고일부터 센다.
-     반품지가 갈린 배송 건(회수 묶음, S36-040)은 묶음 키로, 아니면 지금까지의 배송 건 키로 부른다. */
+     반품지가 갈린 배송 건(회수 묶음, S36-040)은 묶음 키로, 아니면 지금까지의 배송 건 키로 부른다.
+     메모(p_evidence)는 선택이다. 비우면 빈 글로 보내고 DB가 빈 글로 남긴다(NULL이면 회수 완료 판정이 멈춘다). */
   const { bundleId } = normalized.value;
   const { data, error } = bundleId
     ? await supabase.rpc('admin_record_order_claim_collection_bundle', {

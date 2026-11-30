@@ -17,6 +17,20 @@ describe('배송지 수정 서버 경계', () => {
     mocks.access.mockResolvedValue(false); mocks.rpc.mockClear();
     expect(await changeOrderAddressAction(request)).toHaveProperty('error'); expect(mocks.rpc).not.toHaveBeenCalled();
   });
+  /* 변경 메모는 적지 않아도 된다(2026-11-27). 빈 글 그대로 보내고, DB가 빈 글로 돌려준 결과만 성공으로 본다. */
+  it('변경 메모 없이도 저장하고 빈 글로 보낸다', async () => {
+    const bare = { ...request, reason: '' };
+    mocks.rpc.mockResolvedValue({ data: { ...receipt, reason: '' }, error: null });
+    expect(await changeOrderAddressAction(bare)).toEqual({ receipt: { ...receipt, reason: '' } });
+    expect(mocks.rpc).toHaveBeenCalledWith('admin_change_order_address', expect.objectContaining({ p_operation_id: request.id, p_reason: '', p_customer_agreed: true }));
+    /* 보낸 메모와 다른 사유가 돌아오면 저장됐는지 모르는 것으로 본다. */
+    mocks.rpc.mockResolvedValue({ data: receipt, error: null });
+    expect(await changeOrderAddressAction(bare)).toMatchObject({ uncertain: true });
+    /* 500자를 넘는 메모는 DB에 묻지 않는다. */
+    mocks.rpc.mockClear();
+    expect(await changeOrderAddressAction({ ...request, reason: 'x'.repeat(501) })).toEqual({ error: '변경 메모는 500자 안으로 적어 주세요.' });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
   it('변경 경쟁은 입력 비교로 보내고 불확실한 전송·다른 본문 결과는 요청을 고정한다', async () => {
     mocks.rpc.mockResolvedValue({ error: { code: 'PT409' } }); expect(await changeOrderAddressAction(request)).toMatchObject({ conflict: true, uncertain: false });
     mocks.rpc.mockResolvedValue({ error: { code: '23505' } }); expect(await changeOrderAddressAction(request)).toMatchObject({ uncertain: true });

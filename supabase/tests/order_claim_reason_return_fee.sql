@@ -130,7 +130,7 @@ select pg_temp.rf_collect((pg_temp.rf_claim(1)).id);
 select pg_temp.rf_assert((pg_temp.rf_claim(1)).stage = 'collected'
  and (private.return_fee_deduction_plan((pg_temp.rf_claim(1)).id)) @> '{"applicable": true, "deductionAmount": 3000, "refundAmount": 37000}', 'full_return_planned_deduction');
 select pg_temp.rf_assert((select c->>'allowed' = 'true' and c->>'claimType' = 'return'
-  and c->'returnFee' = '{"enabled": true, "oneWayAmount": 3000, "partialReturn": false, "deductionAmount": 3000, "feeInvoiceOpen": false}'::jsonb
+  and c->'returnFee' = '{"enabled": true, "oneWayAmount": 3000, "partialReturn": false, "deductionAmount": 3000, "skipReason": null, "feeInvoiceOpen": false}'::jsonb
  from (select public.admin_order_claim_reason_context((pg_temp.rf_claim(1)).id) c) s), 'full_return_context_shows_deduction');
 -- 일괄 확인창(주문 전체 반품): 지금처럼 결제액 − 차감액이고 부분 반품 표시가 없다.
 select pg_temp.rf_assert((select r->>'refundAmount' = '37000' and r->>'refundBlocker' is null and not (r ? 'partialReturn')
@@ -209,7 +209,7 @@ select pg_temp.rf_assert((select r->>'refundAmount' = '6500' and r->>'refundBloc
   and (r->>'refundAmount')::bigint = (private.order_partial_return_plan((pg_temp.rf_claim(4)).id)->>'refundAmount')::bigint
  from (select pg_temp.rf_bulk(4) r) s), 'bulk_partial_return_shows_selected_share');
 select pg_temp.rf_assert((public.admin_order_claim_reason_context((pg_temp.rf_claim(4)).id))->'returnFee'
- @> '{"partialReturn": true, "deductionAmount": 3000}', 'partial_context_shows_deduction');
+ @> '{"partialReturn": true, "deductionAmount": 3000, "skipReason": null}', 'partial_context_shows_deduction');
 select pg_temp.rf_assert(pg_temp.rf_correct(4, 4, 'defect', '반품한 상품에 흠집이 있었어요')
  @> '{"changed": true, "claimType": "return", "fromReturnFeeDeduction": 3000, "toReturnFeeDeduction": 0}', 'partial_corrected');
 select pg_temp.rf_assert((select a.diff @> '{"partialReturn": true}' from public.audit_log a where a.id = pg_temp.rf_id('op', 4)), 'partial_correction_audited');
@@ -226,6 +226,9 @@ select pg_temp.rf_error('select pg_temp.rf_correct(4, 44, ''change_of_mind'', ''
 
 -- 5. 선물 주문 반품 정정: 보낸 분·받는 분 모두 선물 알림(일반 문구·/gifts/ 링크), 운영자 설명 원문·/orders/ 알림은 없다.
 select pg_temp.rf_auth(1);
+-- 정정 전: 단순 변심인데 반품배송비를 빼지 않는 이유(선물 주문)를 문맥이 싣는다(migration 20261128103000의 returnFee.skipReason).
+select pg_temp.rf_assert((public.admin_order_claim_reason_context(pg_temp.rf_id('claim', 5)))->'returnFee'
+ @> '{"enabled": true, "partialReturn": false, "deductionAmount": 0, "skipReason": "gift_order"}', 'gift_context_says_why_no_deduction');
 select pg_temp.rf_assert(pg_temp.rf_correct(5, 5, 'defect', '받는 분 사진으로 박스 파손 확인(수령인 통화)')
  @> '{"changed": true, "claimType": "return", "fromReturnFeeDeduction": 0, "toReturnFeeDeduction": 0}', 'gift_return_corrected');
 select pg_temp.rf_assert(not exists(select 1 from public.notifications where dedupe_key = 'claim:reason_changed:'||pg_temp.rf_id('op', 5))

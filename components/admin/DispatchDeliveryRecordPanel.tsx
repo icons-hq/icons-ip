@@ -28,7 +28,7 @@ import {
  * 주문 상세 없이 출고 전용 권한으로 연다 — 주문 상세를 열 수 없는 출고 전용 계정에게는 이 창이 유일한 길이다.
  * 하는 일은 주문 상세의 인계·수령 기록(ShipmentDeliveryPanel의 HandoffForm)과 같아(배송중·배송완료로 바뀌고 고객 앱 알림이 가며,
  * 배송완료는 청약철회·거래확정 기한이 시작된다) 칸 이름·시각의 처음 값·확인창·버튼 이름·상태 이름을 같은 곳(lib/admin/shipment-delivery-panel,
- * lib/admin/shipment-status-labels)에서 가져온다. 배송 방식 변경(고객 요청·배송비 동의)은 주문 상세의 배송 방식·인계 확인에 남는다.
+ * lib/admin/shipment-status-labels)에서 가져온다. 배송 방식 변경(고객 요청)은 주문 상세의 배송 방식·인계 확인에 남는다.
  * 템플릿 룩(ADR-0028) kit 부품만 쓴다.
  */
 const FIELDSET_CLASS = 'm-0 flex w-full min-w-0 flex-col gap-2.5 border-0 p-0';
@@ -45,7 +45,7 @@ export function dispatchDeliveryOperation(method: DeliveryMethod, status: Dispat
   return null;
 }
 
-/** 출고 기록은 실제 인계·수령 이력만 보여 준다. 배송 방식 변경 이력(고객 요청·배송비 동의)은 주문 상세에서 본다. */
+/** 출고 기록은 실제 인계·수령 이력만 보여 준다. 배송 방식 변경 이력(고객 요청)은 주문 상세에서 본다. */
 export function dispatchDeliveryHistory(history: readonly DeliveryHistory[]): DeliveryHistory[] {
   return history.filter((row) => (DELIVERY_OPERATIONS as readonly string[]).includes(row.kind));
 }
@@ -77,20 +77,22 @@ export function DispatchDeliveryRecordForm({ shipment, kind, reference, onSaved 
     <input type="hidden" name="shipmentId" value={shipment.shipmentId} /><input type="hidden" name="updatedAt" value={shipment.updatedAt} /><input type="hidden" name="kind" value={kind} />
     <fieldset disabled={pending || !shipment.preorderReady} className={FIELDSET_CLASS}>
       <legend className="sr-only">{copy.legend}</legend>
-      <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{copy.operator}</span><Input name="operatorName" maxLength={100} placeholder={copy.operatorPlaceholder} required /></label>
+      <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{copy.operator}</span><Input name="operatorName" maxLength={100} placeholder={copy.operatorPlaceholder} /></label>
       <div className={FIELD_CLASS}><Label htmlFor={`${fieldId}-occurred`}>{copy.occurredAt}</Label>
         <Input className="w-auto self-start" id={`${fieldId}-occurred`} type="datetime-local" name="occurredAt" value={occurredAt} onChange={(event) => setOccurredAt(event.target.value)} required /></div>
       {handoff ? <>
         <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.providerName}</span><Input name="providerName" maxLength={100} placeholder={RECORD_COPY.providerNamePlaceholder} required /></label>
         <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.providerPhone}</span><Input name="providerPhone" type="tel" maxLength={40} required /></label>
-        <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.handoffReference}</span><Textarea name="handoffReference" rows={2} maxLength={2000} placeholder={RECORD_COPY.handoffReferencePlaceholder} required /></label>
+        <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.handoffReference}</span><Textarea name="handoffReference" rows={2} maxLength={2000} placeholder={RECORD_COPY.handoffReferencePlaceholder} />
+          <span className={NOTE_CLASS}>{RECORD_COPY.optionalNote}</span></label>
       </> : <>
         <div className={FIELD_CLASS}><Label htmlFor={`${fieldId}-recipient`}>{RECORD_COPY.recipientKind}</Label>
           <NativeSelect className="w-full" id={`${fieldId}-recipient`} name="recipientKind" defaultValue={delegateAllowed ? '' : 'self'} required>
             {delegateAllowed ? <option value="" disabled>{RECORD_COPY.recipientUnchosen}</option> : null}
             <option value="self">{RECORD_COPY.recipientSelf}</option>{delegateAllowed ? <option value="delegate">{RECORD_COPY.recipientDelegate}</option> : null}
           </NativeSelect></div>
-        <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.receiptReference}</span><Textarea name="receiptReference" rows={2} maxLength={2000} placeholder={RECORD_COPY.receiptReferencePlaceholder} required /></label>
+        <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.receiptReference}</span><Textarea name="receiptReference" rows={2} maxLength={2000} placeholder={RECORD_COPY.receiptReferencePlaceholder} />
+          <span className={NOTE_CLASS}>{RECORD_COPY.optionalNote}</span></label>
         <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.receiptCode}</span><Input name="receiptCode" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={20} required />
           <span className={NOTE_CLASS}>{RECORD_COPY.receiptCodeNote}</span></label>
       </>}

@@ -128,8 +128,8 @@ export async function getAdminClaimConsoleData(
 ): Promise<AdminClaimConsoleData> {
   const pageSize = Math.min(Math.max(Math.trunc(options.pageSize ?? filters.pageSize ?? ADMIN_CLAIM_PAGE_SIZE) || ADMIN_CLAIM_PAGE_SIZE, 1), 100);
   const supabase = await createClient();
-  /* 화면에 보이는 요청번호(C00021)로 찾아도 되게, DB가 받는 값(21)으로 바꿔 보낸다. 목록과 단계별 건수가 같은 값을 쓴다. */
-  const query = adminClaimSearchQuery(filters.query, filters.field) || null;
+  /* 화면에 보이는 요청번호(C00021)는 바꾸지 않고 그대로 보낸다 — DB가 그 꼴을 요청번호 하나로 읽는다. 목록과 단계별 건수가 같은 값을 쓴다. */
+  const query = adminClaimSearchQuery(filters.query) || null;
 
   const [listResult, countResult] = await Promise.all([
     supabase.rpc('admin_search_order_claims_console', {

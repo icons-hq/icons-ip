@@ -1,3 +1,4 @@
+import { isCommerceNumber } from '../commerce-number';
 import { isUuid } from '../uuid';
 import { kstDateTimeText } from './list-export';
 
@@ -10,6 +11,8 @@ export interface AdminGiftFilters { state: AdminGiftState | null; query: string;
 export interface AdminGiftRow {
   id: string; state: AdminGiftState; senderName: string; recipientName: string | null; goodsLabel: string; quantity: number;
   createdAt: string; expiresAt: string; acceptedAt: string | null; orderId: string | null;
+  /** 연결 주문의 주문번호(고객에게 보이는 번호). 주문이 아직 없으면 null이다. */
+  orderNumber: string | null;
 }
 export interface AdminGiftData { rows: AdminGiftRow[]; total: number; page: number; pageSize: number; asOf: string; filters: AdminGiftFilters }
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -39,9 +42,12 @@ export function parseAdminGiftRow(value: unknown): AdminGiftRow | null {
     || typeof value.goodsLabel !== 'string' || value.goodsLabel.length > 45000 || !integer(value.quantity)
     || !instant(value.createdAt) || !instant(value.expiresAt) || value.acceptedAt !== null && !instant(value.acceptedAt)
     || value.orderId !== null && !isUuid(value.orderId) || value.state === 'ordered' && value.orderId === null) return null;
+  /* 주문번호 키가 없는 응답(번호를 싣기 전 조회)도 줄은 읽는다 — 화면이 링크 글자만 '주문 상세'로 돌려 말한다. 있으면 주문번호 모양이어야 하고, 주문이 없는 줄에는 있을 수 없다. */
+  const orderNumber = value.orderNumber ?? null;
+  if (orderNumber !== null && (!isCommerceNumber(orderNumber, 'order') || value.orderId === null)) return null;
   return { id: value.id, state: value.state as AdminGiftState, senderName: value.senderName, recipientName: value.recipientName as string | null,
     goodsLabel: value.goodsLabel, quantity: value.quantity, createdAt: value.createdAt, expiresAt: value.expiresAt,
-    acceptedAt: value.acceptedAt as string | null, orderId: value.orderId as string | null };
+    acceptedAt: value.acceptedAt as string | null, orderId: value.orderId as string | null, orderNumber: orderNumber as string | null };
 }
 export function parseAdminGiftRows(value: unknown, limit = 200): AdminGiftRow[] | null {
   if (!Array.isArray(value) || value.length > limit) return null;
@@ -54,5 +60,5 @@ export function parseAdminGiftData(value: unknown, filters: AdminGiftFilters): A
 }
 export function giftExportRows(rows: readonly AdminGiftRow[]) {
   return rows.map(row => [row.id, ADMIN_GIFT_STATE_LABELS[row.state], row.senderName, row.recipientName, row.goodsLabel, row.quantity,
-    kstDateTimeText(row.createdAt), kstDateTimeText(row.expiresAt), kstDateTimeText(row.acceptedAt), row.orderId]);
+    kstDateTimeText(row.createdAt), kstDateTimeText(row.expiresAt), kstDateTimeText(row.acceptedAt), row.orderNumber]);
 }

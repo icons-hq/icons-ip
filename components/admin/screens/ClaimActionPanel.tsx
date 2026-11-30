@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { startTransition, useActionState, useRef, useState, type ReactNode } from 'react';
 import { ADMIN_CANCELLATION_RECHECK_LABELS, adminOrderPanelHref } from '@/lib/admin/orders';
-import { adminClaimStageLabel, adminClaimTodayKst } from '@/lib/admin/claims';
+import { adminClaimReceivedOnLabel, adminClaimStageLabel, adminClaimTodayKst } from '@/lib/admin/claims';
 import { krw } from '@/lib/format';
 import { statusTone } from '@/lib/admin/status-tone';
 import { ADMIN_VOCABULARY as V, adminClaimCopy } from '@/lib/admin/vocabulary';
@@ -53,7 +53,7 @@ import { Label } from '@/components/admin/kit/ui/label';
 import { NativeSelect } from '@/components/admin/kit/ui/native-select';
 import { Textarea } from '@/components/admin/kit/ui/textarea';
 import { ChevronDown } from 'lucide-react';
-import { ClaimOriginCollection } from './ClaimOriginCollection';
+import { COLLECTION_CONFIRM_LOCKED, ClaimOriginCollection, collectionConfirmNext } from './ClaimOriginCollection';
 import { ClaimDefectiveStockChoice } from './ClaimDefectiveStockChoice';
 import { ClaimHoldControl } from '@/components/admin/ClaimHoldControl';
 import { BankTransferRefund } from '@/components/admin/BankTransferRefund';
@@ -262,6 +262,34 @@ export async function confirmClaimRejection(
   if (reason.length < 10 || reason.length > 200) return { confirmed: false, error: CLAIM_REJECTION_REASON_LENGTH_ERROR };
   const request = claimPanelConfirmRequest(claimRejectionConfirm({ claimType: input.claimType, reason, target: input.target }));
   return { confirmed: await confirm(request) === true, error: null };
+}
+
+/**
+ * 옛 방식(출고지 구분이 없는) 회수 요청의 [반송 상품 입고 확인] 확인창. 기록하면 환불 기한이 그 입고일부터 시작되고 고객에게 입고 알림이 가며
+ * 고칠 수 없다 — 출고지별 회수 확인(originCollectionConfirmRequest)과 같은 문장으로 요청번호·입고일·다음에 일어나는 일을 한 번 보여 준다.
+ * 입고일은 누르는 시점에 양식에 적힌 값이다.
+ */
+export function claimLegacyCollectionConfirm(input: { claimType: OrderClaimType; receivedOn: string; target?: ClaimConfirmTarget }): ClaimPanelConfirm {
+  const target = input.target ?? {};
+  const day = input.receivedOn ? adminClaimReceivedOnLabel(input.receivedOn) : '오늘';
+  return {
+    title: confirmTitle(target, '반송 상품 입고를 확인할까요?'),
+    confirmLabel: '입고 확인',
+    message: confirmBody(target, `반송 상품을 ${day} 입고로 기록합니다.`, collectionConfirmNext(input.claimType, 'whole'), COLLECTION_CONFIRM_LOCKED),
+  };
+}
+
+/**
+ * 입고 확인의 확인 한 번. 운영자가 돌아가면 false라 보내지 않는다 — true일 때만 입고를 보낸다.
+ * 확인창은 전환(startTransition) 밖에서 먼저 받는다. 전환 안에서 부르면 확인창이 뜨지 않고 멈춘다.
+ */
+export async function confirmLegacyCollection(
+  input: { claimType: OrderClaimType; receivedOn: unknown; target?: ClaimConfirmTarget },
+  confirm: ClaimPanelConfirmer = adminConfirm,
+): Promise<boolean> {
+  const receivedOn = typeof input.receivedOn === 'string' ? input.receivedOn : '';
+  const request = claimPanelConfirmRequest(claimLegacyCollectionConfirm({ claimType: input.claimType, receivedOn, target: input.target }));
+  return await confirm(request) === true;
 }
 
 /**
@@ -703,6 +731,13 @@ export function ClaimActionPanel({
     setRejectError(error);
     if (confirmed) send(formData);
   };
+  /* 옛 방식 회수의 [반송 상품 입고 확인]. 환불 기한이 그 입고일부터 시작되고 고객 알림이 가며 고칠 수 없어, 출고지별 회수 확인처럼 확인창을 먼저 받는다.
+     확인은 전환 밖에서 받고(전환 안의 확인창은 뜨지 않고 멈춘다), 확인한 제출만 send로 보낸다. 입고일은 누른 시점의 값이다. */
+  const submitLegacyCollection = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter ?? null);
+    if (await confirmLegacyCollection({ claimType, receivedOn: formData.get('receivedOn'), target })) send(formData);
+  };
   /* 수단은 원장 기록 → 결제 provider 순으로 정해진다. 정해지지 않은 결제(Korpay)만
      운영자가 고른다. 서버 액션이 같은 규칙으로 다시 검사한다. */
   const fixedRefundMethod = recordedRefundMethod ?? orderClaimRefundMethodForProvider(paymentProvider);
@@ -896,7 +931,7 @@ export function ClaimActionPanel({
 
   const legacyCollection = <>
     {canCollect ? (
-        <form action={panelAction} className={FORM_CLASS}>
+        <form action={ignoreUnconfirmedClaimSubmit} className={FORM_CLASS} onSubmit={submitLegacyCollection}>
           <PanelActionField kind="collection" />
           <input name="claimId" type="hidden" value={claimId} />
           <input name="claimType" type="hidden" value={claimType} />
@@ -904,11 +939,6 @@ export function ClaimActionPanel({
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`claim-legacy-received-${claimId}`}>실제 입고일</Label>
             <Input className="w-full sm:w-44" defaultValue={today} disabled={pending} id={`claim-legacy-received-${claimId}`} max={today} name="receivedOn" required type="date" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`claim-legacy-evidence-${claimId}`}>회수 확인 근거 (선택)</Label>
-            <Textarea disabled={pending} id={`claim-legacy-evidence-${claimId}`} maxLength={500} name="evidence" placeholder="창고 회신 번호와 반송 상품·수량 대조 결과" rows={2} />
-            <p className={HINT_CLASS}>적은 근거는 처리 이력(감사 기록)에 남습니다.</p>
           </div>
           <Button className="w-fit" disabled={pending} size="sm" type="submit">
             반송 {V.goods} 입고 확인

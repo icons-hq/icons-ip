@@ -169,7 +169,8 @@ select public.admin_update_shipment_status(pg_temp.ti_id('shipment',24),'shippin
 select pg_temp.ti_assert(pg_temp.ti_state(24)='shipping:230000000023','a canceled order no longer owns its number');
 
 -- 2-1. 중복 확인 후 등록(리뷰 2): 판정이 거절한 같은 상자를 운영자가 사유와 함께 등록한다. 형식 검사는 그대로이고 승인·감사가 남는다.
-select pg_temp.ti_error(format('select public.admin_register_shipment_tracking_duplicate(%L,%L,%L,%L)',pg_temp.ti_id('shipment',25),'hanjin','100000000001','  '),'tracking_duplicate_reason_required');
+-- 사유는 선택이다(20261128100000). 500자를 넘는 글만 거절한다. 빈 사유로 등록되는 길은 shipment_tracking_pack_reason_optional.sql이 본다.
+select pg_temp.ti_error(format('select public.admin_register_shipment_tracking_duplicate(%L,%L,%L,%L)',pg_temp.ti_id('shipment',25),'hanjin','100000000001',repeat('가',501)),'tracking_duplicate_reason_required');
 select pg_temp.ti_error(format('select public.admin_register_shipment_tracking_duplicate(%L,%L,%L,%L)',pg_temp.ti_id('shipment',25),'hanjin','AB12345678','같은 상자 확인'),'tracking_number_format_mismatch');
 select pg_temp.ti_error(format('select public.admin_register_shipment_tracking_duplicate(%L,%L,%L,%L)',pg_temp.ti_id('shipment',25),'hanjin','250000000025','같은 상자 확인'),'tracking_duplicate_not_needed');
 select pg_temp.ti_error(pg_temp.ti_dispatch(25,'hanjin','100000000001'),'tracking_number_in_use');
@@ -228,7 +229,7 @@ select shipment_number as s13_number from public.order_shipments where id=pg_tem
 create function pg_temp.ti_swap(expected text,other text,expected_other text,reason text) returns text language sql as $$
  select format('select public.admin_swap_shipment_trackings(%L,%L,%L,%L,%L)',pg_temp.ti_id('shipment',2),expected,other,expected_other,reason);
 $$;
-select pg_temp.ti_error(pg_temp.ti_swap('200000000002',:'s13_number','TIABC12345','  '),'tracking_swap_reason_required');
+select pg_temp.ti_error(pg_temp.ti_swap('200000000002',:'s13_number','TIABC12345',repeat('가',501)),'tracking_swap_reason_required');
 select pg_temp.ti_error(pg_temp.ti_swap('200000000002',:'s13_number','TIABC99999','창고 회신 뒤바뀜'),'shipment_tracking_changed');
 select pg_temp.ti_error(pg_temp.ti_swap('200000000002',pg_temp.ti_id('shipment',7)::text,'-','창고 회신 뒤바뀜'),'order_not_shipped');
 select public.admin_swap_shipment_trackings(pg_temp.ti_id('shipment',2),'2000-0000-0002',:'s13_number','tiabc12345','창고 회신 뒤바뀜') as swapped \gset

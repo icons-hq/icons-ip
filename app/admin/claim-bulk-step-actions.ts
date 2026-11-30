@@ -194,7 +194,7 @@ async function referencesOf(supabase: Supabase, claimIds: readonly string[]) {
 }
 
 /**
- * 일괄 회수 확인. 요청마다 확인창에서 고른 출고지를 공통 실제 입고일·근거로 하나씩 확인한다. 레거시 회수(출고지별
+ * 일괄 회수 확인. 요청마다 확인창에서 고른 출고지를 공통 실제 입고일·메모(선택)로 하나씩 확인한다. 레거시 회수(출고지별
  * 회수 이전 요청)는 요청 전체 입고 확인 한 번이다. 실행 직전에 다시 읽어 이미 확인된 출고지는 건너뛴다.
  */
 export async function runOrderClaimBulkCollectionsAction(input: unknown): Promise<AdminClaimBulkState> {
@@ -215,7 +215,7 @@ export async function runOrderClaimBulkCollectionsAction(input: unknown): Promis
       if (plan.blocker) return { ok: false, excluded: true, message: plan.blocker };
 
       if (context.collectionPolicy === 'legacy') {
-        /* 레거시 회수에는 근거 열이 없어 공통 근거를 감사 기록에 남긴다(같은 단건 경로). */
+        /* 레거시 회수에는 메모를 남길 열이 없어, 적은 메모는 감사 기록에 남는다(같은 단건 경로). 비우면 아무것도 남기지 않는다. */
         const state = await recordOrderClaimCollectionAction({}, form({ claimId: item.claimId, claimType, stage: 'collected', receivedOn, evidence }));
         return state.error ? { ok: false, message: state.error } : { ok: true, message: `입고를 확인했습니다(실제 입고일 ${adminClaimReceivedOnLabel(receivedOn)}).` };
       }

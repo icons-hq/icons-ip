@@ -106,7 +106,7 @@ function RefundPanel({ identity, scope, stage }: { identity: BankRefundIdentity;
     });
     return () => { active = false; };
   }, [identity, reload, scope, stage]);
-  useAdminLeaveGuard({ dirty, message: '적던 근거와 메모는 저장되지 않고 사라집니다. 화면을 나갈까요?' });
+  useAdminLeaveGuard({ dirty, message: '적던 증빙과 메모는 저장되지 않고 사라집니다. 화면을 나갈까요?' });
 
   function clearRecovery() { try { sessionStorage.removeItem(key); } catch {} setRecovery(null); dispatched.current = null; setCanRetry(false); }
   function accept(receipt: BankRefundReceipt, original: BankRefundRecovery, notice?: string) {
@@ -132,10 +132,12 @@ function RefundPanel({ identity, scope, stage }: { identity: BankRefundIdentity;
     /* 시각은 버튼을 누른 이때 정한다. 확인창은 이 시각과 금액을 보여 주고, 다시 보낼 때도 같은 값을 보낸다. */
     const occurredAt = bankRefundOccurredAt({ custom: draft.customTime ? draft.occurredAt : null, now: new Date(), notBefore: bankRefundNotBefore(context, nextKind) });
     /* 확인 체크는 없앴다 — 화면이 true를 보낸다(DB 인자 p_confirmed 그대로). 체크가 하던 말은 아래 확인창이 한다. */
+    /* 이 단계에 보이는 칸의 글만 보낸다. 칸이 없는 근거·메모는 빈 글('')로 보낸다 — 송금 완료의 송금 증빙만 꼭 적는다. */
+    const shown = bankRefundFields(nextKind, context);
     const original = normalizeBankRefundRequest({ ...identity, version: 1, operationId: crypto.randomUUID(),
-      revision: context.revision, amount: context.amount, kind: nextKind, evidence: draft.evidence.trim(), note: draft.note.trim(),
+      revision: context.revision, amount: context.amount, kind: nextKind, evidence: shown.evidence ? draft.evidence.trim() : '', note: shown.note ? draft.note.trim() : '',
       occurredAt: occurredAt ?? '', confirmed: true });
-    if (!original) { setError(bankRefundFields(nextKind, context).missing); return; }
+    if (!original) { setError(shown.missing); return; }
     busy.current = true;
     let confirmed = false;
     try { confirmed = await adminConfirm(bankRefundConfirm(context, nextKind, original.occurredAt)); } catch { confirmed = false; }
@@ -228,9 +230,10 @@ function RefundPanel({ identity, scope, stage }: { identity: BankRefundIdentity;
           <div className="flex flex-wrap items-center gap-2"><span>지금</span>
             <button className={OUTLINE} data-slot="button" type="button" onClick={() => setDraft(previous => ({ ...previous, customTime: true }))}>{BANK_REFUND_CUSTOM_TIME_LABEL}</button></div>
         </div>}
-        <label className={FIELD}><span className={FIELD_LABEL}>{fields.evidence}</span><input className="w-full" required minLength={2} maxLength={300} value={draft.evidence} onChange={event => setDraft(previous => ({ ...previous, evidence: event.target.value }))} placeholder={fields.evidenceExample} /></label>
-        <label className={FIELD}><span className={FIELD_LABEL}>{fields.note}</span><input className="w-full" required minLength={2} maxLength={300} value={draft.note} onChange={event => setDraft(previous => ({ ...previous, note: event.target.value }))} placeholder={fields.noteExample} /></label>
-        <p className="text-xs text-muted-foreground">{fields.kept} 계좌번호·예금주는 적지 마세요.</p>
+        {/* 꼭 적는 글은 송금 완료의 송금 증빙 하나다. 환불 메모는 비워도 되고, 다시 볼 길이 없는 근거 칸은 그리지 않는다(칸 이름이 null). */}
+        {fields.evidence ? <label className={FIELD}><span className={FIELD_LABEL}>{fields.evidence}</span><input className="w-full" required minLength={2} maxLength={300} value={draft.evidence} onChange={event => setDraft(previous => ({ ...previous, evidence: event.target.value }))} placeholder={fields.evidenceExample} /></label> : null}
+        {fields.note ? <label className={FIELD}><span className={FIELD_LABEL}>{fields.note}</span><input className="w-full" maxLength={300} value={draft.note} onChange={event => setDraft(previous => ({ ...previous, note: event.target.value }))} placeholder={fields.noteExample} /></label> : null}
+        {fields.kept ? <p className="text-xs text-muted-foreground">{fields.kept} 계좌번호·예금주는 적지 마세요.</p> : null}
       </fieldset>
       {!showRecovery ? <button className={`${PRIMARY} w-fit`} data-slot="button" type="submit" disabled={locked}>{sending ? '기록하는 중…' : BANK_REFUND_LABELS[kind]}</button> : null}
     </form> : null}

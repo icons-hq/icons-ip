@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BANK_DEPOSIT_MISMATCH_REASON_LABEL,
   adminUnpaidAttemptStateLabel,
   adminUnpaidHref,
   adminUnpaidStateFilterOptions,
+  bankDepositAmountMismatch,
   normalizeAdminUnpaidFilters,
+  normalizeAdminUnpaidOptionalNote,
   normalizeAdminUnpaidReasonForm,
 } from './unpaid';
 
@@ -69,6 +72,42 @@ describe('normalizeAdminUnpaidReasonForm', () => {
   it('주문이 없으면 근거를 보기 전에 멈춘다', () => {
     expect(normalizeAdminUnpaidReasonForm(form({ memo: '충분히 긴 메모' }), 'memo', '메모 필요'))
       .toEqual({ ok: false, error: '주문을 찾을 수 없습니다.' });
+  });
+});
+
+/* 기한 연장 사유·입금 내역 연결 메모는 적지 않아도 된다(2026-11-27). 남은 조건은 길이 상한뿐이고 DB도 같은 상한만 본다. */
+describe('normalizeAdminUnpaidOptionalNote', () => {
+  it('비어 있거나 칸이 없으면 빈 글로 받는다', () => {
+    for (const value of [null, '', '    ']) expect(normalizeAdminUnpaidOptionalNote(value, '길다')).toEqual({ ok: true, value: '' });
+  });
+
+  it('적은 글은 앞뒤 공백만 다듬고 길이 하한 없이 받는다', () => {
+    expect(normalizeAdminUnpaidOptionalNote('  일치 ', '길다')).toEqual({ ok: true, value: '일치' });
+    expect(normalizeAdminUnpaidOptionalNote('가'.repeat(200), '길다')).toEqual({ ok: true, value: '가'.repeat(200) });
+  });
+
+  it('200자를 넘으면 받은 안내 문구로 거절한다', () => {
+    expect(normalizeAdminUnpaidOptionalNote('가'.repeat(201), '메모는 200자 안으로 적어주세요.')).toEqual({ ok: false, error: '메모는 200자 안으로 적어주세요.' });
+  });
+});
+
+/* 입금액이 주문 금액과 다를 때만 '금액이 다른 이유'를 받는다. DB(admin_confirm_bank_deposit)와 같은 기준: 입금액 ≠ 주문 금액. */
+describe('bankDepositAmountMismatch', () => {
+  it('주문 금액을 읽었으면 두 금액을 비교한다(확신도보다 금액이 먼저다)', () => {
+    expect(bankDepositAmountMismatch({ amount: 23000, suggestedOrderTotal: 23000, suggestedConfidence: 'code_amount' })).toBe(false);
+    expect(bankDepositAmountMismatch({ amount: 1000, suggestedOrderTotal: 43000, suggestedConfidence: 'code' })).toBe(true);
+    expect(bankDepositAmountMismatch({ amount: 23000, suggestedOrderTotal: 23000, suggestedConfidence: 'code' })).toBe(false);
+    expect(bankDepositAmountMismatch({ amount: 23000, suggestedOrderTotal: 20000, suggestedConfidence: 'amount_name' })).toBe(true);
+  });
+
+  it('주문 금액을 읽지 못했으면 입금 제안의 확신도(주문코드 일치 · 금액 다름)로 가린다', () => {
+    for (const suggestedOrderTotal of [null, undefined]) {
+      expect(bankDepositAmountMismatch({ amount: 23000, suggestedOrderTotal, suggestedConfidence: 'code' })).toBe(true);
+      expect(bankDepositAmountMismatch({ amount: 23000, suggestedOrderTotal, suggestedConfidence: 'code_amount' })).toBe(false);
+      expect(bankDepositAmountMismatch({ amount: 23000, suggestedOrderTotal, suggestedConfidence: 'amount_name' })).toBe(false);
+      expect(bankDepositAmountMismatch({ amount: 23000, suggestedOrderTotal, suggestedConfidence: null })).toBe(false);
+    }
+    expect(BANK_DEPOSIT_MISMATCH_REASON_LABEL).toBe('금액이 다른 이유');
   });
 });
 

@@ -34,7 +34,8 @@ export async function readShippingCollectEventOperationAction(context: ShippingC
   } catch (error) { unstable_rethrow(error);return { ok: false, error: '저장됐는지 확인하지 못했습니다. 잠시 뒤 [저장됐는지 확인]을 다시 눌러주세요.' }; }
 }
 export async function saveShippingCollectEventAction(value: ShippingCollectEventRequest): Promise<ShippingCollectEventResult<ShippingCollectEventReceipt>> {
-  const request = parseShippingCollectEventRequest(value);if (!request) return { ok: false, error: '기록 종류·금액·발생 시각·수납·반환한 곳·증빙 번호·확인한 내용을 모두 적어주세요.' };
+  /* '확인한 내용'은 선택이다(migration 20261128101000). 수납·반환한 곳과 증빙 번호는 시스템 밖에서 움직인 돈의 자료라 필수다. */
+  const request = parseShippingCollectEventRequest(value);if (!request) return { ok: false, error: '기록 종류·금액·발생 시각·수납·반환한 곳·증빙 번호를 모두 적어주세요. 확인한 내용은 1,000자까지 적을 수 있습니다.' };
   if (!await authorize(request, true)) return denied();
   let response;
   try {

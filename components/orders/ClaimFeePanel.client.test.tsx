@@ -103,7 +103,9 @@ describe('운영자 화면(요청 상세)', () => {
     await openOperator(operatorDoc()); await click('새 배송비 청구');
     /* 설정의 기본 청구 금액이 미리 채워진다. 확인 체크는 없다. */
     expect(field('배송비 금액').props.value).toBe('3000');
-    expect(labels()).toEqual(['배송비 금액 (원)', '입금할 사람원 주문 구매자반품·교환 요청자', '고객 안내 (필수)고객 화면의 배송비 청구 내역에 그대로 보입니다.', '고객과 합의한 내용 (필수)운영자에게만 보입니다. 고객의 계좌번호·연락처는 적지 마세요.']);
+    expect(labels()).toEqual(['배송비 금액 (원)', '입금할 사람원 주문 구매자반품·교환 요청자', '고객 안내 (필수)고객 화면의 배송비 청구 내역에 그대로 보입니다.', '고객과 합의한 내용 (필수)배송비 처리 이력에 운영자에게만 보입니다. 고객의 계좌번호·연락처는 적지 마세요.']);
+    /* 합의한 내용은 여전히 꼭 적는다(돈·의무가 생기는 합의의 기록). */
+    expect(field('고객과 합의한 내용').props).toMatchObject({ required: true, minLength: 2, maxLength: 1000 });
     expect(render().some(e => e.type === 'input' && e.props.type === 'checkbox')).toBe(false);
     /* 필수 칸이 비면 확인창 없이 알린다. */
     await submit(); expect(screen()).toContain('금액, 실제 입금·반환한 시각, 근거를 확인해 주세요. 근거는 2자 이상 적습니다.'); expect(mocks.confirm).not.toHaveBeenCalled();
@@ -123,7 +125,11 @@ describe('운영자 화면(요청 상세)', () => {
     await openOperator(operatorDoc([invoice(1, 'unpaid')])); await click('실제 입금 확인');
     expect(labels().map(label => label.split(')')[0])).toEqual(['배송비 금액 (원', '실제 입금된 시각 (KST', '입금 확인 근거 (필수']);
     expect(field('배송비 금액').props.readOnly).toBe(true);
-    change('실제 입금된 시각', '2026-10-16T16:00'); change('입금 확인 근거', '거래 일련번호 0123');
+    /* 입금 확인 근거는 여전히 꼭 적는다: 비우면 확인창 없이 알리고 보내지 않는다. */
+    expect(field('입금 확인 근거').props).toMatchObject({ required: true, minLength: 2 });
+    change('실제 입금된 시각', '2026-10-16T16:00'); await submit();
+    expect(screen()).toContain('금액, 실제 입금·반환한 시각, 근거를 확인해 주세요. 근거는 2자 이상 적습니다.'); expect(mocks.confirm).not.toHaveBeenCalled(); expect(mocks.change).not.toHaveBeenCalled();
+    change('입금 확인 근거', '거래 일련번호 0123');
     mocks.change.mockResolvedValueOnce({ error: claimFeeError(), uncertain: true }); await submit();
     expect(mocks.confirm).toHaveBeenCalledOnce();
     expect(mocks.confirm.mock.calls[0][0]).toMatchObject({ title: '실제 입금 확인', confirmLabel: '입금 확인 기록' });
@@ -154,28 +160,63 @@ describe('운영자 화면(요청 상세)', () => {
     expect(mocks.confirm).toHaveBeenCalledOnce(); expect(mocks.change).toHaveBeenCalledOnce();
   });
 
-  it('면제·취소·반환도 확인 체크 없이 사유를 적고 확인창으로 묻는다', async () => {
+  /*
+   * 근거 글 필수 해제(migration 20261128104000): 면제·취소는 청구가 사라질 뿐 돈이 움직이지 않아 사유가 선택이다.
+   * 비우면 빈 글로 보낸다(evidence 키는 그대로 — DB가 키 집합을 정확히 본다). 확인창은 그대로 한 번 묻는다.
+   */
+  it('면제·취소는 사유 없이도 확인창 뒤 저장하고, 사유를 적으면 그대로 보낸다', async () => {
     await openOperator(operatorDoc([invoice(1, 'unpaid')])); await click('청구 면제');
-    expect(labels()).toEqual(['면제 사유 (필수)운영자에게만 보입니다. 고객의 계좌번호·연락처는 적지 마세요.']);
-    change('면제 사유', '고객과 다시 합의'); mocks.change.mockResolvedValueOnce({ document: operatorDoc([invoice(1, 'waived')]) }); await submit();
+    expect(labels()).toEqual(['면제 사유 (선택)배송비 처리 이력에 운영자에게만 보입니다. 고객의 계좌번호·연락처는 적지 마세요.']);
+    expect(field('면제 사유').props.required).toBe(false); expect(field('면제 사유').props.minLength).toBeUndefined(); expect(field('면제 사유').props.maxLength).toBe(1000);
+    mocks.change.mockResolvedValueOnce({ document: operatorDoc([invoice(1, 'waived')]) }); await submit();
+    expect(mocks.confirm).toHaveBeenCalledOnce();
     expect(mocks.confirm.mock.calls[0][0]).toMatchObject({ title: '청구 면제', confirmLabel: '면제하기', destructive: true });
+    expect(mocks.change).toHaveBeenCalledExactlyOnceWith(id(100), id(1), 'waive', { evidence: '', confirmed: true }, 5, 1, OPERATION, { actorId: id(900), sessionId: 'session-1' });
+    expect(screen()).toContain('청구 면제 내용을 저장했습니다.');
+
+    /* 사유를 적으면 앞뒤 공백을 떼어 그대로 보낸다(옛 화면과 같은 모양). */
+    hooks.state = []; hooks.refs = []; vi.clearAllMocks(); mocks.confirm.mockResolvedValue(true);
+    await openOperator(operatorDoc([invoice(1, 'unpaid')])); await click('청구 면제');
+    change('면제 사유', '  고객과 다시 합의  '); mocks.change.mockResolvedValueOnce({ document: operatorDoc([invoice(1, 'waived')]) }); await submit();
     expect(mocks.change.mock.calls[0][3]).toEqual({ evidence: '고객과 다시 합의', confirmed: true });
 
     hooks.state = []; hooks.refs = []; vi.clearAllMocks(); mocks.confirm.mockResolvedValue(true);
     await openOperator(operatorDoc([invoice(1, 'paid')])); await click('청구 취소 · 반환 대기');
-    expect(labels().map(label => label.split(')')[0])).toEqual(['취소 사유 (필수']);
-    change('취소 사유', '금액을 잘못 청구함'); mocks.change.mockResolvedValueOnce({ document: operatorDoc([invoice(1, 'refund_due')]) }); await submit();
+    expect(labels().map(label => label.split(')')[0])).toEqual(['취소 사유 (선택']);
+    expect(field('취소 사유').props.required).toBe(false);
+    /* 줄을 바꾼 사유는 보내지 않고, 남은 조건만 말한다(2자 이상 적으라고 하지 않는다). */
+    change('취소 사유', '금액을 잘못 청구함\n다시 청구'); await submit();
+    expect(screen()).toContain('사유는 1,000자 안으로, 줄을 바꾸지 않고 적어 주세요. 비워 두어도 됩니다.'); expect(screen()).not.toContain('근거는 2자 이상');
+    expect(mocks.confirm).not.toHaveBeenCalled(); expect(mocks.change).not.toHaveBeenCalled();
+    change('취소 사유', ''); mocks.change.mockResolvedValueOnce({ document: operatorDoc([invoice(1, 'refund_due')]) }); await submit();
     expect(mocks.confirm.mock.calls[0][0].message).toContain("'배송비 반환 대기'로 바뀝니다. 고객에게 3,000원을 돌려준 뒤 [실제 반환 완료]를 기록해 주세요.");
+    expect(mocks.change.mock.calls[0].slice(2, 4)).toEqual(['cancel', { evidence: '', confirmed: true }]);
 
+    /* 반환은 돈이 움직인 기록이라 근거를 꼭 적는다. */
     await click('실제 반환 완료');
     expect(labels().map(label => label.split(')')[0])).toEqual(['배송비 금액 (원', '실제 반환한 시각 (KST', '반환 근거 (필수']);
-    change('실제 반환한 시각', '2026-10-17T10:15'); change('반환 근거', '이체 확인증 번호 0456'); mocks.change.mockResolvedValueOnce({ document: operatorDoc([{ ...invoice(1, 'refunded'), refundedAt: '2026-10-17T01:15:00Z' }]) }); await submit();
+    expect(field('반환 근거').props).toMatchObject({ required: true, minLength: 2 });
+    change('실제 반환한 시각', '2026-10-17T10:15'); await submit();
+    expect(screen()).toContain('금액, 실제 입금·반환한 시각, 근거를 확인해 주세요. 근거는 2자 이상 적습니다.'); expect(mocks.change).toHaveBeenCalledOnce();
+    change('반환 근거', '이체 확인증 번호 0456'); mocks.change.mockResolvedValueOnce({ document: operatorDoc([{ ...invoice(1, 'refunded'), refundedAt: '2026-10-17T01:15:00Z' }]) }); await submit();
     expect(mocks.confirm.mock.calls[1][0]).toMatchObject({ title: '실제 반환 완료', confirmLabel: '반환 완료 기록' });
     expect(mocks.change.mock.calls[1][2]).toBe('refund');
   });
 
+  it('처리 이력은 사유를 적은 줄에만 글을 보이고, 사유 없이 면제·취소한 줄은 처리 이름과 시각만 보인다', async () => {
+    const history = [
+      { id: id(302), invoiceId: id(1), kind: 'waive', at: '2026-10-16T08:00:00Z', evidence: '' },
+      { id: id(301), invoiceId: id(1), kind: 'issue', at: '2026-10-16T06:00:00Z', evidence: '11/26 전화로 합의' },
+    ];
+    await openOperator(operatorDoc([invoice(1, 'waived')], { history }));
+    const items = render().filter(e => e.type === 'li');
+    expect(items.map(item => text(item))).toEqual(['2026. 10. 16. 17:00 · 청구 면제', '2026. 10. 16. 15:00 · 배송비 청구11/26 전화로 합의']);
+    /* 빈 사유 줄에는 빈 문단도 그리지 않는다. */
+    expect(flat([items[0]]).filter(e => e.type === 'p')).toEqual([]); expect(flat([items[1]]).filter(e => e.type === 'p')).toHaveLength(1);
+  });
+
   it('서버가 돌려준 오류는 이 화면의 버튼 이름과 고칠 방법으로 바꿔 보인다', async () => {
-    await openOperator(operatorDoc([invoice(1, 'unpaid')])); await click('청구 취소'); change('취소 사유', '다시 청구');
+    await openOperator(operatorDoc([invoice(1, 'unpaid')])); await click('청구 취소');
     mocks.change.mockResolvedValueOnce({ error: claimFeeError('PT409'), uncertain: false }); await submit();
     expect(screen()).toContain('다른 사람이 먼저 바꿨습니다. [배송비 청구 내역 확인]을 눌러 지금 상태를 본 뒤 다시 해 주세요.');
     expect(buttons()).not.toContain('저장됐는지 확인');

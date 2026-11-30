@@ -510,6 +510,27 @@ select public.place_order(
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000d02', true);
 
+-- 사유는 200자까지다. 넘으면 연장하지 않는다.
+do $$
+declare
+  accepted boolean := false;
+begin
+  begin
+    perform public.admin_extend_bank_transfer_deadline(
+      (select id from public.orders where checkout_key = '9a000000-0000-4000-8000-000000000004'),
+      repeat('가', 201)
+    );
+    accepted := true;
+  exception
+    when check_violation then accepted := false;
+  end;
+
+  if accepted then
+    raise exception 'an extension reason must stay within 200 characters';
+  end if;
+end;
+$$;
+
 select public.admin_extend_bank_transfer_deadline(
   :'extend_order_id'::uuid,
   '구매자가 은행 점검으로 밤에 입금하겠다고 연락'
@@ -544,6 +565,28 @@ begin
 
   if accepted then
     raise exception 'a deposit deadline must be extendable only once';
+  end if;
+end;
+$$;
+
+-- 사유는 적지 않아도 된다(migration 20261128102000). 빈 사유로 다시 눌러도 사유가 아니라
+-- '주문당 한 번'으로 거절된다 — 사유 검사가 남아 있으면 check_violation이 나 이 블록이 실패한다.
+do $$
+declare
+  accepted boolean := false;
+begin
+  begin
+    perform public.admin_extend_bank_transfer_deadline(
+      (select id from public.orders where checkout_key = '9a000000-0000-4000-8000-000000000004'),
+      ''
+    );
+    accepted := true;
+  exception
+    when object_not_in_prerequisite_state then accepted := false;
+  end;
+
+  if accepted then
+    raise exception 'a deposit deadline must be extendable only once, with or without a reason';
   end if;
 end;
 $$;

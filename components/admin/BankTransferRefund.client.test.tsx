@@ -74,13 +74,20 @@ function change(label: string, value: string | boolean) {
   (input.props.onChange as (event: unknown) => void)({ target: { value, checked: value } });
 }
 function click(label: string) { render(); const button = nodes.find(node => node.type === 'button' && text(node) === label); expect(button, label).toBeDefined(); expect(button!.props.disabled, label).not.toBe(true); (button!.props.onClick as () => void)(); }
-/* 근거·메모 두 칸만 채운다(칸 이름은 단계마다 다르다). 시각은 '지금'이 기본이고 확인 체크는 없다. */
+/*
+ * 이 단계에 보이는 글 칸을 채운다. 송금 완료는 송금 증빙·환불 메모 둘, 환불 접수와 잔액 0원 취소 확정은 환불 메모 하나,
+ * 보통의 취소 확정은 글 칸이 없다. 시각은 '지금'이 기본이고 확인 체크는 없다.
+ */
+const textInputs = () => { render(); return nodes.filter(node => node.type === 'input' && node.props.maxLength === 300); };
 function fill() {
-  render(); const inputs = nodes.filter(node => node.type === 'input' && node.props.maxLength === 300);
-  expect(inputs).toHaveLength(2);
-  (inputs[0].props.onChange as (event: unknown) => void)({ target: { value: evidence } });
-  (inputs[1].props.onChange as (event: unknown) => void)({ target: { value: note } });
+  const inputs = textInputs(), values = inputs.length === 2 ? [evidence, note] : [note];
+  expect(inputs.length).toBeLessThanOrEqual(2);
+  inputs.forEach((input, index) => (input.props.onChange as (event: unknown) => void)({ target: { value: values[index] } }));
 }
+const labelTexts = () => { render(); return nodes.filter(node => node.type === 'label').map(node => text(node)); };
+const forKind = (kind: BankRefundKind, extra: Partial<BankRefundContext> = {}): BankRefundContext => ({ ...context,
+  confirmBlocker: kind === 'confirm_cancellation' ? null : context.confirmBlocker, fileBlocker: kind === 'file_transfer' ? null : context.fileBlocker,
+  completeBlocker: kind === 'complete_transfer' ? null : 'bank_refund_filing_required', ...extra });
 const localMinute = (iso: string) => { const at = Date.parse(iso); return new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
 function submit() { render(); const callback = nodes.find(node => node.type === 'form')!.props.onSubmit as (event: unknown) => void; callback({ preventDefault() {} }); return callback; }
 function dispose() { for (const frame of hooks.frames.values()) for (const effect of frame.effects.values()) effect.cleanup?.(); hooks.frames.clear(); nodes = []; }
@@ -113,6 +120,62 @@ it('시각은 지금이 기본이고, 누른 시각을 밀리초까지 보내 �
   expect(mocks.save.mock.calls[0][0].occurredAt).toBe(NOW);
   expect(Date.parse(mocks.save.mock.calls[0][0].occurredAt)).toBeGreaterThan(Date.parse(FILED));
   expect(mocks.save.mock.calls[0][0].confirmed).toBe(true);
+});
+/*
+ * 근거 글 필수 해제(migration 20261128104000): 꼭 적는 글은 송금 완료의 송금 증빙 하나다. 환불 메모는 비워도 되고(요청 상세의 환불 기록에 보인다),
+ * 다시 볼 길이 없는 취소 확정 근거·접수 근거·취소 확정 메모는 칸을 그리지 않는다. 칸이 없거나 비운 글은 빈 문자열로 보낸다(키는 그대로).
+ */
+it('취소 확정은 글 칸 없이 시각만 보이고, 근거·메모를 빈 글로 보낸다', async () => {
+  await mount(forKind('confirm_cancellation', { claimType: 'cancel', phase: 'not_confirmed', confirmedAt: null, filedAt: null }));
+  expect(textInputs()).toEqual([]); expect(labelTexts()).toEqual([]);
+  expect(nodes.some(node => node.type === 'p' && text(node).includes('계좌번호·예금주는 적지 마세요'))).toBe(false);
+  for (const old of ['취소 확정 근거', '메모']) expect(nodes.some(node => node.type === 'span' && text(node).startsWith(old)), old).toBe(false);
+  mocks.save.mockImplementationOnce(async (original: BankRefundRequest) => ({ receipt: makeReceipt(original) }));
+  submit(); await flush();
+  expect(confirm).toHaveBeenCalledOnce(); expect(mocks.save).toHaveBeenCalledOnce();
+  expect(mocks.save.mock.calls[0][0]).toMatchObject({ kind: 'confirm_cancellation', evidence: '', note: '', confirmed: true });
+});
+it('환불 접수는 환불 메모 (선택) 한 칸뿐이고, 비워 두어도 기록한다', async () => {
+  await mount(forKind('file_transfer', { filedAt: null }));
+  expect(labelTexts()).toEqual(['환불 메모 (선택)']);
+  const [memo] = textInputs();
+  expect(memo.props.required).toBeUndefined(); expect(memo.props.minLength).toBeUndefined(); expect(memo.props.placeholder).toBe('예: 11/27 오전 송금 예정');
+  expect(nodes.some(node => node.type === 'p' && text(node) === '환불 메모는 요청 상세의 환불 기록에 보입니다. 계좌번호·예금주는 적지 마세요.')).toBe(true);
+  expect(nodes.some(node => text(node).includes('접수 근거'))).toBe(false);
+  submit(); await flush();
+  expect(mocks.save.mock.calls[0][0]).toMatchObject({ kind: 'file_transfer', evidence: '', note: '', confirmed: true });
+  /* 적으면 앞뒤 공백을 떼어 그대로 보낸다(앞 기록의 복구 값은 지우고 새로 연다). */
+  storage.clear(); await mount(forKind('file_transfer', { filedAt: null })); mocks.save.mockClear();
+  (textInputs()[0].props.onChange as (event: unknown) => void)({ target: { value: '  11/27 오전 송금 예정  ' } });
+  submit(); await flush();
+  expect(mocks.save.mock.calls[0][0]).toMatchObject({ evidence: '', note: '11/27 오전 송금 예정' });
+});
+it('송금 완료는 송금 증빙 (필수)을 적어야 하고, 환불 메모는 비워도 된다', async () => {
+  expect(labelTexts()).toEqual(['송금 증빙 (필수)', '환불 메모 (선택)']);
+  const [proof, memo] = textInputs();
+  expect(proof.props.required).toBe(true); expect(proof.props.minLength).toBe(2); expect(memo.props.required).toBeUndefined();
+  expect(nodes.some(node => node.type === 'p' && text(node) === `${BANK_REFUND_FIELDS.complete_transfer.kept} 계좌번호·예금주는 적지 마세요.`)).toBe(true);
+  /* 송금 증빙 없이는 확인창도 뜨지 않고 보내지 않는다. 무엇을 적어야 하는지 말한다. */
+  submit(); await flush();
+  expect(confirm).not.toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled(); expect(storage.size).toBe(0);
+  expect(nodes.some(node => node.props.role === 'alert' && text(node).startsWith('송금 증빙을 2~300자로 적어 주세요.'))).toBe(true);
+  (textInputs()[0].props.onChange as (event: unknown) => void)({ target: { value: '가' } });
+  submit(); await flush(); expect(mocks.save).not.toHaveBeenCalled();
+  /* 증빙만 적으면 메모 없이 기록한다. */
+  (textInputs()[0].props.onChange as (event: unknown) => void)({ target: { value: evidence } });
+  submit(); await flush();
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(mocks.save.mock.calls[0][0]).toMatchObject({ kind: 'complete_transfer', evidence, note: '', confirmed: true });
+});
+it('지금 단계에 보이지 않는 칸에 남아 있던 글은 보내지 않는다', async () => {
+  /* 송금 완료 칸에 적다가 요청의 단계가 바뀌어 다른 단계의 양식이 열린 경우: 보이지 않는 송금 증빙은 빈 글로 나간다. */
+  stageProp = 'processing'; await mount();
+  fill();
+  mocks.load.mockResolvedValue({ context: forKind('file_transfer', { filedAt: null }) }); stageProp = 'collected';
+  render(); effects(); await flush();
+  expect(labelTexts()).toEqual(['환불 메모 (선택)']);
+  submit(); await flush();
+  expect(mocks.save.mock.calls[0][0]).toMatchObject({ kind: 'file_transfer', evidence: '', note });
 });
 it('다른 시각을 분 단위로 적으면 앞 단계와 같은 분은 앞 단계 바로 뒤로 맞추고, [지금으로]로 되돌린다', async () => {
   click('다른 시각 적기'); render();
@@ -300,6 +363,9 @@ it('잔액 0원 취소 확정은 송금대기가 아니라 송금 없이 마친�
   expect(nodes.filter(node => node.type === 'li').map(node => text(node))).toEqual(['1. 취소 확정 · 지금 할 일']);
   expect(nodes.some(node => text(node) === '취소 확정 전')).toBe(true);
   expect(nodes.some(node => node.props['data-bank-refund-partial'] === '' && text(node).includes('결제 12,000원을 모두 따로 환불합니다'))).toBe(true);
+  /* 이 취소 확정은 환불 기록까지 닫아 메모가 요청 상세에 보이므로 환불 메모 칸이 있다(비워도 된다). 취소 확정 근거 칸은 없다. */
+  expect(labelTexts()).toEqual(['환불 메모 (선택)']);
+  expect(nodes.some(node => node.type === 'p' && text(node) === '환불 메모는 요청 상세의 환불 기록에 보입니다. 계좌번호·예금주는 적지 마세요.')).toBe(true);
   mocks.save.mockImplementation(async (original: BankRefundRequest) => ({ receipt: makeReceipt(original) }));
   mocks.load.mockResolvedValue({ context: { ...zero, phase: 'completed', stage: 'completed', confirmedAt: FILED, confirmBlocker: 'bank_refund_payment_unavailable' } });
   fill(); submit(); await flush();

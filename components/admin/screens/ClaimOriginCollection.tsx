@@ -21,8 +21,9 @@ import { useClaimPreviewBusy } from './ClaimPreviewDialog';
 import { ClaimCarrierLossDecision } from './ClaimCarrierLossDecision';
 
 /*
- * 출고지(배송 건) 하나의 회수 확인. 근거와 함께 실제 입고일(기본 오늘, 미래 불가)을 받는다 — 확인 버튼을 늦게 누른
+ * 출고지(배송 건) 하나의 회수 확인. 실제 입고일(기본 오늘, 미래 불가)을 받는다 — 확인 버튼을 늦게 누른
  * 시각을 반환일로 대신하지 않고, 환불 기한은 모든 출고지 가운데 가장 늦은 입고일부터 센다(1027T-033).
+ * 메모는 선택이다(2026-11-27 — 저장 = 적용). 누가 언제 어느 반품지에서 확인했는지는 메모 없이도 남는다. 적으면 이 출고지의 회수 기록에 다시 보인다.
  * 회수 생략을 결정한 배송 건(ADR-0041 — 진실원은 결정 표, 재출고 전 결정 포함)은 '회수 생략'으로 보인다. 요청이 열려 있는
  * 동안 늦게 도착한 입고를 확인할 수 있고, 재고는 바뀌지 않는다(재출고는 결정대로 회수품을 복원하지 않는다).
  * 회수 묶음(S36-040): 한 배송 건 안에서 상품별 반품지가 갈리면 반품지마다 묶음이 나뉘고, 묶음마다 입고를 확인한다. 배송 건의
@@ -49,8 +50,27 @@ function returnAddressBlocked(bundle: AdminClaimCollectionBundle | null | undefi
 export type ClaimCollectionConfirmKind = 'collect' | 'stored' | 'late';
 const COLLECTION_ACTION_LABELS: Record<ClaimCollectionConfirmKind, string> = { collect: '회수 확인', stored: '창고 보관 확인', late: '늦은 입고 확인' };
 
+/** 회수·입고 확인을 기록한 뒤의 말. 출고지별 확인창과 옛 방식(출고지 구분이 없는 요청)의 입고 확인창이 같은 문장을 쓴다. */
+export const COLLECTION_CONFIRM_LOCKED = '기록한 뒤에는 고치거나 되돌릴 수 없습니다.';
+
 /**
- * 회수 확인 확인창. 기록하면 고칠 수 없고(같은 근거의 재전송만 받는다) 환불 기한이 그 입고일부터 시작되므로,
+ * 회수 확인을 기록하면 다음에 일어나는 일. 출고지가 여럿인 요청(`origin`)은 모든 출고지를 확인해야 고객 알림이 가고 환불 기한도 가장 늦은 입고일부터라
+ * 그렇게 말하고, 출고지 구분이 없는 옛 방식 요청(`whole`)은 이 입고 한 번이 회수의 전부라 이 입고일부터 센다고 말한다. 사실은 같다 — 재고는 여기서
+ * 바뀌지 않고(반품은 환불 확정, 교환은 재출고 때), 고객에게 입고 알림이 가고, 환불(반품)이나 재출고(교환)로 넘어간다.
+ */
+export function collectionConfirmNext(claimType: OrderClaimType, scope: 'origin' | 'whole'): string {
+  if (claimType === 'exchange') {
+    return scope === 'origin'
+      ? '회수를 확인한 출고지부터 재출고할 수 있습니다. 모든 출고지를 확인하면 고객에게 입고 알림이 갑니다. 재고는 재출고를 등록할 때 바뀝니다.'
+      : '고객에게 입고 알림이 가고 교환품을 재출고할 수 있습니다. 재고는 재출고를 등록할 때 바뀝니다.';
+  }
+  return scope === 'origin'
+    ? '환불 기한은 모든 출고지 가운데 가장 늦은 입고일부터 셉니다. 모든 출고지를 확인하면 고객에게 입고 알림이 가고 환불을 처리할 수 있습니다. 재고는 환불을 확정할 때 바뀝니다.'
+    : '환불 기한은 이 입고일부터 셉니다. 고객에게 입고 알림이 가고 환불을 처리할 수 있습니다. 재고는 환불을 확정할 때 바뀝니다.';
+}
+
+/**
+ * 회수 확인 확인창. 기록하면 고칠 수 없고(같은 메모·입고일의 재전송만 받는다) 환불 기한이 그 입고일부터 시작되므로,
  * 누르기 전에 대상 상품·수량·입고일과 다음에 일어나는 일을 한 번 보여 준다. 재고는 여기서 바뀌지 않는다(반품은 환불 확정, 교환은 재출고 때).
  */
 export function originCollectionConfirmRequest({ label, kind, claimType, items, receivedOn }: {
@@ -59,14 +79,12 @@ export function originCollectionConfirmRequest({ label, kind, claimType, items, 
 }): AdminConfirmRequest {
   const goods = items.map((item) => `${item.name} ${item.qty}개`).join(', ');
   const day = receivedOn ? adminClaimReceivedOnLabel(receivedOn) : '오늘';
-  const locked = '기록한 뒤에는 고치거나 되돌릴 수 없습니다.';
+  const locked = COLLECTION_CONFIRM_LOCKED;
   if (kind === 'late') {
     return { title: `${label} 늦은 입고를 기록할까요?`, message: `${goods}를 ${day} 입고로 기록합니다.\n재고는 바뀌지 않습니다. 다시 팔 수 있으면 재고 조정에서 반영해 주세요.\n${locked}`, confirmLabel: COLLECTION_ACTION_LABELS.late, cancelLabel: '돌아가기' };
   }
   const first = kind === 'stored' ? `${goods}가 ${day}에 창고에 그대로 있는 것으로 기록합니다.` : `${goods}를 ${day} 입고로 기록합니다.`;
-  const next = claimType === 'exchange'
-    ? '회수를 확인한 출고지부터 재출고할 수 있습니다. 모든 출고지를 확인하면 고객에게 입고 알림이 갑니다. 재고는 재출고를 등록할 때 바뀝니다.'
-    : '환불 기한은 모든 출고지 가운데 가장 늦은 입고일부터 셉니다. 모든 출고지를 확인하면 고객에게 입고 알림이 가고 환불을 처리할 수 있습니다. 재고는 환불을 확정할 때 바뀝니다.';
+  const next = collectionConfirmNext(claimType, 'origin');
   return { title: `${label} ${kind === 'stored' ? '창고 보관을' : '회수를'} 확인할까요?`, message: `${first}\n${next}\n${locked}`, confirmLabel: COLLECTION_ACTION_LABELS[kind], cancelLabel: '돌아가기' };
 }
 
@@ -184,17 +202,18 @@ function ItemList({ items }: { items: AdminClaimCollection['items'] }) {
   </ul>;
 }
 
+/* 확인된 회수 기록. 메모 없이 확인한 기록은 메모 줄을 그리지 않는다(빈 줄을 남기지 않는다). */
 function CollectedRecord({ collectedAt, collectorName, evidence, receivedOn }: { collectedAt: string; collectorName: string | null; evidence: string | null; receivedOn?: string | null }) {
   return <>
     <p className="text-xs text-muted-foreground">
       {receivedOn ? <>실제 입고일 <span className="tabular-nums">{adminClaimReceivedOnLabel(receivedOn)}</span> · </> : null}
       확인 {formatOrderDateTime(collectedAt)}{collectorName ? ` · ${collectorName}` : ''}
     </p>
-    <p className="break-words whitespace-pre-wrap">{evidence}</p>
+    {evidence ? <p className="break-words whitespace-pre-wrap" data-claim-collection-memo="">{evidence}</p> : null}
   </>;
 }
 
-/* 회수 확인 폼. 묶음이 갈린 배송 건은 묶음 키(bundleId)로, 아니면 배송 건 키로 보낸다. 근거 글은 DB가 요구해 필수로 남긴다(회수 기록에 남고 이 칸에 다시 보인다). */
+/* 회수 확인 폼. 묶음이 갈린 배송 건은 묶음 키(bundleId)로, 아니면 배송 건 키로 보낸다. 메모(name은 evidence 그대로)는 선택이다. */
 function CollectionRecordForm({ bundle, claimId, claimType, items, label, shipmentId, unsent = false, waived }: {
   bundle?: AdminClaimCollectionBundle; claimId: string; claimType: OrderClaimType; items: AdminClaimCollection['items']; label: string; shipmentId: string; unsent?: boolean; waived: boolean;
 }) {
@@ -222,11 +241,11 @@ function CollectionRecordForm({ bundle, claimId, claimType, items, label, shipme
       {claimType !== 'exchange' && kind !== 'late' ? <p className="text-xs text-muted-foreground">환불 기한은 가장 늦은 입고일부터 셉니다.</p> : null}
     </div>
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={evidenceId}>{actionLabel} 근거 (필수)</Label>
-      <Textarea id={evidenceId} name="evidence" required maxLength={500} rows={3}
+      <Label htmlFor={evidenceId}>{actionLabel} 메모 (선택)</Label>
+      <Textarea id={evidenceId} name="evidence" maxLength={500} rows={2}
         defaultValue={restored?.claimId === claimId ? restored.evidence : ''}
         placeholder={unsent ? '예: 창고 회신 — 출고 전 보관 중, 수량 2개 맞음' : '예: 창고 회신 G-001, 돌아온 상품과 수량 2개 맞음'} disabled={pending} />
-      <p className="text-xs text-muted-foreground">이 출고지의 회수 기록에 남습니다. 고객에게는 보이지 않습니다.</p>
+      <p className="text-xs text-muted-foreground">적으면 이 출고지의 회수 기록에 남습니다. 고객에게는 보이지 않습니다.</p>
     </div>
     <Button className="w-fit" size="sm" type="submit" disabled={pending}>{label} {actionLabel}</Button>
     {state.error ? <p className="text-destructive" role="alert">{adminClaimCopy(state.error)}</p> : null}

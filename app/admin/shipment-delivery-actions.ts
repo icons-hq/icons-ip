@@ -63,6 +63,11 @@ export async function readShipmentDeliveryAction(shipmentId: unknown, orderId?: 
     return shipment ? { ok: true, shipment } : { ok: false, error: '배송 방식·인계 정보를 불러오지 못했습니다.' };
   } catch (error) { unstable_rethrow(error); return { ok: false, error: '배송 방식·인계 정보를 불러오지 못했습니다.' }; }
 }
+/**
+ * 주문 상세의 배송 방식 바꾸기(고객이 요청했습니다). '고객이 요청한 내용'은 선택이고(적으면 방식·인계 변경 이력에 보인다), 배송비 유지 동의 글과
+ * 확인 체크는 받지 않는다(migration 20261128101000 — 배송비는 DB가 그대로 둔다). DB에는 두 글의 자리를 빈 글로라도 보낸다 —
+ * 그 자리가 있어야 고객 주문 화면에 '고객 요청으로 배송 방식을 변경…'이라고 보인다.
+ */
 export async function selectShipmentDeliveryMethodAction(form: FormData): Promise<Saved | Failure> {
   if (!await requireAdminActionAccess(adminOrderActionHref(form.get('orderId')), { capability: 'sales.manage' })) return { ok: false, error: ADMIN_SALES_ACCESS_DENIED };
   const shipmentId = form.get('shipmentId'); const operationId = form.get('operationId'); const method = form.get('method');
@@ -70,10 +75,10 @@ export async function selectShipmentDeliveryMethodAction(form: FormData): Promis
   const requestReference = String(form.get('customerRequestReference') ?? '').trim();
   const feeConsentReference = String(form.get('feeConsentReference') ?? '').trim();
   if (!deliveryUuid(shipmentId) || !deliveryUuid(operationId) || !deliveryTimestamp(updatedAt) || !['parcel', 'quick', 'pickup', 'direct', 'freight'].includes(String(method))
-    || policyId === false || (method === 'parcel') !== (policyId === null) || !requestReference || requestReference.length > 2000
-    || !feeConsentReference || feeConsentReference.length > 2000 || form.get('feeUnchanged') !== 'on') {
-    return { ok: false, error: "바꿀 배송 방식을 고르고 '고객이 요청한 내용'과 '배송비 유지 동의 내용'을 적어주세요." };
+    || policyId === false || (method === 'parcel') !== (policyId === null)) {
+    return { ok: false, error: '바꿀 배송 방식을 다시 골라주세요. 계속 안 되면 새로고침해주세요.' };
   }
+  if (requestReference.length > 2000 || feeConsentReference.length > 2000) return { ok: false, error: "'고객이 요청한 내용'은 2,000자까지 적을 수 있습니다." };
   try {
     const client = await createClient(); const { data, error } = await client.rpc('admin_select_shipment_delivery_method', {
       p_shipment_id: shipmentId, p_method: method, p_policy_id: policyId, p_customer_request_reference: requestReference,
@@ -81,7 +86,8 @@ export async function selectShipmentDeliveryMethodAction(form: FormData): Promis
     });
     if (error) return { ok: false, error: deliveryErrorMessage(error.message) };
     if (!deliveryObject(data) || data.ok !== true) return { ok: false, error: deliveryErrorMessage() };
-    refreshDelivery(); return { ok: true, message: data.replayed ? '이미 저장된 배송 방식 변경입니다.' : '배송 방식을 바꿨습니다. 고객이 요청한 내용과 배송비 유지 동의 내용은 이력에 남았습니다.' };
+    refreshDelivery(); return { ok: true, message: data.replayed ? '이미 저장된 배송 방식 변경입니다.'
+      : requestReference ? '배송 방식을 바꿨습니다. 고객이 요청한 내용은 이력에 남았습니다.' : '배송 방식을 바꿨습니다.' };
   } catch (error) { unstable_rethrow(error); return { ok: false, error: deliveryErrorMessage() }; }
 }
 export async function recordShipmentDeliveryAction(form: FormData): Promise<Saved | Failure> {

@@ -5,6 +5,7 @@ import { krwAmountWords } from '@/lib/format';
 import { BANK_REFUND_LABELS } from './bank-transfer-refund';
 import type { AdminConfirmRequest } from './confirm';
 import { ADMIN_SALES_ACCESS_DENIED } from './vocabulary';
+import { ORDER_CLAIM_TYPE_LABELS, orderClaimReferenceLabel } from '@/lib/orders/claims';
 import type { OrderPartialCancellationPlan, OrderPartialCancellationState } from '@/lib/orders/partial-cancellation';
 
 export const ORDER_PARTIAL_CANCELLATION_STATE_LABELS: Record<OrderPartialCancellationState, string> = {
@@ -84,7 +85,8 @@ const START_ERRORS: Record<string, string> = {
   partial_cancel_item_not_found: '이 주문의 상품이 아닙니다. 새로고침해주세요.',
   invalid_partial_cancel_items: '취소할 상품을 고르고 수량을 남은 수량 안에서 입력해주세요.',
   partial_cancel_operation_conflict: '이 처리는 다른 주문이나 다른 계정에서 이미 쓰였습니다. 화면을 새로고침한 뒤 다시 시도해주세요.',
-  partial_cancel_transfer_evidence_required: '송금 근거와 확인 메모를 각각 2~300자로 입력해주세요.',
+  /* DB는 송금 근거(2~300자)가 없거나, 함께 온 확인 메모가 300자를 넘을 때 이 값으로 거절한다. 화면에는 송금 근거 칸만 있다. */
+  partial_cancel_transfer_evidence_required: '송금 근거를 2~300자로 적어주세요.',
   partial_cancel_transfer_already_recorded: '이미 다른 송금 완료가 기록됐습니다.',
   partial_cancel_not_awaiting_transfer: '송금 대기 상태가 아닙니다. 새로고침해주세요.',
   partial_cancel_not_bank_transfer: '무통장 주문의 부분 취소가 아닙니다.',
@@ -128,6 +130,17 @@ export const ORDER_PARTIAL_CANCELLATION_RESOLUTION_LABELS: Record<'not_moved' | 
   not_moved: '결제사 잔액 그대로(돈이 움직이지 않음) — 진행하지 않음',
   already_canceled: '결제사 취소 확인 — 그 거래로 적용',
 };
+
+/**
+ * 부분 반품 줄이 어느 요청의 반품인지 말하는 글. DB가 부분 반품을 접수할 때 기록에 `반품 클레임 #210 · <요청 사유>`로 적어 두는데(고칠 수 없는 저장값),
+ * 다른 화면은 모두 요청번호(C00210)로 부르므로 화면에서는 `반품 요청 C00210 · <요청 사유>`로 읽어 준다. 그 꼴이 아니면 null이고, 부르는 쪽이 저장된 글을 그대로 보인다.
+ * 이 글은 어드민의 부분 환불 기록에서만 보인다 — 고객 화면·알림은 이 저장값을 읽지 않는다.
+ */
+export function orderPartialReturnRequestLabel(customerDecision: string): string | null {
+  const match = /^반품 클레임 #([1-9]\d{0,14})(?= · |$)/.exec(customerDecision);
+  if (!match) return null;
+  return `${ORDER_CLAIM_TYPE_LABELS.return} 요청 ${orderClaimReferenceLabel(Number(match[1]))}${customerDecision.slice(match[0].length)}`;
+}
 
 /**
  * 운영자 전액 취소를 쓸 수 없는 일부 발송 주문의 안내(ADR-0018 보완 2026-11-19, 원장 #15). 배송중이고 발송 전 배송 건이 남은 주문이다.

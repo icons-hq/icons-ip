@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { changeOrderAddressAction, loadOrderAddressContextAction, readOrderAddressChangeAction } from '@/app/admin/order-address-actions';
 import {
   normalizeOrderAddressRequest, orderAddressBlockerMessage, orderAddressChangeLines, orderAddressConfirmMessage, orderAddressError, orderAddressReceiptMatches,
-  ORDER_ADDRESS_DESTINATION_FIELDS, ORDER_ADDRESS_DESTINATION_LOCKED_MESSAGE, ORDER_ADDRESS_RELOAD_LABEL, ORDER_ADDRESS_RESEND_LABEL, type OrderAddressContext, type OrderAddressReceipt, type OrderAddressRequest,
+  ORDER_ADDRESS_DESTINATION_FIELDS, ORDER_ADDRESS_DESTINATION_LOCKED_MESSAGE, ORDER_ADDRESS_REASON_MAX, ORDER_ADDRESS_RELOAD_LABEL, ORDER_ADDRESS_RESEND_LABEL, type OrderAddressContext, type OrderAddressReceipt, type OrderAddressRequest,
 } from '@/lib/admin/order-address';
 import { reopenClosedDialog, SAVE_CHECK_LABEL, SAVE_UNKNOWN_MESSAGE, TEMPLATE_CLOSE_DIRTY_CONFIRM } from '@/lib/admin/goods-template-save';
 import { adminConfirm } from '@/lib/admin/confirm';
@@ -56,7 +56,7 @@ export function OrderAddressEditor({ initial, onClose }: { initial: OrderAddress
   async function save() {
     if (inFlight.current || receipt || !context.allowed || (conflict && !uncertain)) return;
     const retry = dispatched.current;
-    /* 확인 체크는 없앴다. DB가 요구하는 값(고객 동의)은 늘 true로 보내고, 그 뜻은 아래 확인창 마지막 줄이 말한다. */
+    /* 확인 체크는 없앴다. 고객 동의 값은 늘 true로 보내고(DB는 받기만 한다), 그 뜻은 아래 확인창 마지막 줄이 말한다. 변경 메모는 비어 있어도 된다. */
     const parsed = normalizeOrderAddressRequest(retry ?? { id: crypto.randomUUID(), orderId: context.orderId, revision: context.revision, address, reason, agreed: true });
     if ('error' in parsed) { setError(parsed.error); return; }
     const request = parsed.request; const wasUncertain = uncertain;
@@ -112,7 +112,7 @@ export function OrderAddressEditor({ initial, onClose }: { initial: OrderAddress
       <p><strong className="font-medium">{target}</strong>{!blocked && context.shipmentCount > 1 ? ` · 배송 건 ${context.shipmentCount}개 모두에 적용됩니다.` : ''}</p>
       <div className="flex flex-col gap-1 rounded-lg border bg-muted/40 p-3.5 wrap-anywhere"><strong className="font-medium">{receipt ? '변경 전 배송지' : '현재 배송지'}</strong><p>{addressText(context.address)}</p></div>
       {blocked ? <AdminNotice role="status" tone="warning">{orderAddressBlockerMessage(context.blocker)}</AdminNotice> : null}
-      {receipt ? <section className="flex flex-col items-start gap-1.5 rounded-lg border p-3.5" role="status"><h3 className="text-base font-medium">배송지를 바꿨습니다.</h3><p className="wrap-anywhere">{addressText(receipt.address)}</p><p className="text-muted-foreground">{formatOrderDateTime(receipt.changedAt)} · {receipt.reason}</p>
+      {receipt ? <section className="flex flex-col items-start gap-1.5 rounded-lg border p-3.5" role="status"><h3 className="text-base font-medium">배송지를 바꿨습니다.</h3><p className="wrap-anywhere">{addressText(receipt.address)}</p><p className="text-muted-foreground">{formatOrderDateTime(receipt.changedAt)}{receipt.reason ? ` · ${receipt.reason}` : ''}</p>
         {!receipt.currentMatches ? <p>그 뒤 다른 사람이 배송지를 또 바꿨습니다. 주문 상세에서 지금 배송지를 확인해 주세요.</p> : null}<Button className="mt-1" type="button" onClick={close}>닫기</Button></section>
         : blocked ? null
         : <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); void save(); }}>
@@ -126,8 +126,9 @@ export function OrderAddressEditor({ initial, onClose }: { initial: OrderAddress
             </label>)}</div>
             <p className={HINT_CLASS} data-order-address-destination={context.destinationLocked ? 'locked' : undefined}>{context.destinationLocked ? ORDER_ADDRESS_DESTINATION_LOCKED_MESSAGE : '배송비가 달라지는 주소로는 바꿀 수 없습니다.'}</p>
             <div className="flex min-w-0 flex-col gap-1.5">
-              <label className={LABEL_CLASS}><span>변경 사유 (필수)</span>
-                <Input aria-describedby={REASON_HINT_ID} required maxLength={500} value={reason} onChange={event => { if (canEdit()) setReason(event.target.value); }}
+              {/* 적지 않아도 저장된다(2026-11-27). 적으면 아래 변경 이력에 함께 보인다 — 수령인의 '배송 메모'와 헷갈리지 않게 '변경 메모'라 부른다. */}
+              <label className={LABEL_CLASS}><span>변경 메모 (선택)</span>
+                <Input aria-describedby={REASON_HINT_ID} maxLength={ORDER_ADDRESS_REASON_MAX} value={reason} onChange={event => { if (canEdit()) setReason(event.target.value); }}
                   placeholder={context.isGift ? '예: 11/26 선물 받는 분이 전화로 배송지 변경을 요청' : '예: 11/26 고객이 전화로 배송지 변경을 요청'} /></label>
               <p className={HINT_CLASS} id={REASON_HINT_ID}>배송지 변경 이력에만 남고 고객에게는 보이지 않습니다.</p>
             </div>
@@ -142,7 +143,7 @@ export function OrderAddressEditor({ initial, onClose }: { initial: OrderAddress
       {error ? <p ref={errorRef} tabIndex={-1} role="alert" className="text-sm text-destructive outline-none">{error}</p> : null}{message && !receipt ? <p role="status">{message}</p> : null}
       {blocked && !context.history.length ? <p className="text-muted-foreground">바꾼 이력이 없습니다.</p> : null}
       {context.history.length ? <details className="group rounded-lg border px-3.5 py-2.5"><summary className="cursor-pointer font-medium">최근 변경 이력 {context.history.length}건</summary><ol className="mt-3 flex list-decimal flex-col gap-3 pl-5 wrap-anywhere">{context.history.map(entry => <li key={entry.id}>
-        <strong className="font-medium">{formatOrderDateTime(entry.changedAt)} · {entry.actorName}</strong><p>{entry.reason}</p><p className="text-muted-foreground">변경 전: {addressText(entry.before)}</p><p className="text-muted-foreground">변경 후: {addressText(entry.after)}</p>
+        <strong className="font-medium">{formatOrderDateTime(entry.changedAt)} · {entry.actorName}</strong>{entry.reason ? <p>{entry.reason}</p> : null}<p className="text-muted-foreground">변경 전: {addressText(entry.before)}</p><p className="text-muted-foreground">변경 후: {addressText(entry.after)}</p>
       </li>)}</ol></details> : null}
       {blocked && !receipt ? <Button className="self-start" type="button" variant="outline" onClick={close}>닫기</Button> : null}
     </div>

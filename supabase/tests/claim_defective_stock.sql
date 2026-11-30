@@ -324,6 +324,43 @@ reset role;
 select 1/case when pg_temp.ds_returned((select id from public.goods_variants where good_id = 'defective-stock-good-9' and is_default)) = 2
  and pg_temp.ds_returned(pg_temp.ds_id('variant', 2)) = 0 then 1 else 0 end as defective_return_keeps_exchange_pickup_on_v1_and_excludes_only_its_own;
 
+-- 16. 부분 반품(ADR-0047): 고를 수 있는 품목은 요청에 담긴 품목뿐이고 수량은 요청한 수량이다(migration 20261128103000) ---------------------
+-- 읽기(admin_claim_defective_items)와 저장(admin_plan_claim_defective_stock)이 같은 식을 쓴다. 주문 20: 상품1 ×3·상품2 ×2 배송완료,
+-- 반품 요청은 상품1 한 개만 담았다. 주문 전체 반품의 목록(위 2번: 모든 품목·남은 주문 수량)은 그대로다.
+insert into public.orders(id, user_id, status, total, shipping_fee, address, payment_method, created_at, delivered_at, shipped_at)
+ values (pg_temp.ds_id('order', 20), pg_temp.ds_id('user', 2), 'delivered', 50000, 0,
+  '{"recipientName":"TEST 구매자","phone":"01000000000","postalCode":"12345","address1":"TEST 합성 주소"}',
+  'card', clock_timestamp() - interval '3 days', clock_timestamp() - interval '1 day', clock_timestamp() - interval '2 days');
+insert into public.order_items(id, order_id, good_id, variant_id, good_name_snapshot, good_ip_id_snapshot, qty, unit_price)
+ select pg_temp.ds_id('item', k.item), pg_temp.ds_id('order', 20), 'defective-stock-good-'||k.good, v.id, 'TEST 불량재고 상품 '||k.good, 'defective-stock-ip', k.qty, 10000
+ from (values (20, 1, 3), (21, 2, 2)) k(item, good, qty)
+ join public.goods_variants v on v.good_id = 'defective-stock-good-'||k.good and v.is_default;
+insert into public.order_shipments(id, order_id, origin_id, origin_name_snapshot, shipping_fee, shipping_fee_snapshot, status, carrier, tracking_number, shipped_at, delivered_at)
+ values (pg_temp.ds_id('shipment', 20), pg_temp.ds_id('order', 20), pg_temp.ds_id('origin', 1), 'TEST 불량재고 출고지', 0, '{}', 'delivered', 'hanjin', 'DSSALE000020',
+  clock_timestamp() - interval '2 days', clock_timestamp() - interval '1 day');
+insert into public.order_shipment_items(order_id, shipment_id, order_item_id, qty)
+ values (pg_temp.ds_id('order', 20), pg_temp.ds_id('shipment', 20), pg_temp.ds_id('item', 20), 3),
+  (pg_temp.ds_id('order', 20), pg_temp.ds_id('shipment', 20), pg_temp.ds_id('item', 21), 2);
+insert into public.order_cancellation_requests(id, order_id, requested_by, reason, reason_type, claim_type, stage, collection_policy, collected_at, requested_at)
+ values (pg_temp.ds_id('claim', 20), pg_temp.ds_id('order', 20), pg_temp.ds_id('user', 2), 'TEST 부분 반품 불량 재고', 'defect', 'return', 'collected', 'legacy',
+  clock_timestamp() - interval '30 minutes', clock_timestamp() - interval '2 days');
+insert into public.order_claim_items(claim_id, order_id, order_item_id, shipment_id, qty)
+ values (pg_temp.ds_id('claim', 20), pg_temp.ds_id('order', 20), pg_temp.ds_id('item', 20), pg_temp.ds_id('shipment', 20), 1);
+set local role authenticated;
+select pg_temp.ds_auth(1);
+select 1/case when (select jsonb_array_length(c->'items') = 1 and c#>>'{items,0,orderItemId}' = pg_temp.ds_id('item', 20)::text
+   and (c#>>'{items,0,qty}')::int = 1 and not (c#>>'{items,0,defective}')::boolean
+  from (select public.admin_claim_defective_items(array[pg_temp.ds_id('claim', 20)])->0 c) s)
+ then 1 else 0 end as partial_return_lists_only_the_requested_item_with_requested_qty;
+select pg_temp.ds_error(format('select public.admin_plan_claim_defective_stock(%L, array[%L]::uuid[])', pg_temp.ds_id('claim', 20), pg_temp.ds_id('item', 21)), 'defective_stock_item_not_in_claim');
+select public.admin_plan_claim_defective_stock(pg_temp.ds_id('claim', 20), array[pg_temp.ds_id('item', 20)]);
+select 1/case when (select jsonb_array_length(c->'items') = 1 and (c#>>'{items,0,qty}')::int = 1 and (c#>>'{items,0,defective}')::boolean and c#>>'{items,0,state}' = 'planned'
+  from (select public.admin_claim_defective_items(array[pg_temp.ds_id('claim', 20)])->0 c) s)
+ then 1 else 0 end as partial_return_choice_is_listed_with_requested_qty;
+reset role;
+select 1/case when (select count(*) = 1 and min(qty) = 1 from private.claim_defective_stock where claim_id = pg_temp.ds_id('claim', 20) and order_item_id = pg_temp.ds_id('item', 20))
+ then 1 else 0 end as partial_return_planned_qty_equals_listed_qty;
+
 rollback;
 
 -- 재고 부족 부분 취소(T12b, ADR-0032) 뒤 반품 불량(T14b): 불량 수량은 살아 있는 수량(order_item_active_qty)이다. 남은 수량이 없는 품목은

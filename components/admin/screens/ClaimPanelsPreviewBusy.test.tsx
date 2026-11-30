@@ -76,7 +76,7 @@ describe('클레임 팝업 하위 패널의 처리 중 알림', () => {
       reshipments: [row, { ...row, id: 'abababab-abab-4bab-8bab-abababababab', shipmentId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', originName: '남양주 창고', trackingNumber: '223456789012' }],
     } as AdminClaimDetail['claim'];
     const html = renderToStaticMarkup(<ClaimReshipmentDelivery claim={perOrigin} />);
-    expect(html).toContain('출고지별 재출고'); expect(html).toContain('김포 창고 배송완료 확인 근거'); expect(html).toContain('남양주 창고 배송완료 확인 근거');
+    expect(html).toContain('출고지별 재출고'); expect(html).toContain('김포 창고 배송완료 확인 메모'); expect(html).toContain('남양주 창고 배송완료 확인 메모');
     expect(busy).toHaveBeenCalledTimes(2);
   });
 

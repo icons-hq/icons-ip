@@ -23,7 +23,7 @@ const TERM = 'text-muted-foreground';
 const VALUE = 'min-w-0 wrap-anywhere';
 const columns: ConsoleGridColumn[] = [{ key: 'number', label: '회차', width: '80px', required: true }, { key: 'scheduled', label: '예정일', width: '170px' },
   { key: 'state', label: '결제 상태', width: '170px' }, { key: 'amount', label: '온라인 금액', width: '130px', align: 'end' },
-  { key: 'order', label: '주문', width: '110px' }, { key: 'settled', label: '처리일', width: '170px' }];
+  { key: 'order', label: '주문번호', width: '160px' }, { key: 'settled', label: '처리일', width: '170px' }];
 /** 구매자 이름이 비어 있으면 DB(subscription_console_row)가 닉네임이 없을 때 쓰는 '회원'으로 부른다 — 이름이 머리글 글자라 빈칸이면 안 된다. */
 const buyerLabel = (name: string) => name.trim() || '회원';
 /** 확인창에 적는 상품 이름은 줄여 쓴다 — 여러 상품이 한 정기구매에 담기면 이름이 길다. */
@@ -82,8 +82,8 @@ export function AdminSubscriptionDetailScreen({ actorId, data, canManage, older 
       <ConsoleGrid caption="정기구매 회차 내역" configurable={false} columns={columns} emptyLabel="생성된 회차가 없습니다."
         rows={cycles.rows.map(cycle => ({ id: cycle.id, cells: [cycle.number, formatOrderDateTime(cycle.scheduledAt),
           <span key="state" className="flex flex-wrap items-center gap-1"><AdminStatusBadge tone={statusTone('subscriptionCycle', cycle.state)}>{SUBSCRIPTION_CYCLE_LABELS[cycle.state]}</AdminStatusBadge>{cycle.orderStatus === 'canceled' ? <AdminStatusBadge tone="danger">주문 취소</AdminStatusBadge> : null}</span>, cycle.amount === null ? '—' : formatKrwExact(cycle.amount),
-          /* 회차 조회(private.subscription_cycle_page)가 주문번호 없이 orderId만 줘서, 번호 대신 가는 곳을 말한다. 주문번호는 그 주문 상세 머리에 있다. */
-          cycle.orderId ? <Link key="order" className="underline-offset-4 hover:underline" href={`/admin/sales/orders/${cycle.orderId}`}>주문 상세</Link> : '—', cycle.settledAt ? formatOrderDateTime(cycle.settledAt) : '—'] }))} />
+          /* 회차 조회(private.subscription_cycle_page)가 그 회차 주문의 주문번호(orderNumber)를 준다 — 번호가 링크 글자이고 누르면 그 주문 상세로 간다. 번호를 못 받은 줄(번호를 싣기 전 응답)만 가는 곳을 말한다. */
+          cycle.orderId ? <Link key="order" className="font-medium tabular-nums underline-offset-4 hover:underline" href={`/admin/sales/orders/${cycle.orderId}`}>{cycle.orderNumber ?? '주문 상세'}</Link> : '—', cycle.settledAt ? formatOrderDateTime(cycle.settledAt) : '—'] }))} />
       {older || cycles.hasMore ? <nav aria-label="정기구매 회차 페이지" className="flex flex-wrap items-center gap-2">{older && <Link className={buttonVariants({ variant: 'outline', size: 'sm' })} data-slot="button" href={`/admin/sales/subscriptions/${plan.id}`}>최근 회차 보기</Link>}
         {cycles.hasMore && <Link className={buttonVariants({ variant: 'outline', size: 'sm' })} data-slot="button" href={`/admin/sales/subscriptions/${plan.id}?before=${cycles.nextBeforeNumber}`}>이전 회차 더 보기</Link>}</nav> : null}
       </ConsoleListCard>

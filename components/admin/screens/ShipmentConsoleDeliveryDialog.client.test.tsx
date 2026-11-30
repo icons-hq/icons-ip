@@ -18,6 +18,7 @@ vi.mock('react', async () => ({
   useTransition: () => [false, (work: () => Promise<void>) => { mocks.work.push(work()); }],
 }));
 import { Button } from '@/components/admin/kit/ui/button';
+import { Input } from '@/components/admin/kit/ui/input';
 import { NativeSelect } from '@/components/admin/kit/ui/native-select';
 import { Textarea } from '@/components/admin/kit/ui/textarea';
 import { ShipmentConsoleDeliveryDialog } from './ShipmentConsoleDeliveryDialog';
@@ -37,12 +38,15 @@ function text(value: ReactNode): string { return Children.toArray(value).map(nod
 function render() { mocks.index = 0; mocks.refIndex = 0; return ShipmentConsoleDeliveryDialog({ shipmentIds: [FIRST, SECOND], mode: 'dispatch', onClose, onDone }) as Element; }
 function button(label: string) { const found = nodes(render()).find(node => node.type === Button && text(node.props.children as ReactNode) === label); if (!found) throw new Error(`Missing button: ${label}`); return found; }
 function change(element: Element, value: string) { (element.props.onChange as (event: { target: { value: string } }) => void)({ target: { value } }); }
-/* 입력 칸의 onChange는 그 렌더의 값을 닫아 두므로 칸마다 다시 그려 최신 손잡이로 바꾼다. */
-function fillHandoff() {
-  ['출고 담당', '퀵 업체', '02-1234-5678', '2026-11-11T18:30'].forEach((value, index) => {
-    change(nodes(render()).filter(node => typeof node.props.onChange === 'function' && node.props.required === true && node.type !== Textarea)[index], value);
+/*
+ * 입력 칸의 onChange는 그 렌더의 값을 닫아 두므로 칸마다 다시 그려 최신 손잡이로 바꾼다.
+ * 인계 칸은 순서대로 인계한 담당자(선택)·배송 업체·기사·업체 연락처·인계 시각이고, 마지막 글 칸이 인계 확인 내용(선택)이다.
+ */
+function fillHandoff(operatorName = '출고 담당', handoffReference = '인계 메모') {
+  [operatorName, '퀵 업체', '02-1234-5678', '2026-11-11T18:30'].forEach((value, index) => {
+    change(nodes(render()).filter(node => node.type === Input)[index], value);
   });
-  change(nodes(render()).filter(node => node.type === Textarea).at(-1)!, '인계 메모');
+  change(nodes(render()).filter(node => node.type === Textarea).at(-1)!, handoffReference);
 }
 async function open() { render(); mocks.effects.splice(0).forEach(effect => effect()); await new Promise(resolve => setTimeout(resolve, 0)); }
 beforeEach(() => { vi.clearAllMocks(); mocks.states = []; mocks.refs = []; mocks.index = 0; mocks.refIndex = 0; mocks.effects = []; mocks.work = []; mocks.read.mockResolvedValue({ ok: true, options }); });
@@ -112,6 +116,30 @@ it('사유와 인계 근거를 받아 보낼 건만 같은 요청 번호로 보�
   const summary = nodes(render()).find(node => typeof node.type === 'function' && (node.type as { name?: string }).name === 'DispatchReceipt')!;
   expect(text((summary.type as (props: unknown) => ReactNode)(summary.props))).toContain('다른 사람이 먼저 바꿨습니다. 목록을 새로고침한 뒤 다시 확인해주세요.');
   expect(text(render())).toContain('닫기');
+});
+
+/* migration 20261128101000: 인계한 담당자·인계 확인 내용은 선택이다. 비우면 키를 싣지 않고, 배송 업체·기사와 업체 연락처는 그대로 필수다. */
+it('인계한 담당자·인계 확인 내용 없이도 발송처리하고, 비운 칸은 보내지 않는다', async () => {
+  mocks.read.mockResolvedValue({ ok: true, options: { ...options, shipments: [shipment({ method: 'quick', customerMethod: 'quick' })] } });
+  await open();
+  const shown = text(render());
+  for (const label of ['인계한 담당자 (선택)', '인계 확인 내용 (선택)', '배송 업체·기사', '업체 연락처', '담당자와 확인 내용은 적으면 이 배송 건의 인계·수령 이력에 보입니다.']) expect(shown, label).toContain(label);
+  const inputs = nodes(render()).filter(node => node.type === Input);
+  expect(inputs.map(node => node.props.required === true)).toEqual([false, true, true, true]);
+  expect(nodes(render()).filter(node => node.type === Textarea).at(-1)!.props.required).toBeUndefined();
+  fillHandoff('  ', '');
+  mocks.apply.mockResolvedValue({ ok: true, receipt: { operationId: 'op', method: 'quick', results: [{ shipmentId: FIRST, ok: true, methodChanged: false, handedOff: true }], changed: 0, handedOff: 1, failed: 0, replayed: false } });
+  (button('1건 발송처리').props.onClick as () => void)(); await Promise.all(mocks.work);
+  expect(mocks.apply.mock.calls[0][0].handoff).toEqual({ providerName: '퀵 업체', providerPhone: '02-1234-5678', occurredAt: '2026-11-11T09:30:00.000Z' });
+  expect(onClose).toHaveBeenCalledOnce();
+});
+it('배송 업체·기사나 업체 연락처가 비면 보내지 않고 남은 필수 칸만 말한다', async () => {
+  mocks.read.mockResolvedValue({ ok: true, options: { ...options, shipments: [shipment({ method: 'quick', customerMethod: 'quick' })] } });
+  await open();
+  change(nodes(render()).filter(node => node.type === Input)[0], '출고 담당');
+  (button('1건 발송처리').props.onClick as () => void)(); await Promise.all(mocks.work);
+  expect(mocks.apply).not.toHaveBeenCalled();
+  expect(text(render())).toContain('배송 업체·기사와 업체 연락처를 적고 인계 시각을 넣어주세요.');
 });
 
 it('모두 처리되면 팝업을 닫고 목록을 새로 읽는다', async () => {

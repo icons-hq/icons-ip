@@ -9,14 +9,15 @@ import { statusTone } from '@/lib/admin/status-tone';
 import { ADMIN_GIFT_STATES, ADMIN_GIFT_STATE_LABELS, adminGiftsHref, adminGiftsQuery, type AdminGiftData, type AdminGiftRow, type AdminGiftState } from '@/lib/admin/gifts';
 import { formatOrderDateTime } from '@/lib/orders';
 
-/* 1440 화면(표 폭 약 1,100px)에 기한·연결 주문까지 들어오게 나눈다. 상품·옵션은 폭을 비워 남는 자리를 받고, 대부분 비어 있는 수락일은 맨 뒤로 보낸다.
-   선물에는 운영자가 쓰는 번호가 없다(내부 번호 끝 8자는 번호가 아니다). 줄은 상태·보낸 사람·받는 사람·상품으로 알아본다. */
+/* 1440 화면(표 폭 약 1,100px)에 기한·연결 주문번호까지 들어오게 나눈다. 상품·옵션은 폭을 비워 남는 자리를 받고, 대부분 비어 있는 수락일은 맨 뒤로 보낸다.
+   선물에는 운영자가 쓰는 번호가 없다(내부 번호 끝 8자는 번호가 아니다). 줄은 상태·보낸 사람·받는 사람·상품으로 알아본다.
+   연결 주문번호 칸은 20자리 주문번호가 다 보이는 폭이다(배송비 청구 내역의 주문번호 칸 156px이 기준). */
 const columns: ConsoleGridColumn[] = [
   { key: 'state', label: '상태', width: '100px', required: true },
   { key: 'sender', label: '보낸 사람', width: '100px' }, { key: 'recipient', label: '받는 사람', width: '100px' },
   { key: 'goods', label: '상품·옵션' }, { key: 'quantity', label: '총 수량', width: '64px', align: 'end' },
   { key: 'created', label: '선물 생성일', width: '146px' }, { key: 'expires', label: '수락·주문 기한', width: '150px' },
-  { key: 'order', label: '연결 주문', width: '92px' }, { key: 'accepted', label: '수락일', width: '146px', defaultVisible: false },
+  { key: 'order', label: '연결 주문번호', width: '160px' }, { key: 'accepted', label: '수락일', width: '146px', defaultVisible: false },
 ];
 /* 기한을 지키려면 받는 사람·보낸 사람이 움직여야 하는 상태. 끝난 선물에는 남은 날을 적지 않는다. */
 const isOpenGift = (state: AdminGiftState) => state === 'awaiting_acceptance' || state === 'accepted';
@@ -36,11 +37,11 @@ export function AdminGiftsScreen({ data }: { data: AdminGiftData }) {
   const closing = data.rows.filter(row => isOpenGift(row.state) && daysLeft(row.expiresAt, data.asOf) <= 1).length;
   const gridRows = data.rows.map(row => ({ id: row.id, cells: [<AdminStatusBadge key="state" tone={statusTone('gift', row.state)}>{ADMIN_GIFT_STATE_LABELS[row.state]}</AdminStatusBadge>,
     <span className="block max-w-19 truncate" key="sender" title={row.senderName}>{row.senderName}</span>, <span className="block max-w-19 truncate" key="recipient" title={row.recipientName ?? undefined}>{row.recipientName ?? '수락 전'}</span>, <span className="block min-w-48" key="goods">{row.goodsLabel}</span>, row.quantity, formatOrderDateTime(row.createdAt), <DeadlineCell asOf={data.asOf} key="expires" row={row} />,
-    /* 선물 조회(admin_list_gifts)가 주문번호 없이 orderId만 줘서, 번호 대신 가는 곳을 말한다. 주문번호는 그 주문 상세의 머리에 있다. */
-    row.orderId ? <Link key="order" className="underline-offset-4 hover:underline" href={`/admin/sales/orders/${row.orderId}`}>주문 상세</Link> : '주문 전',
+    /* 선물 조회(admin_list_gifts)가 연결 주문의 주문번호(orderNumber)를 준다 — 번호가 링크 글자이고 누르면 그 주문 상세로 간다. 번호를 못 받은 줄(번호를 싣기 전 응답)만 가는 곳을 말한다. */
+    row.orderId ? <Link key="order" className="font-medium tabular-nums underline-offset-4 hover:underline" href={`/admin/sales/orders/${row.orderId}`}>{row.orderNumber ?? '주문 상세'}</Link> : '주문 전',
     row.acceptedAt ? formatOrderDateTime(row.acceptedAt) : '—'] }));
   return <section aria-label="선물 내역" className="flex min-w-0 flex-col gap-4 text-sm" data-admin-gifts="">
-    <SalesGuide title="받는 사람이 수락한 뒤 보낸 사람이 결제합니다."><p>결제금액·배송지·배송 상태는 연결 주문의 [주문 상세]에서 봅니다.</p></SalesGuide>
+    <SalesGuide title="받는 사람이 수락한 뒤 보낸 사람이 결제합니다."><p>결제금액·배송지·배송 상태는 연결 주문번호를 눌러 주문 상세에서 봅니다.</p></SalesGuide>
     <SalesFilterPanel currentHref={currentHref} id="sales-gifts" search={{ value: filters.query, placeholder: '보낸 사람 · 받는 사람 · 상품' }}>
       <SalesFilterField label="선물 상태" htmlFor="sales-gifts-state"><SalesSelect id="sales-gifts-state" name="state" value={filters.state ?? 'all'}
         options={[{ value: 'all', label: '전체' }, ...ADMIN_GIFT_STATES.map(state => ({ value: state, label: ADMIN_GIFT_STATE_LABELS[state] }))]} /></SalesFilterField>

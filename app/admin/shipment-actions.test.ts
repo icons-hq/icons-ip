@@ -416,6 +416,28 @@ describe('발송 대기 행 운송장·배송 방법 액션 (S36-072·S36-X04)',
     await applyDispatchDeliveryAction({ ...input, method: 'parcel', handoff: null, reason: '' });
     expect(mocks.rpc).toHaveBeenCalledWith('admin_dispatch_apply_delivery', expect.objectContaining({ p_method: 'parcel', p_reason: null, p_handoff: null }));
   });
+  /* migration 20261128101000: 인계 기록의 인계한 담당자·인계 확인 내용은 선택이다. 없거나 빈 글이면 싣지 않고, 배송 업체·기사·업체 연락처·인계 시각은 필수다. */
+  it('인계 기록은 담당자·확인 내용 없이도 보내고 비운 칸은 싣지 않는다. 배송 업체·연락처·시각이 없으면 DB에 가지 않는다', async () => {
+    mocks.auth.mockResolvedValue({ operatorAccess: legacyOperatorAccessFixture(), isConfigured: true, user: { id: 'staff' }, isStaff: true, role: 'staff' });
+    const required = { providerName: ' 퀵 업체 ', providerPhone: '02-1234-5678', occurredAt: '2026-11-11T01:00:00.000Z' };
+    const input = { targets: [{ shipmentId: ID, updatedAt: '2026-11-11T00:00:00.123456+00:00' }], method: 'quick', reason: '고객 요청', handoff: required, operationId: OPERATION };
+    for (const broken of [{ ...required, providerName: '' }, { ...required, providerPhone: '  ' }, { providerName: '퀵 업체', providerPhone: '02-1234-5678' }, { ...required, operatorName: 7 }, { ...required, handoffReference: {} }]) {
+      expect(await applyDispatchDeliveryAction({ ...input, handoff: broken })).toMatchObject({ ok: false });
+    }
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    const receipt = { operationId: OPERATION, method: 'quick', results: [{ shipmentId: ID, ok: true, methodChanged: true, handedOff: true }], changed: 1, handedOff: 1, failed: 0, replayed: false };
+    mocks.rpc.mockResolvedValue({ data: receipt, error: null });
+    const sent = { providerName: '퀵 업체', providerPhone: '02-1234-5678', occurredAt: '2026-11-11T01:00:00.000Z' };
+    /* 키가 없든, 빈 글이든, null이든 같은 모양(키 없음)으로 보낸다 — 같은 내용을 다시 보낼 때 DB의 요청 비교가 같아야 한다. */
+    for (const blank of [{}, { operatorName: '', handoffReference: '   ' }, { operatorName: null, handoffReference: null }]) {
+      mocks.rpc.mockClear();
+      expect(await applyDispatchDeliveryAction({ ...input, handoff: { ...required, ...blank } })).toEqual({ ok: true, receipt });
+      expect(mocks.rpc.mock.calls[0][1].p_handoff).toEqual(sent);
+    }
+    mocks.rpc.mockClear();
+    expect(await applyDispatchDeliveryAction({ ...input, handoff: { ...required, operatorName: ' 출고 담당 ' } })).toEqual({ ok: true, receipt });
+    expect(mocks.rpc.mock.calls[0][1].p_handoff).toEqual({ operatorName: '출고 담당', ...sent });
+  });
 });
 
 describe('선택 배송완료의 택배사 배송완료 일시 (ADR-0045)', () => {

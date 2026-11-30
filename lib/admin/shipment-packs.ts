@@ -1,6 +1,7 @@
 import { isUuid } from '@/lib/uuid';
 import { isCommerceNumber } from '@/lib/commerce-number';
 import { transactionExactKeys, transactionInteger, transactionRecord } from '@/lib/goods-transaction-values';
+import type { AdminConfirmRequest } from './confirm';
 import { SAVE_UNKNOWN_MESSAGE } from './goods-template-save';
 import { ADMIN_SALES_ACCESS_DENIED } from './vocabulary';
 /** collectFee는 묶음 착불 배송비다. 출고 전용 운영자에게도 보인다(2026-11-12 "착불 금액은 보이게"). 비운 응답(null)도 받아 '-'로 그린다. */
@@ -39,5 +40,28 @@ export function shipmentPackError(message?: string, code?: string) {
   shipment_pack_selection_required: '같은 합포장의 모든 배송 건을 선택해주세요.',
   shipment_pack_tracking_conflict: '같은 합포장에 서로 다른 운송장이 있습니다. 올린 파일을 고친 뒤 다시 올려주세요.',
  };
- return errors[message ?? ''] ?? (code === '42501' ? ADMIN_SALES_ACCESS_DENIED : code === '22023' ? '배송 건을 다시 고르고 이유를 2자 이상 적어주세요.' : SAVE_UNKNOWN_MESSAGE);
+ return errors[message ?? ''] ?? (code === '42501' ? ADMIN_SALES_ACCESS_DENIED : code === '22023' ? '배송 건을 다시 골라주세요.' : SAVE_UNKNOWN_MESSAGE);
+}
+
+/** 합포장 확인창에 배송건번호를 나열하는 최대 개수. 넘으면 '외 N건'으로 줄인다. */
+const PACK_CONFIRM_LIST_MAX = 5;
+/**
+ * 합포장 묶기·풀기 확인창. 이유 칸을 없앤 대신(2026-11-27) 누르는 순간 어느 배송 건에 무슨 일이 일어나는지와 되돌릴 수 있는 때를 말한다.
+ * 합포장은 포장만 묶는다 — 주문 금액·배송비·착불 금액은 바뀌지 않는다. `references`는 화면에 보이는 배송건번호(묶음이 이미 있으면 그 묶음의 모든 배송 건).
+ */
+export function adminShipmentPackRequest(input: { kind: 'create' | 'release'; references: readonly string[] }): AdminConfirmRequest {
+ const count = input.references.length, shown = input.references.slice(0, PACK_CONFIRM_LIST_MAX).join(', ');
+ const list = count > PACK_CONFIRM_LIST_MAX ? `${shown} 외 ${count - PACK_CONFIRM_LIST_MAX}건` : shown;
+ if (input.kind === 'create') return {
+  title: `배송 건 ${count}건을 합포장할까요?`,
+  message: [`묶을 배송 건: ${list}`, '한 상자로 묶으며, 주문 금액·배송비·착불 금액은 바뀌지 않습니다.', '출고지시를 보낸 뒤에는 풀 수 없습니다.'].join('\n'),
+  confirmLabel: '합포장하기',
+  cancelLabel: '돌아가기',
+ };
+ return {
+  title: '합포장을 해제할까요?',
+  message: [`풀 배송 건: ${list}`, '합포장을 풀어 배송 건마다 따로 포장합니다. 주문 금액·배송비·착불 금액은 바뀌지 않습니다.', '푼 뒤에는 배송 건마다 운송장을 따로 등록해야 합니다.'].join('\n'),
+  confirmLabel: '합포장 해제',
+  cancelLabel: '돌아가기',
+ };
 }

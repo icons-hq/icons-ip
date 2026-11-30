@@ -111,7 +111,7 @@ export function ClaimReasonChangePanel({ initial, onClose }: { initial: ClaimRea
     {context.allowed && !receipt ? <p className="text-muted-foreground">접수일과 보류는 그대로이고, 새 사유의 신청 기한도 원래 접수일로 따집니다.</p> : null}
     {returnFeeNote && context.allowed && !receipt ? <p data-claim-reason-return-fee="">{returnFeeNote}</p> : null}
     {context.returnFee?.feeInvoiceOpen && context.allowed && !receipt ? <p className="text-muted-foreground">이 요청에 배송비 청구가 있습니다. 사유를 바꾸면 그 청구가 취소되고, 입금 확인된 청구는 돌려줄 금액으로 바뀝니다.</p> : null}
-    {context.fee ? <p>기존 비용: {krw(context.fee.amount)} · {context.fee.note} · {formatOrderDateTime(context.fee.confirmedAt)}</p> : null}
+    {context.fee ? <p>기존 비용: {[krw(context.fee.amount), context.fee.note, formatOrderDateTime(context.fee.confirmedAt)].filter(Boolean).join(' · ')}</p> : null}
     {context.history.length ? <details className="rounded-lg border bg-background px-3 py-2"><summary className="cursor-pointer font-medium">사유 정정 이력 {context.history.length}건</summary><ol className="mt-2 flex flex-col gap-2 border-l pl-4">{context.history.map(row => <li key={row.id}>
       <time className="text-muted-foreground tabular-nums" dateTime={row.createdAt}>{formatOrderDateTime(row.createdAt)}</time> · {adminGoodsCopy(ORDER_WITHDRAWAL_REASON_LABELS[row.fromReasonType])} → {adminGoodsCopy(ORDER_WITHDRAWAL_REASON_LABELS[row.toReasonType])}
       <p>정정 전: {row.fromReason}</p><p>정정 후: {row.toReason}</p><p className="text-muted-foreground">정정 사유: {row.agreement}</p>

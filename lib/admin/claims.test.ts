@@ -62,13 +62,20 @@ describe('출고지별 회수 확인 입력', () => {
     expect(normalizeAdminClaimReceivedOn('2026-11-13', new Date('2026-11-11T15:30:00.000Z')).ok).toBe(false);
     expect(normalizeAdminClaimReceivedOn('', new Date())).toEqual({ ok: true, value: null });
   });
-  it.each(['', '  ', '가'.repeat(501)])('확인 근거가 비었거나 너무 길면 거절한다', (evidence) => {
-    expect(normalizeAdminClaimOriginCollectionForm(formData({ claimId: CLAIM_ID, shipmentId, evidence })).ok).toBe(false);
+  /* 회수 확인 메모는 선택이다. 비우면(칸이 없거나 공백뿐이어도) 빈 글로 보낸다 — DB가 빈 글로 남겨 회수 완료 판정이 이어진다. null로 바꾸지 않는다. */
+  it.each<Record<string, string>>([{}, { evidence: '' }, { evidence: '  ' }])('메모를 비워도 받고 빈 글로 보낸다', (input) => {
+    expect(normalizeAdminClaimOriginCollectionForm(formData({ claimId: CLAIM_ID, shipmentId, ...input })))
+      .toEqual({ ok: true, value: { claimId: CLAIM_ID, shipmentId, bundleId: null, evidence: '', receivedOn: null } });
+  });
+  it('메모가 500자를 넘으면 남은 조건만 말하며 거절한다', () => {
+    expect(normalizeAdminClaimOriginCollectionForm(formData({ claimId: CLAIM_ID, shipmentId, evidence: '가'.repeat(501) })))
+      .toEqual({ ok: false, error: '메모는 500자 안으로 적어주세요.' });
+    expect(normalizeAdminClaimOriginCollectionForm(formData({ claimId: CLAIM_ID, shipmentId, evidence: '가'.repeat(500) })).ok).toBe(true);
   });
   it('배송 건 UUID가 없으면 다른 출고지를 추정하지 않는다', () => {
     expect(normalizeAdminClaimOriginCollectionForm(formData({ claimId: CLAIM_ID, evidence: '입고 확인' })).ok).toBe(false);
   });
-  it('여러 줄로 적은 근거를 보존하고 표시할 수 없는 제어문자는 거절한다', () => {
+  it('여러 줄로 적은 메모를 보존하고 표시할 수 없는 제어문자는 거절한다', () => {
     const evidence = '창고 회신 R-001\n상품 A\t2개 대조 완료';
     expect(normalizeAdminClaimOriginCollectionForm(formData({ claimId: CLAIM_ID, shipmentId, evidence })))
       .toEqual({ ok: true, value: { claimId: CLAIM_ID, shipmentId, bundleId: null, evidence, receivedOn: null } });
@@ -300,13 +307,24 @@ describe('구매자 표기와 집계', () => {
 });
 
 describe('콘솔 폼 정규화', () => {
-  it('운영 확인액은 0원과 미확인을 구분하고 근거를 요구한다', () => {
+  it('운영 확인액은 0원과 미확인을 구분하고, 비용 메모와 확인 근거는 비워도 된다', () => {
     const base = { claimId: CLAIM_ID, expectedUpdatedAt: '2026-09-10T00:00:00Z', feeKind: 'return_shipping', note: '반품 배송비 확인', evidence: '택배 회신' };
     expect(normalizeAdminClaimOperationalFeeForm(formData({ ...base, amount: '0' }))).toMatchObject({ ok: true, value: { amount: 0 } });
     expect(normalizeAdminClaimOperationalFeeForm(formData({ claimId: CLAIM_ID, expectedUpdatedAt: base.expectedUpdatedAt, amount: '' })))
       .toMatchObject({ ok: true, value: { amount: null, feeKind: null } });
-    expect(normalizeAdminClaimOperationalFeeForm(formData({ ...base, amount: '1000', evidence: '' }))).toMatchObject({ ok: false });
+    /* 금액과 비용 유형만 적어도 된다. 비운 메모·근거는 빈 글로 보낸다(DB가 빈 글로 남긴다). */
+    expect(normalizeAdminClaimOperationalFeeForm(formData({ claimId: CLAIM_ID, expectedUpdatedAt: base.expectedUpdatedAt, feeKind: 'return_shipping', amount: '1000' })))
+      .toEqual({ ok: true, value: { claimId: CLAIM_ID, feeKind: 'return_shipping', amount: 1000, note: '', evidence: '', expectedUpdatedAt: base.expectedUpdatedAt } });
+    expect(normalizeAdminClaimOperationalFeeForm(formData({ ...base, amount: '1000', evidence: '' }))).toMatchObject({ ok: true, value: { note: '반품 배송비 확인', evidence: '' } });
+    expect(normalizeAdminClaimOperationalFeeForm(formData({ ...base, amount: '1000', note: '  ' }))).toMatchObject({ ok: true, value: { note: '', evidence: '택배 회신' } });
+    /* 남은 조건: 비용 유형, 글자 수 상한, 보이지 않는 문자, 금액 없이 다른 값. 안내는 남은 조건만 말한다. */
+    expect(normalizeAdminClaimOperationalFeeForm(formData({ claimId: CLAIM_ID, expectedUpdatedAt: base.expectedUpdatedAt, amount: '1000' })))
+      .toEqual({ ok: false, error: '운영 확인액의 비용 유형을 선택해주세요.' });
+    expect(normalizeAdminClaimOperationalFeeForm(formData({ ...base, amount: '1000', note: '가'.repeat(501) }))).toEqual({ ok: false, error: '비용 메모는 500자 안으로 적어주세요.' });
+    expect(normalizeAdminClaimOperationalFeeForm(formData({ ...base, amount: '1000', evidence: '가'.repeat(1001) }))).toEqual({ ok: false, error: '확인 근거는 1,000자 안으로 적어주세요.' });
+    expect(normalizeAdminClaimOperationalFeeForm(formData({ ...base, amount: '1000', note: '가'.repeat(500), evidence: '가'.repeat(1000) })).ok).toBe(true);
     expect(normalizeAdminClaimOperationalFeeForm(formData({ ...base, amount: '1000', evidence: `근거${String.fromCharCode(1)}` }))).toMatchObject({ ok: false });
+    expect(normalizeAdminClaimOperationalFeeForm(formData({ ...base, amount: '' }))).toEqual({ ok: false, error: '금액을 비우면 비용 유형·메모·근거도 비워야 합니다.' });
   });
   it('거부와 보류는 10자 이상 사유를 요구한다', () => {
     expect(normalizeAdminClaimDecisionForm(
@@ -364,26 +382,26 @@ describe('콘솔 폼 정규화', () => {
   });
 });
 
-/* F-10: 목록에 보이는 요청번호 'C00021'을 그대로 붙여 넣어도 찾아져야 한다. DB는 숫자 글자로 비교하므로 DB가 받는 값('21')으로 바꿔 보낸다. */
+/* F-10: 목록에 보이는 요청번호 'C00021'을 그대로 붙여 넣어도 그 요청 하나만 찾아져야 한다. 앱은 적은 그대로 보내고 DB가 요청번호 꼴을 읽는다. */
 describe('요청번호 검색어', () => {
-  it('화면에 보이는 요청번호는 앞의 C와 0을 떼어 DB가 받는 숫자로 바꾼다 — 표시 형식(orderClaimReferenceLabel)의 역이다', () => {
-    expect(adminClaimSearchQuery('C00021')).toBe('21');
-    expect(adminClaimSearchQuery('c00021')).toBe('21');
-    expect(adminClaimSearchQuery('  C00021  ')).toBe('21');
-    expect(adminClaimSearchQuery('C21')).toBe('21');
-    expect(adminClaimSearchQuery('C00100')).toBe('100');
-    expect(adminClaimSearchQuery('C123456')).toBe('123456');
-    /* 화면이 만드는 모든 번호가 되돌아온다. */
-    for (const reference of [1, 9, 21, 100, 99999, 100000, 1234567]) expect(adminClaimSearchQuery(orderClaimReferenceLabel(reference))).toBe(String(reference));
+  /* 요청번호 꼴('C' + 숫자)을 그 번호 하나로 읽는 일은 DB(private.admin_sales_claim_matches)가 한다. 앱은 숫자로 바꾸지 않는다 —
+     바꿔 보내면 DB가 그 숫자를 주문번호에서도 부분 일치로 찾아 다른 요청이 함께 나온다. */
+  it('화면에 보이는 요청번호는 바꾸지 않고 그대로 보낸다 — 앞의 C와 0, 대소문자를 건드리지 않는다', () => {
+    expect(adminClaimSearchQuery('C00021')).toBe('C00021');
+    expect(adminClaimSearchQuery('c00021')).toBe('c00021');
+    expect(adminClaimSearchQuery('C21')).toBe('C21');
+    expect(adminClaimSearchQuery('C00100')).toBe('C00100');
+    expect(adminClaimSearchQuery('C123456')).toBe('C123456');
+    /* 화면이 만드는 모든 번호가 그대로 간다. */
+    for (const reference of [1, 9, 21, 100, 99999, 100000, 1234567]) expect(adminClaimSearchQuery(orderClaimReferenceLabel(reference))).toBe(orderClaimReferenceLabel(reference));
   });
 
-  it("요청번호를 찾는 '전체'·'주문·요청번호' 검색에서만 바꾸고, 그 밖의 검색 항목은 적은 그대로 보낸다", () => {
-    expect(adminClaimSearchQuery('C00021', undefined)).toBe('21');
-    expect(adminClaimSearchQuery('C00021', 'order')).toBe('21');
-    for (const field of ['buyer', 'email', 'recipient', 'item'] as const) expect(adminClaimSearchQuery('C00021', field)).toBe('C00021');
+  it('앞뒤 공백만 뗀다', () => {
+    expect(adminClaimSearchQuery('  C00021  ')).toBe('C00021');
+    expect(adminClaimSearchQuery('   ')).toBe('');
   });
 
-  it('요청번호 모양이 아니면 그대로 둔다 — 숫자만, 번호가 아닌 글, 0, 다른 글자가 섞인 값', () => {
+  it('숫자만 적은 검색어와 그 밖의 글도 그대로 보낸다(숫자는 지금처럼 부분 일치로 찾는다)', () => {
     for (const query of ['21', '00021', '', 'C', 'C0', 'C00', 'C-21', 'C00021A', 'CC00021', 'C 00021', 'X00021', '20261126-0000012', 'abc']) {
       expect(adminClaimSearchQuery(query), query).toBe(query.trim());
     }

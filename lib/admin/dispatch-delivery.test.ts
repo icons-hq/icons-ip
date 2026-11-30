@@ -53,6 +53,18 @@ describe('발송처리 화면 배송 방법 계획 (S36-072·S36-X04)', () => {
     expect(dispatchHandoffFromForm({ ...form, providerPhone: '0'.repeat(41) })).toBeNull();
     expect(dispatchHandoffFromForm({ ...form, occurredAt: '어제' })).toBeNull();
   });
+  it('인계한 담당자·인계 확인 내용은 선택이라 비우면 키를 싣지 않는다. 배송 업체·기사와 업체 연락처는 필수이고 길이 상한은 그대로다', () => {
+    const form = { operatorName: '', providerName: '퀵 업체', providerPhone: '02-1234-5678', handoffReference: '   ', occurredAt: '2026-11-11T18:30' };
+    const sent = { providerName: '퀵 업체', providerPhone: '02-1234-5678', occurredAt: '2026-11-11T09:30:00.000Z' };
+    expect(dispatchHandoffFromForm(form)).toEqual(sent);
+    expect(dispatchHandoffFromForm({ providerName: '퀵 업체', providerPhone: '02-1234-5678', occurredAt: '2026-11-11T18:30' })).toEqual(sent);
+    expect(dispatchHandoffFromForm({ ...form, handoffReference: ' 접수 12345 ' })).toEqual({ ...sent, handoffReference: '접수 12345' });
+    expect(dispatchHandoffFromForm({ ...form, providerPhone: '' })).toBeNull();
+    expect(dispatchHandoffFromForm({ ...form, operatorName: '가'.repeat(101) })).toBeNull();
+    expect(dispatchHandoffFromForm({ ...form, handoffReference: '가'.repeat(2001) })).toBeNull();
+    /* 거절 안내는 남은 필수 칸과 길이만 말한다. */
+    expect(dispatchDeliveryError('invalid_delivery_evidence')).toBe('배송 업체·기사와 업체 연락처를 적고, 인계 시각은 발주확인 뒤부터 지금까지로 넣어주세요. 담당자와 업체 이름은 100자, 연락처는 40자, 확인 내용은 2,000자까지입니다.');
+  });
 
   it('서버 응답은 형식이 맞을 때만 받고 동시 변경 확인용 시각을 문자열 그대로 둔다', () => {
     const raw = { shipments: [shipment()], policies: [{ ...quick, allowDelegate: false }] };

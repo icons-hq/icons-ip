@@ -23,7 +23,9 @@ vi.mock('@/lib/orders/partial-cancellation-orchestrator.server', () => ({
 vi.mock('@/lib/admin/list-export-refund-transfers.server', () => ({ refundTransferExportCaller: mocks.caller }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.create }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ rpc: mocks.serviceRpc }) }));
-import { loadOrderPartialCancellationAction, resolveOrderPartialCancellationAction, startOrderPartialCancellationAction } from './order-partial-cancellation-actions';
+import {
+  loadOrderPartialCancellationAction, recordOrderPartialCancellationTransferAction, resolveOrderPartialCancellationAction, startOrderPartialCancellationAction,
+} from './order-partial-cancellation-actions';
 
 const ids = {
   orderId: 'b1910000-0000-4000-8000-000000000001', partialCancellationId: 'b1910000-0000-4000-8000-000000000002',
@@ -109,6 +111,45 @@ describe('결제확인필요 해소 서버 액션', () => {
     mocks.auth.mockResolvedValue({ isConfigured: true, isStaff: true, user: { id: ids.actor }, capabilities: ['cs.manage'] });
     /* 기록 읽기는 주문 조회 권한(sales.read)이다 — 판매 관리가 아니라 그 권한의 이름으로 말한다. */
     expect(await loadOrderPartialCancellationAction(ids.orderId)).toEqual({ ok: false, error: '주문 조회 권한이 없거나 로그인이 끝났습니다. 로그인한 계정을 확인하고, 권한이 없으면 계정 주매니저에게 요청해주세요.' });
+    expect(mocks.userRpc).not.toHaveBeenCalled();
+  });
+});
+
+/* 무통장 부분 취소의 송금 완료 기록. 송금 근거는 필수(사람이 확정하는 돈 이동의 증빙), 확인 메모는 받지 않아도 된다(2026-11-27). */
+describe('송금 완료 기록 서버 액션', () => {
+  const transfer = { orderId: ids.orderId, partialCancellationId: ids.partialCancellationId, evidence: '11/26 15:55 이체 완료', operationId: 'b1910000-0000-4000-8000-000000000005' };
+  const RECORDED = '송금 완료를 기록했습니다. 구매자에게 알렸고 저장된 계좌번호는 30일 뒤 지웁니다.';
+
+  it('확인 메모 없이 송금 근거만으로 기록하고 메모는 빈 글로 보낸다', async () => {
+    mocks.userRpc.mockResolvedValue({ data: { state: 'completed', replayed: false }, error: null });
+    expect(await recordOrderPartialCancellationTransferAction(transfer)).toEqual({ ok: true, value: RECORDED });
+    expect(mocks.userRpc).toHaveBeenCalledExactlyOnceWith('admin_record_order_partial_cancellation_transfer', {
+      p_id: ids.partialCancellationId, p_evidence: transfer.evidence, p_note: '', p_operation_id: transfer.operationId,
+    });
+    expect(mocks.revalidate).toHaveBeenCalledWith(`/admin/sales/orders/${ids.orderId}`);
+    mocks.userRpc.mockClear();
+    expect((await recordOrderPartialCancellationTransferAction({ ...transfer, note: null })).ok).toBe(true);
+    expect(mocks.userRpc).toHaveBeenCalledWith('admin_record_order_partial_cancellation_transfer', expect.objectContaining({ p_note: '' }));
+  });
+
+  it('메모가 함께 오면 그대로 보낸다(메모를 적어 보내던 호출과 같다)', async () => {
+    mocks.userRpc.mockResolvedValue({ data: { state: 'completed', replayed: false }, error: null });
+    expect((await recordOrderPartialCancellationTransferAction({ ...transfer, note: '은행 앱 이체 내역으로 확인' })).ok).toBe(true);
+    expect(mocks.userRpc).toHaveBeenCalledWith('admin_record_order_partial_cancellation_transfer', expect.objectContaining({ p_note: '은행 앱 이체 내역으로 확인' }));
+  });
+
+  it('송금 근거가 글이 아니면 DB에 묻지 않고, DB가 근거를 거절하면 송금 근거만 다시 적으라고 알린다', async () => {
+    for (const bad of [{ ...transfer, evidence: undefined }, { ...transfer, note: 3 }, { ...transfer, operationId: 'x' }]) {
+      expect(await recordOrderPartialCancellationTransferAction(bad)).toEqual({ ok: false, error: '송금 근거를 입력해주세요.' });
+    }
+    expect(mocks.userRpc).not.toHaveBeenCalled();
+    mocks.userRpc.mockResolvedValue({ data: null, error: { code: '23514', message: 'partial_cancel_transfer_evidence_required' } });
+    expect(await recordOrderPartialCancellationTransferAction({ ...transfer, evidence: 'x' })).toEqual({ ok: false, error: '송금 근거를 2~300자로 적어주세요.' });
+  });
+
+  it('판매 관리 권한이 없으면 기록하지 않는다', async () => {
+    mocks.auth.mockResolvedValue({ isConfigured: true, isStaff: true, user: { id: ids.actor }, capabilities: ['sales.read'] });
+    expect((await recordOrderPartialCancellationTransferAction(transfer)).ok).toBe(false);
     expect(mocks.userRpc).not.toHaveBeenCalled();
   });
 });

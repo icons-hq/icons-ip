@@ -3,10 +3,13 @@
  *
  * 이 화면의 일은 "돈이 들어왔는지"를 사람이 판단하고 그 판단에 근거를 붙이는
  * 것이다. 확정 자체는 DB finalizer가 하므로 여기서는 근거를 강제하는 규칙만
- * 갖는다 — 메모 없는 확정, 사유 없는 연장·취소를 폼 단계에서 막는다.
+ * 갖는다 — 근거 없는 직접 입금 확인, 사유 없는 취소·입금 보류를 폼 단계에서 막는다.
+ * 기한 연장 사유는 적지 않아도 된다(2026-11-27) — 전후 기한이 기록으로 남는다.
+ * 입금 내역을 연결해 확정할 때는 입금액이 주문 금액과 같으면 메모를 받지 않는다 — 그 입금 줄(입금자명·금액·시각)이
+ * 기록으로 남는다. 금액이 다르면 그 줄만으로는 근거가 되지 않아 금액이 다른 이유를 받는다(`bankDepositAmountMismatch`).
  */
 
-import type { BankDepositConfidence } from '@/lib/payments/bank-deposit-feed';
+import { bankDepositNeedsSecondLook, type BankDepositConfidence } from '@/lib/payments/bank-deposit-feed';
 import { appendSalesListOptions, normalizeSalesListOptions, salesPage, salesParam, type SalesListOptions } from './sales-list';
 
 export const ADMIN_UNPAID_PAGE_SIZE = 20;
@@ -54,7 +57,26 @@ export interface AdminBankDepositRow {
   suggestedOrderId: string | null;
   suggestedOrderCode: string | null;
   suggestedConfidence: BankDepositConfidence | null;
+  /** 제안한 주문의 금액(주문이 받아야 할 입금액). 읽지 못했으면 null·없음 — 그때는 확신도로 금액이 다른지 가린다. */
+  suggestedOrderTotal?: number | null;
+  /** 제안한 주문의 주문번호. 확정한 뒤 결과 한 줄이 어느 주문인지 말하는 데 쓴다. 읽지 못했으면 입금확인코드로 가리킨다. */
+  suggestedOrderNumber?: string | null;
 }
+
+/**
+ * 입금액이 연결할 주문의 금액과 다른가. DB(admin_confirm_bank_deposit)가 '금액이 다른 이유'를 요구하는 조건과 같은 기준이다:
+ * 입금액 ≠ 주문 금액(orders.total). 입금 제안의 확신도 '주문코드 일치 · 금액 다름'도 같은 비교에서 나온다 —
+ * 주문 금액을 읽지 못한 줄은 그 확신도로 가린다. 다르면 화면이 이유 칸을 보이고 확인창이 두 금액을 말한다.
+ */
+export function bankDepositAmountMismatch(
+  deposit: Pick<AdminBankDepositRow, 'amount' | 'suggestedConfidence' | 'suggestedOrderTotal'>,
+): boolean {
+  if (typeof deposit.suggestedOrderTotal === 'number') return deposit.amount !== deposit.suggestedOrderTotal;
+  return bankDepositNeedsSecondLook(deposit.suggestedConfidence);
+}
+
+/** 금액이 다른 입금을 연결할 때 적는 칸의 이름. 화면·확인창·오류 안내가 같은 이름을 쓴다. */
+export const BANK_DEPOSIT_MISMATCH_REASON_LABEL = '금액이 다른 이유';
 
 export interface AdminUnpaidConsoleData {
   filters: AdminUnpaidFilters;
@@ -155,6 +177,20 @@ export function normalizeAdminUnpaidReason(
     return { ok: false, error: invalidMessage };
   }
   return { ok: true, value: reason };
+}
+
+/**
+ * 적지 않아도 되는 글(기한 연장 사유, 금액이 같은 입금 내역 연결의 메모). 비어 있으면 빈 글로 보내고, 적었으면 앞뒤 공백을
+ * 다듬어 길이 상한만 본다 — DB도 같은 상한만 본다(admin_extend_bank_transfer_deadline·admin_confirm_bank_deposit).
+ * 금액이 다른 입금 내역 연결의 이유(5자 이상)는 DB가 입금액과 주문 금액을 대조해 요구한다 — 여기서는 길이 상한만 본다.
+ */
+export function normalizeAdminUnpaidOptionalNote(
+  value: FormDataEntryValue | null,
+  tooLongMessage: string,
+): AdminUnpaidFormResult<string> {
+  const note = typeof value === 'string' ? value.trim() : '';
+  if (note.length > ADMIN_UNPAID_MEMO_MAX) return { ok: false, error: tooLongMessage };
+  return { ok: true, value: note };
 }
 
 export function normalizeAdminUnpaidReasonForm(

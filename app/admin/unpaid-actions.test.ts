@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   confirmBankDepositAction,
   confirmBankTransferDepositAction,
+  extendBankTransferDeadlineAction,
 } from './unpaid-actions';
 
 /* 무통장 입금 확정의 확인 메일 배선(#239·D8).
@@ -47,11 +48,20 @@ function transferForm(memo = '국민은행 830 박입금 31,000원 입금 확인
   return formData;
 }
 
-function depositForm() {
+/** 입금 내역 카드의 확정 양식. 화면에는 메모 칸이 없다 — `memo`를 주면 예전 양식처럼 메모를 함께 보낸다. */
+function depositForm(memo?: string) {
   const formData = new FormData();
   formData.set('depositId', DEPOSIT_ID);
   formData.set('orderId', ORDER_ID);
-  formData.set('memo', '뱅크다 830 제안 그대로 확정');
+  if (memo !== undefined) formData.set('memo', memo);
+  return formData;
+}
+
+/** 기한 연장 양식. 화면에는 사유 칸이 없다. */
+function extendForm(reason?: string) {
+  const formData = new FormData();
+  formData.set('orderId', ORDER_ID);
+  if (reason !== undefined) formData.set('reason', reason);
   return formData;
 }
 
@@ -163,5 +173,88 @@ describe('admin unpaid actions', () => {
     expect(result.error).toBeTruthy();
     expect(mocks.rpc).not.toHaveBeenCalled();
     expect(mocks.sendConfirmationEmail).not.toHaveBeenCalled();
+  });
+
+  /* 직접 입금 확인의 '입금 근거'는 사람이 확정하는 돈 이동의 증빙이라 그대로 필수다(2026-11-27 결정). */
+  it('입금 직접 확정은 근거가 비면 여전히 RPC 앞에서 멈춘다', async () => {
+    const result = await confirmBankTransferDepositAction({}, transferForm('   '));
+
+    expect(result.error).toContain('입금 근거를 5자 이상 200자 이하로');
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  /* 입금액이 주문 금액과 같은 입금은 그 입금 줄이 증빙이라 메모 없이 온다. 빈 글로 보내면 DB가 입금 내역으로 확인 메모를 만든다. */
+  it('입금 내역 연결 확정은 메모 없이 빈 글로 보낸다', async () => {
+    const result = await confirmBankDepositAction({}, depositForm());
+
+    expect(result).toEqual({ message: '입금 내역을 주문에 연결하고 결제완료로 확정했습니다.' });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('admin_confirm_bank_deposit', {
+      p_deposit_id: DEPOSIT_ID,
+      p_order_id: ORDER_ID,
+      p_memo: '',
+    });
+  });
+
+  it('입금 내역 연결 확정에 메모가 함께 오면 다듬어 그대로 보내고, 200자를 넘으면 RPC 앞에서 멈춘다', async () => {
+    await confirmBankDepositAction({}, depositForm('  일치 '));
+    expect(mocks.rpc).toHaveBeenLastCalledWith('admin_confirm_bank_deposit', expect.objectContaining({ p_memo: '일치' }));
+
+    mocks.rpc.mockClear();
+    expect(await confirmBankDepositAction({}, depositForm('가'.repeat(201)))).toEqual({ error: '"금액이 다른 이유"는 200자 안으로 적어주세요.' });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.sendConfirmationEmail).toHaveBeenCalledTimes(1);
+  });
+
+  /*
+   * 입금액이 주문 금액과 다르면 '금액이 다른 이유'(5자 이상)가 있어야 한다. 두 금액의 대조는 DB(admin_confirm_bank_deposit)가
+   * 주문·입금 줄을 잠근 채로 하고, 액션은 금액을 따로 읽어 다시 대조하지 않는다 — DB의 거절을 무엇을 적어야 하는지로 옮긴다.
+   */
+  it('금액이 다른 입금을 이유 없이 확정하려 하면 DB의 거절을 "금액이 다른 이유"를 적으라는 안내로 옮긴다', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: '23514', message: 'invalid deposit memo' } });
+
+    const result = await confirmBankDepositAction({}, depositForm());
+
+    expect(result).toEqual({ error: '입금액이 주문 금액과 달라 "금액이 다른 이유"를 5자 이상 200자 이하로 적어야 확정됩니다. 칸이 보이지 않으면 목록을 새로고침해주세요.' });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('admin_confirm_bank_deposit', { p_deposit_id: DEPOSIT_ID, p_order_id: ORDER_ID, p_memo: '' });
+    expect(mocks.sendConfirmationEmail).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('금액이 다른 입금에 적은 이유는 다듬어 그대로 보낸다(이유가 있으면 전처럼 확정된다)', async () => {
+    const result = await confirmBankDepositAction({}, depositForm('  나머지 금액은 따로 들어온 입금으로 확인함  '));
+
+    expect(result).toEqual({ message: '입금 내역을 주문에 연결하고 결제완료로 확정했습니다.' });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('admin_confirm_bank_deposit', {
+      p_deposit_id: DEPOSIT_ID, p_order_id: ORDER_ID, p_memo: '나머지 금액은 따로 들어온 입금으로 확인함',
+    });
+  });
+
+  /* 기한 연장은 사유를 받지 않는다 — 전후 기한·처리자·시각은 DB가 남긴다. */
+  it('기한 연장은 사유 없이 빈 글로 보내고 결과 문구를 돌려준다', async () => {
+    mocks.rpc.mockResolvedValue({ data: '2026-11-28T05:00:00.000Z', error: null });
+
+    const result = await extendBankTransferDeadlineAction({}, extendForm());
+
+    expect(result).toEqual({ message: '입금 기한을 지금부터 24시간 뒤로 바꿨습니다.' });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('admin_extend_bank_transfer_deadline', { p_order_id: ORDER_ID, p_reason: '' });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/admin/sales/unpaid');
+  });
+
+  it('기한 연장: 주문이 없으면 멈추고, 이미 연장한 주문은 한 번뿐이라고 알린다', async () => {
+    expect(await extendBankTransferDeadlineAction({}, new FormData())).toEqual({ error: '주문을 찾을 수 없습니다.' });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: 'bank_transfer_already_extended' } });
+    expect(await extendBankTransferDeadlineAction({}, extendForm())).toEqual({ error: '기한 연장은 주문당 한 번입니다. 더 기다릴 수 없다면 취소해주세요.' });
+  });
+
+  it('기한 연장에 사유가 함께 오면 그대로 보내고, 200자를 넘으면 RPC 앞에서 멈춘다', async () => {
+    mocks.rpc.mockResolvedValue({ data: '2026-11-28T05:00:00.000Z', error: null });
+    await extendBankTransferDeadlineAction({}, extendForm(' 밤에 입금 예정 '));
+    expect(mocks.rpc).toHaveBeenLastCalledWith('admin_extend_bank_transfer_deadline', { p_order_id: ORDER_ID, p_reason: '밤에 입금 예정' });
+
+    mocks.rpc.mockClear();
+    expect(await extendBankTransferDeadlineAction({}, extendForm('가'.repeat(201)))).toEqual({ error: '연장 사유는 200자 안으로 적어주세요.' });
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 });

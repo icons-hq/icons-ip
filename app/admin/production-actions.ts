@@ -38,10 +38,12 @@ export async function readOrderProductionAction(orderId: unknown) {
   return document?.orderId === orderId ? { document } : { error: productionError(error?.code, error?.message) };
  } catch (error) { unstable_rethrow(error); return { error: productionError() }; }
 }
+/** 주문제작 시작·완료 기록. 제작 확인 내용은 선택이다(migration 20261128101000) — 적으면 제작 처리 이력에 보이고, 비우면 빈 글로 남는다. 길이(1,000자)·줄바꿈 검사는 그대로다. */
 export async function changeOrderProductionAction(orderId: unknown, jobId: unknown, kind: unknown, revision: unknown, operation: unknown, evidence: unknown, rawIdentity: unknown) {
  const identity = parseGoodsGroupIdentity(rawIdentity);
  if (!identity || !isUuid(orderId) || !isUuid(jobId) || !isUuid(operation) || !['start', 'complete'].includes(String(kind)) || !transactionInteger(revision, 1)
-  || typeof evidence !== 'string' || evidence.trim().length < 2 || evidence.length > 1000 || /[\u0000-\u001f\u007f]/u.test(evidence)) return { error: productionError('22023'), uncertain: false };
+  || typeof evidence !== 'string') return { error: productionError('22023'), uncertain: false };
+ if (evidence.length > 1000 || /[\u0000-\u001f\u007f]/u.test(evidence)) return { error: '제작 확인 내용은 줄바꿈 없이 1,000자까지 적을 수 있습니다.', uncertain: false };
  const auth = await requireAdminActionAccess(`/admin/sales/orders/${orderId}`, { capability: 'sales.manage' }); if (!auth || auth.user.id !== identity.actorId) return { error: productionError('42501'), uncertain: false };
  try { const client = await createClient(), result = await client.rpc('admin_change_order_production', { p_job: jobId, p_kind: kind, p_revision: revision, p_operation: operation, p_actor: identity.actorId, p_session: identity.sessionId, p_evidence: evidence.trim() });
   if (result.error) return { error: productionError(result.error.code, result.error.message), uncertain: uncertain(result.error.code) };

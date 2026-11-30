@@ -670,7 +670,7 @@ function TrackingConflictOptions({ carriers, conflict, onResolved, reference, sh
       </details> : null}
       <details className="group rounded-lg border px-3 py-2">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">중복 확인 후 운송장 등록<ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" /></summary>
-        {/* 거절된 택배사·번호를 그대로 넘긴다(발송 대기 줄과 같다). 운영자는 같은 상자로 확인한 사유만 적는다. */}
+        {/* 거절된 택배사·번호를 그대로 넘긴다(발송 대기 줄과 같다). 운영자는 창고에서 같은 상자로 확인한 뒤 버튼만 누른다. */}
         <div className="mt-2"><ShipmentTrackingDuplicateForm shipmentId={shipment.id} reference={reference}
           carriers={carriers.filter(carrier => carrier.active)} defaultCarrier={shipment.carrier} fixed={conflict} onDone={onResolved} /></div>
       </details>

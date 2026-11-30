@@ -33,7 +33,7 @@ import {
   type AdminClaimBulkStepPreview,
   type AdminClaimBulkRefundRow,
 } from '@/lib/admin/claim-bulk';
-import { adminClaimReceivedOnLabel } from '@/lib/admin/claims';
+import { ADMIN_CLAIM_MEMO_TOO_LONG, adminClaimReceivedOnLabel } from '@/lib/admin/claims';
 import { adminClaimCopy } from '@/lib/admin/vocabulary';
 import { krw } from '@/lib/format';
 import { returnFeeDeductionRowNote } from '@/lib/claims/return-fee-deduction';
@@ -48,7 +48,7 @@ import { ClaimKitBulkResult } from './ClaimKitBulkResult';
  * 건수·환불 합계, 무통장·가상계좌는 제외 사유 표시."
  *
  * 확인창에 보이는 건수·출고지·환불 금액·합계·제외 사유는 서버가 읽은 값이다(previewOrderClaimBulkStepAction). 이 창이
- * 고르는 것은 회수 확인의 출고지·실제 입고일·근거뿐이고, 실행은 고른 순서대로 한 건씩 단건 경로를 탄다. 목록 함수
+ * 고르는 것은 회수 확인의 출고지·실제 입고일·메모(선택)뿐이고, 실행은 고른 순서대로 한 건씩 단건 경로를 탄다. 목록 함수
  * 시간 안에 끝나지 않아 '미처리'로 돌아온 건은 같은 확인 아래 이어서 보낸다(한 번에 한 건도 못 하면 멈춘다).
  * 결과는 건별로 남고, 창을 닫으면 목록 위 결과표로 넘어간다.
  *
@@ -177,7 +177,7 @@ function ClaimBulkPreviewDialog({ claimType, onClose, previewHrefBase, session }
         bundleIds: targets.flatMap((target) => target.bundleId ? [target.bundleId] : []) }));
     if (items.length === 0) { setInputError('회수 확인할 출고지를 하나 이상 골라주세요.'); return; }
     if (!receivedOn || receivedOn > session.today) { setInputError('실제 입고일은 오늘이나 그 이전 날짜로 입력해주세요.'); return; }
-    if (!evidence.trim() || evidence.trim().length > 500) { setInputError('회수 확인 근거를 500자 이내로 입력해주세요.'); return; }
+    if (evidence.trim().length > 500) { setInputError(ADMIN_CLAIM_MEMO_TOO_LONG); return; }
     setInputError('');
     setRunning(true);
     const ran = await runClaimBulkInChunks(items, (pending) => runOrderClaimBulkCollectionsAction({ claimType, receivedOn, evidence: evidence.trim(), items: pending }), setProgress);
@@ -286,9 +286,9 @@ export function CollectStep({ evidence, evidenceId, inputError, onBack, onEviden
         <p className="text-xs text-muted-foreground">창고에 실제로 도착한 날입니다. 기본은 오늘이고 미래 날짜는 고를 수 없습니다.</p>
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={evidenceId}>회수 확인 근거</Label>
-        <Textarea disabled={running} id={evidenceId} maxLength={500} onChange={(event) => onEvidence(event.target.value)} placeholder="창고 회신 번호와 반송 상품·수량 대조 결과" required rows={3} value={evidence} />
-        <p className="text-xs text-muted-foreground">고른 출고지 모두에 같은 근거와 입고일로 남습니다.</p>
+        <Label htmlFor={evidenceId}>회수 확인 메모 (선택)</Label>
+        <Textarea disabled={running} id={evidenceId} maxLength={500} onChange={(event) => onEvidence(event.target.value)} placeholder="예: 창고 회신 G-001, 돌아온 상품과 수량 맞음" rows={3} value={evidence} />
+        <p className="text-xs text-muted-foreground">적으면 고른 출고지 모두의 회수 기록에 같은 메모로 남습니다.</p>
       </div>
     </div>
     <div className="overflow-x-auto rounded-lg border">
@@ -372,10 +372,10 @@ export function RefundStep({ defective = {}, onBack, onDefective, onRun, preview
           ...(!row.blocker && row.items && row.items.some((item) => item.state !== 'recorded') && onDefective ? [<TableRow data-claim-bulk-stock="" key={`${row.claimId}-stock`}>
             <TableCell className="whitespace-normal bg-muted/30" colSpan={4}>
               <fieldset className="flex min-w-0 flex-col gap-1.5">
-                {/* 부분 반품은 돌려받는 수량이 주문 수량과 다른데 이 창은 요청한 수량을 읽지 않는다 — 틀린 수량(주문 수량)을 보이느니 수량을 적지 않는다. */}
+                {/* 품목과 수량은 서버가 읽은 값 그대로다 — 부분 반품은 요청에 담긴 품목만, 요청한 수량으로 온다(DB admin_claim_defective_items). */}
                 <legend className="text-xs font-medium">품목별 재고 처리 · {row.reference}</legend>
                 {row.items.filter((item) => item.state !== 'recorded').map((item) => <div className="flex min-w-0 flex-wrap items-center justify-between gap-2" key={item.orderItemId}>
-                  <Label className="min-w-0 flex-1 whitespace-normal text-xs font-normal" htmlFor={`bulk-stock-${item.orderItemId}`}>{item.name}{item.variantName ? ` · ${item.variantName}` : ''}{row.partialReturn ? '' : ` · ${item.qty}개`}</Label>
+                  <Label className="min-w-0 flex-1 whitespace-normal text-xs font-normal" htmlFor={`bulk-stock-${item.orderItemId}`}>{item.name}{item.variantName ? ` · ${item.variantName}` : ''}{` · ${item.qty}개`}</Label>
                   <NativeSelect className="w-full sm:w-44" disabled={running} id={`bulk-stock-${item.orderItemId}`}
                     onChange={(event) => onDefective(item.orderItemId, event.currentTarget.value === 'defective')}
                     value={(defective[item.orderItemId] ?? item.defective) ? 'defective' : 'restore'}>

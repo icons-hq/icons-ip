@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AdminClaimActionState } from '@/app/admin/claim-actions';
+import type { AdminConfirmRequest } from '@/lib/admin/confirm';
 import { ADMIN_CANCELLATION_RECHECK_LABELS } from '@/lib/admin/orders';
 import type { ClaimActionPanelProps } from './ClaimActionPanel';
 
@@ -358,6 +359,65 @@ describe('ClaimActionPanel 확인과 취소 안내', () => {
     expect(html).toContain('거부 사유 (필수)');
     expect(html).toContain('구매자에게 그대로 보입니다. 10~200자로 적어주세요.');
     expect(html).not.toContain('거부 사유 (10~200자, 구매자에게 전달됩니다)');
+  });
+
+  /* 옛 방식 요청의 [반송 상품 입고 확인]도 출고지별 회수 확인(originCollectionConfirmRequest)처럼 환불 기한이 시작되고 고객 알림이 가며 고칠 수 없는 기록이다 —
+     확인창이 같은 사실을 같은 문장으로 말하고, 요청번호와 누른 시점의 실제 입고일을 적는다. 양식이 이 확인창을 거치는지는 ClaimActionPanel.legacyCollection.test가 본다. */
+  it('옛 방식 입고 확인의 확인창은 요청번호·입고일·환불 기한·고객 알림·되돌릴 수 없음을 출고지별 확인창과 같은 문장으로 말한다', async () => {
+    const { claimLegacyCollectionConfirm } = await import('./ClaimActionPanel');
+    const { originCollectionConfirmRequest } = await import('./ClaimOriginCollection');
+    const target = { claimReference: 'C00203', orderReference: '20261130-000123', buyerName: '홍길동' };
+
+    expect(claimLegacyCollectionConfirm({ claimType: 'return', receivedOn: '2026-11-27', target })).toEqual({
+      title: 'C00203 반송 상품 입고를 확인할까요?',
+      confirmLabel: '입고 확인',
+      message: [
+        '주문 20261130-000123 · 구매자 홍길동',
+        '반송 상품을 2026. 11. 27. 입고로 기록합니다.',
+        '환불 기한은 이 입고일부터 셉니다. 고객에게 입고 알림이 가고 환불을 처리할 수 있습니다. 재고는 환불을 확정할 때 바뀝니다.',
+        '기록한 뒤에는 고치거나 되돌릴 수 없습니다.',
+      ].join('\n'),
+    });
+
+    /* 출고지별 확인창과 같은 사실: 고객 알림·환불로 넘어감·재고 시점·되돌릴 수 없음. 두 확인창이 한 문장 함수를 쓴다. */
+    const legacy = claimLegacyCollectionConfirm({ claimType: 'return', receivedOn: '2026-11-27', target });
+    const origin = originCollectionConfirmRequest({ label: 'TEST 남양주', kind: 'collect', claimType: 'return', items: [{ name: 'TEST 굿즈', qty: 2 }], receivedOn: '2026-11-27' });
+    for (const sentence of ['고객에게 입고 알림이 가고 환불을 처리할 수 있습니다.', '재고는 환불을 확정할 때 바뀝니다.', '기록한 뒤에는 고치거나 되돌릴 수 없습니다.']) {
+      expect(legacy.message).toContain(sentence);
+      expect(origin.message).toContain(sentence);
+    }
+    expect(legacy.message).not.toContain('모든 출고지');
+
+    /* 교환은 환불 대신 재출고가 다음이다. 대상을 받지 못하면 요청번호·주문 줄만 빠지고 입고일은 그대로 말한다. */
+    const exchange = claimLegacyCollectionConfirm({ claimType: 'exchange', receivedOn: '2026-11-27' });
+    expect(exchange.title).toBe('반송 상품 입고를 확인할까요?');
+    expect(exchange.message.split('\n')).toEqual([
+      '반송 상품을 2026. 11. 27. 입고로 기록합니다.',
+      '고객에게 입고 알림이 가고 교환품을 재출고할 수 있습니다. 재고는 재출고를 등록할 때 바뀝니다.',
+      '기록한 뒤에는 고치거나 되돌릴 수 없습니다.',
+    ]);
+    expect(exchange.message).not.toContain('환불');
+    expect(claimLegacyCollectionConfirm({ claimType: 'return', receivedOn: '' }).message).toContain('반송 상품을 오늘 입고로 기록합니다.');
+  });
+
+  it('입고 확인의 확인 한 번: 확인창에 요청번호·입고일을 싣고, 돌아가면 보내지 않으며, 양식 값이 글이 아니면 오늘로 묻는다', async () => {
+    const { confirmLegacyCollection } = await import('./ClaimActionPanel');
+    const target = { claimReference: 'C00203', orderReference: '20261130-000123', buyerName: '홍길동' };
+    const accepted = vi.fn<(request: AdminConfirmRequest) => boolean>(() => true);
+
+    expect(await confirmLegacyCollection({ claimType: 'return', receivedOn: '2026-11-27', target }, accepted)).toBe(true);
+    expect(accepted).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      title: 'C00203 반송 상품 입고를 확인할까요?', confirmLabel: '입고 확인', cancelLabel: '돌아가기',
+      message: expect.stringContaining('반송 상품을 2026. 11. 27. 입고로 기록합니다.'),
+    }));
+    /* 돈이 나가는 확인이 아니라 기록이라 위험색 버튼이 아니다(출고지별 회수 확인창과 같다). */
+    expect(accepted.mock.calls[0]![0]).not.toHaveProperty('destructive');
+
+    expect(await confirmLegacyCollection({ claimType: 'return', receivedOn: '2026-11-27', target }, () => false)).toBe(false);
+
+    const unread = vi.fn<(request: AdminConfirmRequest) => boolean>(() => true);
+    await confirmLegacyCollection({ claimType: 'return', receivedOn: null }, unread);
+    expect(unread.mock.calls[0]![0].message).toContain('반송 상품을 오늘 입고로 기록합니다.');
   });
 
   it('회수가 없는 취소에는 출고지별 회수 안내를 그리지 않는다', async () => {

@@ -33,6 +33,16 @@ it('검색조건 전체 snapshot→암호화→현재 권한 감사 뒤에만 �
     subjectKind: 'gift', subjectIds: [adminGiftRow.id], subjectCount: 1, detail: { auditId: id(21) } });
   expect(JSON.stringify(mocks.access.mock.calls)).not.toContain('상품');
 });
+/* 선물 엑셀의 연결 주문 열은 고객에게 보이는 주문번호다. 주문 내부 번호(UUID)는 파일에 담지 않고, 주문이 없는 선물은 빈 칸이다. */
+it('연결 주문 열은 주문번호이고 내부 번호는 파일에 담지 않는다', async () => {
+  const orderNumber = '20261014100010000042', ordered = { ...adminGiftRow, state: 'ordered' as const, recipientName: 'TEST 받는 사람', orderId: id(30), orderNumber };
+  mocks.rpc.mockResolvedValueOnce({ data: { rows: [ordered, adminGiftRow], total: 2, asOf: adminGiftRow.createdAt, receiptId: id(20), fingerprint: 'a'.repeat(64) }, error: null });
+  expect((await POST(request())).status).toBe(200);
+  const sheet = mocks.build.mock.calls[0][0] as { columns: { header: string; kind: string; width: number }[]; rows: unknown[][]; notes: string[] };
+  expect(sheet.columns).toHaveLength(10); expect(sheet.columns[9]).toEqual({ header: '연결 주문번호', kind: 'code', width: 22 });
+  expect(sheet.columns[0].header).toBe('선물 내부 번호'); expect(sheet.rows.map(row => row[9])).toEqual([orderNumber, null]);
+  expect(JSON.stringify(sheet)).not.toContain(id(30)); expect(sheet.notes.join(' ')).not.toContain('내부 번호는 고객에게');
+});
 it.each(['encryption', 'audit', 'access-log'])('%s 실패는 평문을 지우고 파일을 반환하지 않는다', async kind => {
   if (kind === 'encryption') mocks.encrypt.mockImplementationOnce(() => { throw new Error('failed'); });
   else if (kind === 'audit') mocks.service.mockResolvedValueOnce({ error: { code: '42501' }, data: null });

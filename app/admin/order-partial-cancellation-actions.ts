@@ -218,17 +218,21 @@ export async function resolveOrderPartialCancellationAction(input: { orderId: un
     : '결제사에서 이미 취소된 것을 확인하고 그 거래로 부분 취소를 적용했습니다. 재고를 되돌리고 배송 건에서 그 상품을 뺐으며 구매자에게 알렸습니다.' };
 }
 
-/** 무통장 부분 취소의 송금 완료(불변 송금 증빙). */
-export async function recordOrderPartialCancellationTransferAction(input: { orderId: unknown; partialCancellationId: unknown; evidence: unknown; note: unknown; operationId: unknown }): Promise<PartialCancellationActionResult<string>> {
+/**
+ * 무통장 부분 취소의 송금 완료(불변 송금 증빙). 송금 근거는 필수이고, 확인 메모(note)는 받지 않아도 된다(2026-11-27) —
+ * 화면은 메모 칸을 두지 않는다(적어도 다시 볼 곳이 없었다). 메모 없이 오면 빈 글로 보내고 DB가 빈 글로 저장한다.
+ */
+export async function recordOrderPartialCancellationTransferAction(input: { orderId: unknown; partialCancellationId: unknown; evidence: unknown; note?: unknown; operationId: unknown }): Promise<PartialCancellationActionResult<string>> {
   if (!await staff()) return { ok: false, error: ADMIN_SALES_ACCESS_DENIED };
   const orderId = uuid(input.orderId);
   const id = uuid(input.partialCancellationId);
   const operationId = uuid(input.operationId);
-  if (!orderId || !id || !operationId || typeof input.evidence !== 'string' || typeof input.note !== 'string') {
-    return { ok: false, error: '송금 근거와 확인 메모를 입력해주세요.' };
+  const note = input.note === undefined || input.note === null ? '' : input.note;
+  if (!orderId || !id || !operationId || typeof input.evidence !== 'string' || typeof note !== 'string') {
+    return { ok: false, error: '송금 근거를 입력해주세요.' };
   }
   const { error } = await (await createClient()).rpc('admin_record_order_partial_cancellation_transfer', {
-    p_id: id, p_evidence: input.evidence, p_note: input.note, p_operation_id: operationId,
+    p_id: id, p_evidence: input.evidence, p_note: note, p_operation_id: operationId,
   });
   refresh(orderId);
   if (error) return { ok: false, error: orderPartialCancellationErrorMessage(error.message) };

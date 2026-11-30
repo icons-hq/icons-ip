@@ -6,7 +6,9 @@ vi.mock('@/app/admin/subscription-actions', () => ({ inspectGoodsSubscriptionPay
 vi.mock('@/components/subscriptions/useSubscriptionRequest', () => ({ useSubscriptionRequest: () => request }));
 import { AdminSubscriptionDetailScreen } from './AdminSubscriptionDetailScreen';
 const ID = 'c00000a3-0000-4000-8000-00000000a301';
-const data = { cycles: { rows: [{ id: 'cycle', number: 1, state: 'approved', scheduledAt: '2026-10-25T04:29:00Z', orderId: 'c0000010-0000-4000-8000-000000000042', orderStatus: 'paid', amount: 19000, settledAt: null }], total: 1, hasMore: false, nextBeforeNumber: null },
+/* 회차 줄이 싣는 주문번호(주문 시각 형식 20자리). 운영자가 쓰는 번호는 이것이고 주문 내부 번호(UUID)는 링크 주소에만 있다. */
+const ORDER_NUMBER = '20261025123010000042';
+const data = { cycles: { rows: [{ id: 'cycle', number: 1, state: 'approved', scheduledAt: '2026-10-25T04:29:00Z', orderId: 'c0000010-0000-4000-8000-000000000042', orderNumber: ORDER_NUMBER, orderStatus: 'paid', amount: 19000, settledAt: null }], total: 1, hasMore: false, nextBeforeNumber: null },
   subscription: { id: ID, ownerId: 'owner', buyerName: '춘식이집사', state: 'paused', revision: 1, createdAt: '2026-10-25T04:29:00Z', updatedAt: '2026-10-25T04:29:00Z', nextRunAt: null, schedule: { unit: 'month', count: 1 }, goodsLabel: '스타포스 강화 스티커 1개', renewalOnlineTotal: 7500, renewalCollectTotal: 0, paidCycleCount: 1, paidOnlineTotal: 19000, reason: 'customer_paused', latestCycle: null } } as never;
 const render = () => renderToStaticMarkup(<AdminSubscriptionDetailScreen actorId="actor" canManage data={data} older={false} />);
 describe('정기구매 상세', () => {
@@ -18,11 +20,22 @@ describe('정기구매 상세', () => {
     expect(strip).toContain('>춘식이집사<'); expect(strip).toContain('일시정지'); expect(strip).toContain('₩7,500');
     expect(html).not.toContain('신청번호'); expect(html.replace(/<[^>]*>/g, ' ')).not.toContain(ID); expect(html).not.toMatch(/title="[0-9a-f]{8}-[0-9a-f]{4}-/);
   });
-  /* 회차 조회가 주문번호를 주지 않아(orderId만) 번호 조각 대신 가는 곳을 말한다. */
-  it('회차의 주문은 번호 조각 없이 주문 상세 링크로 말한다', () => {
-    const html = render(), orderId = 'c0000010-0000-4000-8000-000000000042';
-    expect(html).toMatch(new RegExp(`<a[^>]*href="/admin/sales/orders/${orderId}"[^>]*>주문 상세</a>`));
-    expect(html.replace(/<[^>]*>/g, ' ')).not.toMatch(/\b[0-9A-Fa-f]{8}\b/);
+  /* 회차 조회가 주문번호를 준다 — 번호가 링크 글자이고, 번호 조각(내부 번호 일부)은 보이지 않는다. */
+  it('회차의 주문은 주문번호로 보이고 그 주문 상세로 연결한다', () => {
+    const html = render(), orderId = 'c0000010-0000-4000-8000-000000000042', visible = html.replace(/<[^>]*>/g, ' ');
+    expect(html).toMatch(new RegExp(`<a[^>]*href="/admin/sales/orders/${orderId}"[^>]*>${ORDER_NUMBER}</a>`));
+    expect(html).not.toContain('>주문 상세<'); expect(html).toContain('>주문번호<');
+    expect(visible).not.toMatch(/\b[0-9A-Fa-f]{8}\b/); expect(visible).not.toContain(orderId);
+  });
+  it('주문이 없는 회차는 줄표로 두고, 번호를 못 받은 회차는 주문 상세로 가는 길만 남긴다', () => {
+    const named = data as unknown as { cycles: { rows: Record<string, unknown>[] } }, before = named.cycles.rows;
+    named.cycles.rows = [{ ...before[0], id: 'no-order', number: 2, orderId: null, orderNumber: null, orderStatus: null, amount: null },
+      { ...before[0], id: 'no-number', number: 3, orderId: 'c0000010-0000-4000-8000-000000000043', orderNumber: null }];
+    try {
+      const html = render();
+      expect(html).toMatch(/<a[^>]*href="\/admin\/sales\/orders\/c0000010-0000-4000-8000-000000000043"[^>]*>주문 상세<\/a>/);
+      expect(html.match(/\/admin\/sales\/orders\//g)).toHaveLength(1); expect(html).not.toContain(ORDER_NUMBER);
+    } finally { named.cycles.rows = before; }
   });
   it('구매자 이름이 비어 있으면 머리와 신청 내용에 회원으로 적는다', () => {
     const named = data as unknown as { subscription: { buyerName: string } }, before = named.subscription.buyerName;

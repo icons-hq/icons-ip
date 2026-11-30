@@ -29,7 +29,7 @@ import {
 import type { AdminUnpaidOrderRow } from '@/lib/admin/unpaid';
 import { unpaidProcessedNotice } from '@/lib/admin/unpaid-copy';
 import { UnpaidActionsPanel } from './UnpaidActionsPanel';
-import { UnpaidSelectedOrder, UnpaidSelectionNotice } from './UnpaidSelectedOrder';
+import { UnpaidProcessedNotice, UnpaidSelectedOrder, UnpaidSelectionNotice } from './UnpaidSelectedOrder';
 import { reportUnpaidProcessed } from './unpaid-submit';
 
 const ORDER: AdminUnpaidOrderRow = {
@@ -158,6 +158,19 @@ describe('고른 주문의 자리', () => {
     expect(html).toContain('data-admin-notice="warning"');
     expect(html).toContain('고른 주문이 목록에 없습니다. 이미 처리됐을 수 있어요.');
     expect(html).toMatch(new RegExp(`<a[^>]*href="${DETAIL}"[^>]*>주문 상세에서 처리 결과 확인</a>`));
+  });
+
+  /* 입금 내역 칸도 같은 결과 줄을 쓴다. 고른 주문이 없는 자리라 [목록으로] 없이 주문 상세만 잇는다. */
+  it('처리 결과 줄은 목록 주소를 주지 않으면 주문 상세 링크만 보인다', () => {
+    const html = renderToStaticMarkup(<UnpaidProcessedNotice detailHref={DETAIL} notice="처리했습니다." />);
+    expect(html).toContain('data-admin-notice="success"');
+    expect(html).toContain('처리했습니다.');
+    expect(html).toMatch(new RegExp(`<a[^>]*href="${DETAIL}"[^>]*>주문 상세</a>`));
+    expect(html).not.toContain('목록으로');
+    expect(html).not.toContain(' · ');
+    /* 고른 주문의 자리에서는 전과 같은 줄이다: 결과 · [주문 상세] · [목록으로]. */
+    const selected = renderToStaticMarkup(<UnpaidSelectionNotice detailHref={DETAIL} listHref={LIST} processed="처리했습니다." />);
+    expect(selected).toMatch(/처리했습니다\. <a[^>]*>주문 상세<\/a> · <a[^>]*>목록으로<\/a>/);
   });
 
   it('주문 번호 꼴이 아닌 값이면 상세로 잇지 않는다', () => {

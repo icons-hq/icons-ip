@@ -25,21 +25,31 @@ export const BANK_REFUND_VIEW_ACCOUNT_LABEL = '계좌번호 전체 보기';
 export const BANK_REFUND_LOAD_FAILED = `최신 환불 상태를 불러오지 못했습니다. [${BANK_REFUND_RELOAD_LABEL}]을 눌러 다시 불러와주세요.`;
 export const BANK_REFUND_ACCOUNT_FAILED = `환불계좌를 불러오지 못했습니다. 잠시 뒤 [${BANK_REFUND_VIEW_ACCOUNT_LABEL}]를 다시 눌러주세요.`;
 /**
- * 단계마다 적는 칸의 이름·예시 글·기록이 남는 곳. DB(admin_record_bank_transfer_refund)가 세 단계 모두 시각·근거·메모(2~300자)를 받는다.
- * 근거(p_evidence)는 송금 기록에만 남고 화면에 다시 나오지 않는다. 메모(p_note)는 접수·완료 단계에서 환불 기록의 메모로 요청 상세에 보인다.
+ * 단계마다 보이는 칸의 이름·예시 글·기록이 남는 곳. 칸 이름이 null이면 그 칸을 그리지 않고 빈 글('')을 보낸다.
+ * DB(admin_record_bank_transfer_refund)는 송금 완료의 송금 증빙(2~300자)만 꼭 받고, 그 밖의 근거·메모는 비워도 받는다(20261128104000).
+ *  - 송금 증빙(필수): 사람이 "돈을 보냈다"고 확정하는 기록이다. 송금 기록에만 남고 화면에 다시 나오지 않는다.
+ *  - 환불 메모(선택): 접수·완료 단계와 잔액 0원 취소 확정에서 환불 기록의 메모로 요청 상세에 보인다. 비워 보내면 앞서 적힌 메모가 그대로 남는다.
+ *  - 취소 확정·접수의 근거와 취소 확정의 메모는 다시 볼 길이 없어 화면에서 뺐다.
  */
-export const BANK_REFUND_FIELDS: Record<BankRefundKind, { time: string; evidence: string; evidenceExample: string; note: string; noteExample: string; kept: string; missing: string }> = {
+export interface BankRefundFieldCopy { time: string; evidence: string | null; evidenceExample: string; note: string | null; noteExample: string; kept: string | null; missing: string }
+/** 시각을 직접 적다 만 경우의 안내(글 칸이 없는 단계에서는 저장하지 못하는 이유가 이것뿐이다). */
+const BANK_REFUND_TIME_MISSING = `[${BANK_REFUND_CUSTOM_TIME_LABEL}]로 시각을 적었다면 날짜와 시간을 모두 채워 주세요.`;
+const BANK_REFUND_NOTE_LABEL = '환불 메모 (선택)';
+const BANK_REFUND_NOTE_KEPT = '환불 메모는 요청 상세의 환불 기록에 보입니다.';
+const BANK_REFUND_NOTE_MISSING = `환불 메모는 300자 안으로 적어 주세요. ${BANK_REFUND_TIME_MISSING}`;
+export const BANK_REFUND_FIELDS: Record<BankRefundKind, BankRefundFieldCopy> = {
   confirm_cancellation: {
-    time: '취소 확정 시각 (KST)', evidence: '취소 확정 근거', evidenceExample: '예: 11/26 고객 전화 확인', note: '메모', noteExample: '예: 특이사항 없음',
-    kept: '근거와 메모는 기록으로만 남고 화면에 다시 보이지 않습니다.', missing: '취소 확정 근거와 메모를 2자 이상 적어 주세요.',
+    time: '취소 확정 시각 (KST)', evidence: null, evidenceExample: '', note: null, noteExample: '',
+    kept: null, missing: BANK_REFUND_TIME_MISSING,
   },
   file_transfer: {
-    time: '접수 시각 (KST)', evidence: '접수 근거', evidenceExample: '예: 등록된 환불계좌와 금액 확인', note: '환불 메모', noteExample: '예: 11/27 오전 송금 예정',
-    kept: '환불 메모는 요청 상세의 환불 기록에 보입니다. 접수 근거는 기록으로만 남습니다.', missing: '접수 근거와 환불 메모를 2자 이상 적어 주세요.',
+    time: '접수 시각 (KST)', evidence: null, evidenceExample: '', note: BANK_REFUND_NOTE_LABEL, noteExample: '예: 11/27 오전 송금 예정',
+    kept: BANK_REFUND_NOTE_KEPT, missing: BANK_REFUND_NOTE_MISSING,
   },
   complete_transfer: {
-    time: '송금한 시각 (KST)', evidence: '송금 증빙', evidenceExample: '예: 11/26 14:05 기업뱅킹 이체 완료 화면 확인', note: '환불 메모', noteExample: '예: 특이사항 없음',
-    kept: '환불 메모는 요청 상세의 환불 기록에 보이고 접수 때 적은 메모를 대신합니다. 송금 증빙은 기록으로만 남습니다.', missing: '송금 증빙과 환불 메모를 2자 이상 적어 주세요.',
+    time: '송금한 시각 (KST)', evidence: '송금 증빙 (필수)', evidenceExample: '예: 11/26 14:05 기업뱅킹 이체 완료 화면 확인', note: BANK_REFUND_NOTE_LABEL, noteExample: '예: 11/26 고객에게 전화로 송금 안내',
+    kept: '송금 증빙은 기록으로만 남고 화면에 다시 보이지 않습니다. 환불 메모는 요청 상세의 환불 기록에 보입니다. 적으면 접수 때 적은 메모를 대신하고, 비워 두면 접수 때 메모가 그대로 남습니다.',
+    missing: `송금 증빙을 2~300자로 적어 주세요. 환불 메모는 비워도 되고 300자 안으로 적습니다. ${BANK_REFUND_TIME_MISSING}`,
   },
 };
 export const BANK_REFUND_RECOVERY_PREFIX = 'icons:bank-refund:operation:v1:';
@@ -70,11 +80,14 @@ export function bankRefundTransferAmount(context: BankRefundContext): number {
 export function bankRefundWithoutTransfer(context: BankRefundContext): boolean {
   return context.partialRefund !== undefined && context.partialRefund.refundAmount === 0;
 }
-/** 이 단계에서 보일 칸 이름. 돌려줄 잔액이 없는 취소 확정은 그 자리에서 환불 기록까지 닫아, 메모가 환불 기록에 보인다. */
-export function bankRefundFields(kind: BankRefundKind, context: BankRefundContext | null): typeof BANK_REFUND_FIELDS[BankRefundKind] {
+/**
+ * 이 단계에서 보일 칸. 보통의 취소 확정은 글 칸이 없다(시각만). 돌려줄 잔액이 없는 취소 확정은 그 자리에서 환불 기록까지 닫아
+ * 메모가 환불 기록에 보이므로 환불 메모 칸을 둔다.
+ */
+export function bankRefundFields(kind: BankRefundKind, context: BankRefundContext | null): BankRefundFieldCopy {
   const fields = BANK_REFUND_FIELDS[kind];
   return kind === 'confirm_cancellation' && context && bankRefundWithoutTransfer(context)
-    ? { ...fields, note: '환불 메모', kept: '환불 메모는 요청 상세의 환불 기록에 보입니다. 취소 확정 근거는 기록으로만 남습니다.', missing: '취소 확정 근거와 환불 메모를 2자 이상 적어 주세요.' }
+    ? { ...fields, note: BANK_REFUND_NOTE_LABEL, noteExample: '예: 앞선 부분 취소로 전액 환불해 송금 없음', kept: BANK_REFUND_NOTE_KEPT, missing: BANK_REFUND_NOTE_MISSING }
     : fields;
 }
 /** 이 단계의 시각이 넘어야 하는 앞 시각(결제·요청, 송금 완료는 앞 단계 기록까지). */
@@ -191,7 +204,8 @@ const recoveryKeys = ['version', 'actorId', 'sessionId', 'orderId', 'claimId', '
 const kind = (v: unknown): v is BankRefundKind => BANK_REFUND_KINDS.includes(v as BankRefundKind);
 const nullableText = (v: unknown) => v === null || typeof v === 'string';
 const nullableInstant = (v: unknown) => v === null || transactionInstant(v);
-const evidence = (v: unknown): v is string => typeof v === 'string' && v === v.trim() && [...v].length >= 2 && [...v].length <= 300 && !/[\u0000-\u001f\u007f]/.test(v);
+/* DB와 같은 규칙: 앞뒤 공백 없음, 300자(코드 포인트) 이하, 제어 문자 없음. 하한은 칸마다 다르다(송금 증빙 2자, 그 밖은 비워도 된다). */
+const boundedText = (v: unknown, min: number): v is string => typeof v === 'string' && v === v.trim() && [...v].length >= min && [...v].length <= 300 && !/[\u0000-\u001f\u007f]/.test(v);
 export const bankRefundRecoveryKey = (identity: BankRefundIdentity) => `${BANK_REFUND_RECOVERY_PREFIX}${identity.actorId}:${identity.sessionId}:${identity.orderId}:${identity.claimId}`;
 export function bankRefundMetadata(request: BankRefundRequest): BankRefundRecovery {
   const { actorId, sessionId, orderId, claimId, operationId, revision, amount, kind } = request;
@@ -204,9 +218,14 @@ export function parseBankRefundRecovery(value: unknown, expected?: BankRefundIde
     || expected && (identity.actorId !== expected.actorId || identity.sessionId !== expected.sessionId || identity.orderId !== expected.orderId || identity.claimId !== expected.claimId)) return null;
   return { ...identity, version: 1, operationId: value.operationId.toLowerCase(), revision: value.revision, amount: value.amount, kind: value.kind };
 }
+/**
+ * 화면이 보내는 기록 요청. 송금 완료의 송금 증빙만 2자 이상이어야 하고, 그 밖의 근거·메모는 빈 글('')이어도 된다 — 키는 늘 있어야 한다.
+ * confirmed는 화면이 늘 true로 보낸다(DB 인자 p_confirmed는 받기만 한다).
+ */
 export function normalizeBankRefundRequest(value: unknown): BankRefundRequest | null {
   if (!transactionRecord(value) || !transactionExactKeys(value, [...recoveryKeys, 'occurredAt', 'evidence', 'note', 'confirmed'])
-    || value.confirmed !== true || !transactionInstant(value.occurredAt) || !evidence(value.evidence) || !evidence(value.note)) return null;
+    || value.confirmed !== true || !transactionInstant(value.occurredAt)
+    || !boundedText(value.evidence, value.kind === 'complete_transfer' ? 2 : 0) || !boundedText(value.note, 0)) return null;
   const { occurredAt, evidence: proof, note } = value;
   const metadata = Object.fromEntries(recoveryKeys.map(key => [key, value[key]]));
   const recovery = parseBankRefundRecovery(metadata);
@@ -272,7 +291,7 @@ export function bankRefundError(code?: string, message?: string): BankRefundFail
   if (code === 'PT409') return { error: `화면을 연 뒤에 이 요청의 단계나 금액이 바뀌었습니다. [${BANK_REFUND_RELOAD_LABEL}]을 눌러 바뀐 내용을 본 뒤 다시 적어 주세요.`, conflict: true };
   const errors: Record<string, string> = {
     claim_not_found: '이 주문에서 요청을 찾지 못했습니다. 새로고침해 요청이 그대로 있는지 확인해주세요.',
-    invalid_bank_refund_operation: `근거와 메모를 2~300자로 적어 주세요. [${BANK_REFUND_CUSTOM_TIME_LABEL}]로 시각을 적었다면 날짜와 시간을 모두 채워 주세요.`,
+    invalid_bank_refund_operation: `[${BANK_REFUND_LABELS.complete_transfer}]의 송금 증빙은 2~300자로, 환불 메모는 300자 안으로 적어 주세요. ${BANK_REFUND_TIME_MISSING}`,
     bank_refund_occurred_at_invalid: `기록할 시각이 맞지 않습니다. 결제와 앞 단계(취소 확정·환불 접수)보다 늦고 지금보다 이른 시각이어야 합니다. [${BANK_REFUND_CUSTOM_TIME_LABEL}]를 눌러 시각을 고쳐 주세요.`,
     bank_refund_payment_unavailable: '이 주문의 결제가 무통장 전액 결제 1건으로 확인되지 않아 이 화면에서 처리할 수 없습니다. 주문통합검색에서 결제 내역을 확인해주세요.',
     bank_refund_gift_parties_invalid: '선물 주문의 결제한 분·요청한 분 기록이 맞지 않아 처리할 수 없습니다. 요청 상세의 주문정보에서 선물 정보를 확인해주세요.',

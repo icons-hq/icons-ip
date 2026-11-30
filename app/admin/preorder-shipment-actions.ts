@@ -50,19 +50,19 @@ export async function readShipmentPreorderPromiseAction(shipmentId: unknown, ord
     return promise ? { ok: true, promise } : { ok: false, error: '예약 발송 일정을 불러오지 못했습니다. [예약 발송 일정 새로고침]을 눌러주세요.' };
   } catch (error) { unstable_rethrow(error); return { ok: false, error: '예약 발송 일정을 불러오지 못했습니다. [예약 발송 일정 새로고침]을 눌러주세요.' }; }
 }
+/** 예약 발송 예정일 바꾸기. 바꾸는 이유는 선택이다(migration 20261128101000) — 적으면 변경 이력과 발송관리의 지연 메모에 보이고, 비우면 사유 없이 남는다. */
 export async function changeShipmentPreorderDateAction(formData: FormData): Promise<{ ok: true; message: string } | Failure> {
   if (!await requireAdminActionAccess(adminOrderActionHref(formData.get('orderId')), { capability: 'sales.manage' })) return { ok: false, error: ADMIN_SALES_ACCESS_DENIED };
   const shipmentId = formData.get('shipmentId');
   const date = formData.get('expectedShipDate');
   const expectedVersion = formData.get('updatedAt');
   const reason = String(formData.get('reason') ?? '').trim();
-  if (!isUuid(shipmentId) || !isGoodsShipDate(date) || !timestamp(expectedVersion) || !reason || reason.length > 2000) {
-    return { ok: false, error: '새 발송 예정일과 바꾸는 이유(2,000자까지)를 적어주세요.' };
-  }
+  if (!isUuid(shipmentId) || !isGoodsShipDate(date) || !timestamp(expectedVersion)) return { ok: false, error: '새 발송 예정일을 골라주세요.' };
+  if (reason.length > 2000) return { ok: false, error: '바꾸는 이유는 2,000자까지 적을 수 있습니다.' };
   try {
     const client = await createClient();
     const { data, error } = await client.rpc('admin_change_shipment_preorder_date', {
-      p_shipment_id: shipmentId, p_expected_ship_date: date, p_reason: reason, p_expected_updated_at: expectedVersion,
+      p_shipment_id: shipmentId, p_expected_ship_date: date, p_reason: reason || null, p_expected_updated_at: expectedVersion,
     });
     if (error) return { ok: false, error: error.message === 'shipment_promise_changed'
       ? '다른 화면에서 이 배송 건이 먼저 바뀌었습니다. [예약 발송 일정 새로고침]을 누른 뒤 다시 기록해주세요.'
@@ -71,6 +71,7 @@ export async function changeShipmentPreorderDateAction(formData: FormData): Prom
     if (!record(data) || typeof data.changed !== 'boolean') return { ok: false, error: '발송 예정일이 바뀌었는지 확인하지 못했습니다. [예약 발송 일정 새로고침]을 눌러 변경 이력에 남았는지 먼저 확인해주세요.' };
     for (const path of ['/admin/sales/orders', '/admin/sales/dispatch', '/admin/sales/shipping', '/orders']) revalidatePath(path);
     revalidatePath('/orders/[orderId]', 'page'); revalidatePath('/admin/sales/orders/[orderId]', 'page');
-    return { ok: true, message: data.changed ? '발송 예정일을 바꾸고 이유를 기록했습니다. 주문 당시 예정일은 그대로 남습니다.' : '이미 같은 발송 예정일로 설정되어 있습니다.' };
+    return { ok: true, message: !data.changed ? '이미 같은 발송 예정일로 설정되어 있습니다.'
+      : reason ? '발송 예정일을 바꾸고 이유를 기록했습니다. 주문 당시 예정일은 그대로 남습니다.' : '발송 예정일을 바꿨습니다. 주문 당시 예정일은 그대로 남습니다.' };
   } catch (error) { unstable_rethrow(error); return { ok: false, error: '발송 예정일이 바뀌었는지 확인하지 못했습니다. [예약 발송 일정 새로고침]을 눌러 변경 이력에 남았는지 먼저 확인해주세요.' }; }
 }

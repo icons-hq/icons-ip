@@ -36,7 +36,7 @@ export function PromiseEditor({ promise, onSaved }: { promise: ShipmentPreorderP
   useClaimPreviewBusy(pending); /* 목록 위 주문 상세 팝업(S36-075)에서 기다리는 동안 팝업이 닫히지 않게 알린다. 팝업 밖에서는 아무 일도 하지 않는다. */
   /* 같은 날짜로는 바꿀 수 없다(바뀐 게 없으면 서버도 '이미 같은 날짜'로 끝낸다). 지난 날짜는 달력에서 고를 수 없게 막는다. */
   const unchanged = date === (promise.expectedShipDate ?? '');
-  const lockNote = !date || unchanged ? '다른 날짜를 고르면 누를 수 있습니다.' : !reason.trim() ? '바꾸는 이유를 적으면 누를 수 있습니다.' : null;
+  const lockNote = !date || unchanged ? '다른 날짜를 고르면 누를 수 있습니다.' : null;
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(null);
     if (pending || lockNote) return;
@@ -52,9 +52,9 @@ export function PromiseEditor({ promise, onSaved }: { promise: ShipmentPreorderP
     <label className={FIELD_CLASS}><span>새 발송 예정일</span>
       <Input className="w-44" name="expectedShipDate" type="date" min={kstToday()} value={date} onChange={(event) => setDate(event.target.value)} required disabled={pending} />
     </label>
-    <label className={FIELD_CLASS}><span>바꾸는 이유 (필수)</span>
-      <Textarea name="reason" rows={2} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="예: 공장 입고가 늦어져 일정을 미룸" required disabled={pending} />
-      <small className="text-xs font-normal text-muted-foreground">변경 이력과 발송관리의 지연 메모에 보입니다.</small>
+    <label className={FIELD_CLASS}><span>바꾸는 이유 (선택)</span>
+      <Textarea name="reason" rows={2} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="예: 공장 입고가 늦어져 일정을 미룸" disabled={pending} />
+      <small className="text-xs font-normal text-muted-foreground">적으면 변경 이력과 발송관리의 지연 메모에 보입니다.</small>
     </label>
     {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
     <div className="flex flex-wrap items-center gap-2">
@@ -72,6 +72,18 @@ export function PromiseChangeHeadline({ change }: { change: ShipmentPromiseChang
   </>;
   return <span className="tabular-nums">{change.fromDate} → {change.toDate}
     {change.bulkChangeId ? <span className="text-muted-foreground"> · 예약 주문 일괄 변경</span> : null}</span>;
+}
+
+/**
+ * 변경 이력 한 줄. 날짜 변화 → (적었으면) 바꾼 이유 → 기록 시각·처리자를 줄마다 나눠 보인다.
+ * 바꾸는 이유는 선택이라 없을 수 있다 — 이유 문단이 없어도 기록 시각이 날짜 뒤에 붙지 않게 기록 시각 줄은 늘 새 줄에서 시작한다.
+ */
+export function PromiseChangeItem({ change }: { change: ShipmentPromiseChange }) {
+  return <li>
+    <PromiseChangeHeadline change={change} />
+    {change.reason.trim() ? <p className="my-1 whitespace-pre-wrap wrap-anywhere">{change.reason}</p> : null}
+    <small className="block text-xs text-muted-foreground">{formatOrderDateTime(change.changedAt)} · {change.actorName ?? '운영자'}</small>
+  </li>;
 }
 
 /** Staff-only server actions enforce access even when the component is invoked directly. */
@@ -99,10 +111,7 @@ export function ShipmentPreorderPromisePanel({ shipmentId, orderId }: { shipment
         {promise.status === 'ready' ? <PromiseEditor key={`${promise.shipmentId}:${promise.updatedAt}`} promise={promise}
           onSaved={(message) => { setNotice({ shipmentId, message }); reload(); }} /> : <small className="text-xs text-muted-foreground">발송 대기가 아닌 배송 건은 예정일을 바꿀 수 없고 변경 이력만 볼 수 있습니다.</small>}
         {promise.changes.length ? <ol className="flex list-decimal flex-col gap-2.5 pl-5">
-          {promise.changes.map((change) => <li key={change.id}>
-            <PromiseChangeHeadline change={change} /><p className="my-1 whitespace-pre-wrap wrap-anywhere">{change.reason}</p>
-            <small className="text-xs text-muted-foreground">{formatOrderDateTime(change.changedAt)} · {change.actorName ?? '운영자'}</small>
-          </li>)}
+          {promise.changes.map((change) => <PromiseChangeItem key={change.id} change={change} />)}
         </ol> : <p className="text-muted-foreground">기록된 일정 변경이 없습니다.</p>}
       </> : <p className="text-muted-foreground">이 배송 건에는 예약 상품이 없습니다.</p>}
     </> : null}

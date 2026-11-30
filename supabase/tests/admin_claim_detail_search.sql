@@ -79,7 +79,7 @@ $$;
 create temp table claim_search_before as select pg_temp.claim_search_snapshot() fingerprint;
 set local role authenticated;
 select set_config('request.jwt.claim.sub',pg_temp.claim_search_id('actor',1)::text,true);
-do $$declare total bigint; one uuid; all_ids uuid[]; paged_ids uuid[]; counts jsonb; begin
+do $$declare total bigint; one uuid; all_ids uuid[]; paged_ids uuid[]; counts jsonb; ref bigint; begin
  -- More than one page; total_count is over claims, never over joined items.
  select max(total_count) into total from public.admin_search_order_claims_console(p_claim_type=>'return',p_field=>'recipient',p_query=>'클레임검색_받는이',p_limit=>100);
  perform pg_temp.claim_search_assert(total=103,'recipient total across requested and terminal stages');
@@ -129,6 +129,21 @@ do $$declare total bigint; one uuid; all_ids uuid[]; paged_ids uuid[]; counts js
  perform pg_temp.claim_search_assert(total=0,'product percent is not a wildcard');
  select count(*) into total from public.admin_search_order_claims_console(p_claim_type=>'return',p_field=>'all',p_query=>pg_temp.claim_search_id('item',1)::text);
  perform pg_temp.claim_search_assert(total=1,'all search includes item identifiers');
+ -- 화면에 보이는 요청번호(C + 5자리 0 채움, 대소문자·앞의 0 무관)는 그 요청 하나만 찾는다. 같은 숫자가 든 주문번호·요청번호로 번지지 않는다.
+ select reference into ref from public.order_cancellation_requests where id=pg_temp.claim_search_id('claim',2);
+ select array_agg(id) into all_ids from public.admin_search_order_claims_console(p_field=>'all',p_query=>'C'||lpad(ref::text,5,'0'),p_limit=>100);
+ perform pg_temp.claim_search_assert(all_ids=array[pg_temp.claim_search_id('claim',2)],'displayed request number selects exactly that claim in every state and type');
+ select array_agg(id) into all_ids from public.admin_search_order_claims_console(p_field=>'order',p_query=>'c000'||ref,p_limit=>100);
+ perform pg_temp.claim_search_assert(all_ids=array[pg_temp.claim_search_id('claim',2)],'lowercase c with extra zeros selects the same claim on the order field');
+ select jsonb_object_agg(c.stage,c.total) into counts from public.admin_order_claim_stage_counts_console(null,null,null,null,'C'||lpad(ref::text,5,'0'),'all','requested') c;
+ perform pg_temp.claim_search_assert(counts->>'requested'='1' and (select sum(value::bigint) from jsonb_each_text(counts))=1,'stage counts use the same exact request number');
+ -- 숫자만 온 검색어는 지금처럼 부분 일치다(옛 앱이 보내던 값). 요청번호를 숫자로 적어도 그 요청이 찾아진다.
+ select array_agg(id) into all_ids from public.admin_search_order_claims_console(p_field=>'order',p_query=>ref::text,p_limit=>100);
+ perform pg_temp.claim_search_assert(pg_temp.claim_search_id('claim',2)=any(all_ids),'digits only still contains-matches the request number');
+ select count(*) into total from public.admin_search_order_claims_console(p_field=>'order',p_query=>'C'||repeat('9',18),p_limit=>100);
+ perform pg_temp.claim_search_assert(total=0,'unknown request number finds nothing');
+ select count(*) into total from public.admin_search_order_claims_console(p_field=>'buyer',p_query=>'C'||lpad(ref::text,5,'0'),p_limit=>100);
+ perform pg_temp.claim_search_assert(total=0,'buyer field never reads a request number');
  select count(*) into total from public.admin_search_order_claims_console(p_claim_type=>'cancel',p_field=>'recipient',p_query=>'클레임검색_받는이');
  perform pg_temp.claim_search_assert(total=1,'cancel uses the same detail filter');
  select count(*) into total from public.admin_search_order_claims_console(p_claim_type=>'exchange',p_field=>'product',p_query=>'claim-detail-search-product');

@@ -610,7 +610,7 @@ describe('단계 일괄 입력', () => {
     expect(normalizeAdminClaimBulkStepPreviewInput({ claimType: 'return', step: 'refund', claimIds: Array.from({ length: ADMIN_CLAIM_BULK_LIMIT }, (_, n) => ID(n)) }).ok).toBe(true);
   });
 
-  it('회수 확인 실행은 입고일(오늘까지)·근거(1~500자)·출고지 목록을 받는다', () => {
+  it('회수 확인 실행은 입고일(오늘까지)·메모(선택, 500자 안)·출고지 목록을 받는다', () => {
     const base = { claimType: 'exchange', receivedOn: '2026-11-12', evidence: ' 회신 대조 ', items: [{ claimId: ID(1), shipmentIds: [SHIP(1)] }] };
     expect(normalizeAdminClaimBulkCollectInput(base, now)).toEqual({ ok: true, value: { claimType: 'exchange', receivedOn: '2026-11-12', evidence: '회신 대조', items: [{ claimId: ID(1), shipmentIds: [SHIP(1)], bundleIds: [] }] } });
     expect(normalizeAdminClaimBulkCollectInput({ ...base, receivedOn: '2026-11-13' }, now).ok).toBe(false);
@@ -619,6 +619,12 @@ describe('단계 일괄 입력', () => {
     expect(normalizeAdminClaimBulkCollectInput({ ...base, items: [{ claimId: ID(1), shipmentIds: [], bundleIds: ['seoul'] }] }, now).ok).toBe(false);
     expect(normalizeAdminClaimBulkCollectInput({ ...base, receivedOn: '' }, now).ok).toBe(false);
     expect(normalizeAdminClaimBulkCollectInput({ ...base, evidence: `근거${String.fromCharCode(1)}` }, now).ok).toBe(false);
+    /* 메모는 선택이다: 없거나 공백뿐이면 빈 글로 넘긴다(단건 경로가 빈 글로 남긴다). 500자를 넘으면 남은 조건만 말한다. */
+    for (const evidence of [undefined, '', '   ']) {
+      expect(normalizeAdminClaimBulkCollectInput({ ...base, evidence }, now)).toMatchObject({ ok: true, value: { evidence: '', receivedOn: '2026-11-12' } });
+    }
+    expect(normalizeAdminClaimBulkCollectInput({ ...base, evidence: '가'.repeat(500) }, now).ok).toBe(true);
+    expect(normalizeAdminClaimBulkCollectInput({ ...base, evidence: '가'.repeat(501) }, now)).toEqual({ ok: false, error: '메모는 500자 안으로 적어주세요.' });
     expect(normalizeAdminClaimBulkCollectInput({ ...base, items: [{ claimId: ID(1), shipmentIds: [SHIP(1), SHIP(1)] }] }, now).ok).toBe(false);
     expect(normalizeAdminClaimBulkCollectInput({ ...base, items: [{ claimId: ID(1), shipmentIds: [] }, { claimId: ID(1), shipmentIds: [] }] }, now).ok).toBe(false);
   });

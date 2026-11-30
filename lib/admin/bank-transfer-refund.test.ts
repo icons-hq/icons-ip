@@ -48,6 +48,30 @@ describe('bank refund metadata and request contract', () => {
     expect(normalizeBankRefundRequest({ ...request, evidence: '😀'.repeat(300) })).not.toBeNull();
     expect(normalizeBankRefundRequest({ ...request, evidence: '😀'.repeat(301) })).toBeNull();
   });
+  /* 근거 글 필수 해제(20261128104000): 꼭 적는 글은 송금 완료의 송금 증빙뿐이다. 비운 글은 빈 문자열로 보내고 키는 늘 있다. */
+  it('메모는 세 단계 모두, 근거는 취소 확정·환불 접수에서 비워도 된다', () => {
+    for (const kind of BANK_REFUND_KINDS) expect(normalizeBankRefundRequest({ ...request, kind, note: '' }), kind).toEqual({ ...request, kind, note: '' });
+    for (const kind of ['confirm_cancellation', 'file_transfer'] as const) {
+      expect(normalizeBankRefundRequest({ ...request, kind, evidence: '', note: '' }), kind).toEqual({ ...request, kind, evidence: '', note: '' });
+      /* 하한이 없어졌으므로 한 글자도 받는다. */
+      expect(normalizeBankRefundRequest({ ...request, kind, evidence: '가', note: '나' }), kind).not.toBeNull();
+    }
+  });
+  it('송금 완료의 송금 증빙은 여전히 2~300자여야 한다', () => {
+    for (const evidence of ['', '가', ' ', '문'.repeat(301)]) expect(normalizeBankRefundRequest({ ...request, evidence, note: '' }), evidence).toBeNull();
+    expect(normalizeBankRefundRequest({ ...request, evidence: '가나', note: '' })).not.toBeNull();
+  });
+  it.each(BANK_REFUND_KINDS)('%s: 비워도 되는 글도 300자·앞뒤 공백·제어 문자·키 누락은 거절한다', kind => {
+    const base = { ...request, kind };
+    for (const patch of [{ note: '문'.repeat(301) }, { note: ' 앞 공백' }, { note: '뒤 공백 ' }, { note: '줄\n바꿈' }, { note: null }, { note: undefined }, { confirmed: false }]) {
+      expect(normalizeBankRefundRequest({ ...base, ...patch }), JSON.stringify(patch)).toBeNull();
+    }
+    const { note: _note, ...withoutNote } = base; void _note;
+    expect(normalizeBankRefundRequest(withoutNote)).toBeNull();
+    const { evidence: _evidence, ...withoutEvidence } = base; void _evidence;
+    expect(normalizeBankRefundRequest(withoutEvidence)).toBeNull();
+    if (kind !== 'complete_transfer') for (const evidence of ['문'.repeat(301), ' 앞 공백', '탭\t문자', null]) expect(normalizeBankRefundRequest({ ...base, evidence }), String(evidence)).toBeNull();
+  });
 });
 
 describe('bank refund response boundaries', () => {
@@ -117,11 +141,26 @@ describe('무통장 환불 화면의 말', () => {
   it('시각 칸 이름은 단계마다 다르고 모두 (KST)로 끝난다', () => {
     expect(BANK_REFUND_KINDS.map(kind => BANK_REFUND_FIELDS[kind].time)).toEqual(['취소 확정 시각 (KST)', '접수 시각 (KST)', '송금한 시각 (KST)']);
     expect(BANK_REFUND_LABELS).toEqual({ confirm_cancellation: '취소 확정 · 재고 복원', file_transfer: '환불 접수 기록', complete_transfer: '송금 완료 기록' });
-    for (const kind of BANK_REFUND_KINDS) expect(BANK_REFUND_FIELDS[kind].kept).toContain('기록으로만 남');
-    /* 메모가 환불 기록에 보이는 단계(접수·완료, 잔액 0원 취소 확정)는 칸 이름이 '환불 메모'다. */
-    expect(BANK_REFUND_KINDS.map(kind => bankRefundFields(kind, cancel).note)).toEqual(['메모', '환불 메모', '환불 메모']);
+  });
+  /*
+   * 근거 글 필수 해제(20261128104000): 꼭 적는 글은 송금 완료의 '송금 증빙 (필수)' 하나다. 요청 상세의 환불 기록에 다시 보이는 메모는
+   * '환불 메모 (선택)'으로 남기고, 다시 볼 길이 없는 취소 확정 근거·접수 근거·취소 확정 메모는 칸이 없다(이름이 null).
+   */
+  it('단계마다 보이는 글 칸: 송금 증빙만 필수, 환불 메모는 선택, 다시 볼 수 없는 근거 칸은 없다', () => {
+    expect(BANK_REFUND_KINDS.map(kind => bankRefundFields(kind, cancel).evidence)).toEqual([null, null, '송금 증빙 (필수)']);
+    expect(BANK_REFUND_KINDS.map(kind => bankRefundFields(kind, cancel).note)).toEqual([null, '환불 메모 (선택)', '환불 메모 (선택)']);
+    /* 칸이 없는 취소 확정에는 안내 줄도 없다. 접수·완료는 메모가 어디에 다시 보이는지 말한다. */
+    expect(bankRefundFields('confirm_cancellation', cancel).kept).toBeNull();
+    expect(bankRefundFields('file_transfer', cancel).kept).toBe('환불 메모는 요청 상세의 환불 기록에 보입니다.');
+    expect(bankRefundFields('complete_transfer', cancel).kept).toBe('송금 증빙은 기록으로만 남고 화면에 다시 보이지 않습니다. 환불 메모는 요청 상세의 환불 기록에 보입니다. 적으면 접수 때 적은 메모를 대신하고, 비워 두면 접수 때 메모가 그대로 남습니다.');
+    /* 돌려줄 잔액이 없는 취소 확정은 그 자리에서 환불 기록까지 닫아 메모가 요청 상세에 보인다 — 환불 메모 칸만 있다. */
     const zero = bankRefundFields('confirm_cancellation', { ...cancel, partialRefund: { refundedAmount: 12000, refundAmount: 0 } });
-    expect(zero).toMatchObject({ note: '환불 메모', evidence: '취소 확정 근거', kept: '환불 메모는 요청 상세의 환불 기록에 보입니다. 취소 확정 근거는 기록으로만 남습니다.' });
+    expect(zero).toMatchObject({ note: '환불 메모 (선택)', evidence: null, kept: '환불 메모는 요청 상세의 환불 기록에 보입니다.' });
+    /* 저장하지 못할 때의 안내는 남은 조건만 말한다. */
+    expect(bankRefundFields('confirm_cancellation', cancel).missing).toBe('[다른 시각 적기]로 시각을 적었다면 날짜와 시간을 모두 채워 주세요.');
+    expect(bankRefundFields('file_transfer', cancel).missing).toBe('환불 메모는 300자 안으로 적어 주세요. [다른 시각 적기]로 시각을 적었다면 날짜와 시간을 모두 채워 주세요.');
+    expect(bankRefundFields('complete_transfer', cancel).missing).toBe('송금 증빙을 2~300자로 적어 주세요. 환불 메모는 비워도 되고 300자 안으로 적습니다. [다른 시각 적기]로 시각을 적었다면 날짜와 시간을 모두 채워 주세요.');
+    for (const kind of BANK_REFUND_KINDS) for (const old of ['취소 확정 근거', '접수 근거', '2자 이상']) expect(JSON.stringify(bankRefundFields(kind, cancel)), `${kind} ${old}`).not.toContain(old);
   });
   it('지금은 누른 시각 그대로이고, 직접 적은 분이 앞 단계와 같은 분이면 앞 단계 바로 뒤로 맞춘다', () => {
     const notBefore = '2026-10-14T06:03:20.123456+00:00', now = new Date(at);
@@ -184,6 +223,8 @@ describe('무통장 환불 화면의 말', () => {
     expect(bankRefundError('23514', 'bank_refund_filing_required').error).toBe('먼저 [환불 접수 기록]을 남겨주세요.');
     expect(bankRefundError('23514', 'claim_refund_account_missing').error).toContain('환불계좌를 등록해 달라고 안내해주세요');
     expect(bankRefundError('22023', 'invalid_bank_refund_operation').error).not.toContain('체크');
+    /* 서버가 글을 거절했을 때는 남은 조건만 말한다(근거·메모를 모두 채우라고 하지 않는다). */
+    expect(bankRefundError('22023', 'invalid_bank_refund_operation').error).toBe('[송금 완료 기록]의 송금 증빙은 2~300자로, 환불 메모는 300자 안으로 적어 주세요. [다른 시각 적기]로 시각을 적었다면 날짜와 시간을 모두 채워 주세요.');
   });
 });
 

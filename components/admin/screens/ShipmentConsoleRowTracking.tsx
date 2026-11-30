@@ -35,7 +35,7 @@ export function ShipmentConsoleRowTracking({ shipmentId, reference, carriers, de
   const [tracking, setTracking] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  /* 다른 주문의 번호로 거절된 번호(SHP-030). 창고에 같은 상자로 확인했으면 사유를 적어 중복 확인 후 등록한다. */
+  /* 다른 주문의 번호로 거절된 번호(SHP-030). 창고에 같은 상자로 확인했으면 중복 확인 후 등록한다. */
   const [duplicate, setDuplicate] = useState<{ carrier: string; trackingNumber: string } | null>(null);
   const [pending, startTransition] = useTransition();
 

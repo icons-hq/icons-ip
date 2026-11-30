@@ -513,7 +513,7 @@ describe('ClaimDetailScreen', () => {
     const partial = renderToStaticMarkup(<ClaimDetailScreen partialReturn={null} backHref="/admin/sales/claims/exchanges" carriers={CARRIERS} cancellationForm={null}
       detail={{ ...base, claim, payment: null, timeline: [{ action: 'admin.order.claim_reshipped', createdAt: NOW.toISOString(), actorName: 'cs_lead', diff: { originName: '김포', collectionWaived: false } }] }} now={NOW} />);
     expect(partial).toContain('출고지별 재출고'); expect(partial).toContain('재출고 1/2'); expect(partial).toContain('재출고 대기');
-    expect(partial).toContain('김포 배송완료 확인 근거'); expect(partial).toContain('href="https://example.test/GIMPO0000001"');
+    expect(partial).toContain('김포 배송완료 확인 메모 (선택)'); expect(partial).toContain('href="https://example.test/GIMPO0000001"');
     expect(partial).toContain('하자·오배송 교환이라 회수 없이 재출고할 수도 있습니다'); expect(partial).toContain('교환 재출고 · 김포');
     expect(partial).toContain('재출고 운송장 · 김포');
     const waived = { ...row, id: '00000000-0000-4000-8000-0000000000b2', shipmentId: namyangju, originName: '남양주', trackingNumber: 'NAMYANG00001', collectionWaived: true,
@@ -927,24 +927,19 @@ describe('상세 틀·요약 — 처리 칸 연결', () => {
     expect(note({ claim: { ...detail().claim, claimType: 'exchange' as const } }, { partialReturn: partialOf(null, { preview }) })).toBeNull();
   });
 
-  /* R-N4: 2개 중 1개만 반품했는데 '품목별 재고 처리'에 주문 수량(2개)이 보여 두 개가 다 돌아오는 것으로 읽혔다. 실제 복원은 요청한 1개다. */
-  it('품목별 재고 처리 칸에는 부분 반품이면 반품을 요청한 수량을 보이고, 선택·저장 상태는 그대로 둔다', () => {
-    const ITEM = '00000000-0000-4000-8000-0000000000a1', OTHER = '00000000-0000-4000-8000-0000000000a2';
+  /* R-N4: 2개 중 1개만 반품했는데 '품목별 재고 처리'에 주문 수량(2개)이 보여 두 개가 다 돌아오는 것으로 읽혔다. 실제 복원은 요청한 1개다.
+     이제 DB(admin_claim_defective_items)가 요청에 담긴 품목만, 요청한 수량으로 준다 — 화면은 받은 목록을 고치지 않고 그대로 처리 칸에 넘긴다. */
+  it('품목별 재고 처리 칸에는 조회가 준 품목과 수량을 그대로 넘긴다(부분 반품이어도 화면에서 다시 맞추지 않는다)', () => {
+    const ITEM = '00000000-0000-4000-8000-0000000000a1';
+    /* 부분 반품(2개 중 1개)에서 DB가 준 목록: 요청한 품목 하나, 요청한 수량 1개. */
     const stock = { claimId: CLAIM_ID, frozen: false, pending: 0, items: [
-      { orderItemId: ITEM, name: '데스크 매트', variantName: null, qty: 2, defective: true, state: 'planned' as const },
-      { orderItemId: OTHER, name: '파우치', variantName: '파랑', qty: 3, defective: false, state: null },
+      { orderItemId: ITEM, name: '데스크 매트', variantName: null, qty: 1, defective: true, state: 'planned' as const },
     ] };
-    const requested = { orderItemId: ITEM, goodName: '데스크 매트', variantName: null, variantCode: null, qty: 1, orderedQty: 2, shipmentNumber: null, originName: null };
+    /* 부분 반품 조회의 요청 품목이 다른 수량을 말하더라도(옛 보정이 덮어쓰던 값) 재고 처리 칸은 재고 조회의 값을 쓴다. */
+    const requested = { orderItemId: ITEM, goodName: '데스크 매트', variantName: null, variantCode: null, qty: 2, orderedQty: 2, shipmentNumber: null, originName: null };
     const returned = { claim: { ...detail().claim, claimType: 'return' as const, stage: 'collected' as const } };
     const shown = (props: Partial<ScreenProps>) => find(treeOf(returned, { actorId: ACTOR, ...props }), ClaimActionPanel)[0].props.defectiveStock as typeof stock | null;
-    const partial = shown({ defectiveStock: stock, partialReturn: partialOf(null, { items: [requested] }) });
-    /* 요청에 담긴 품목은 요청한 수량, 요청에 없는 품목은 그대로. 이름·불량 선택·저장 상태는 바뀌지 않는다. */
-    expect(partial?.items.map(item => item.qty)).toEqual([1, 3]);
-    const withoutQty = (items: typeof stock.items) => items.map((item) => ({ ...item, qty: 0 }));
-    expect(withoutQty(partial!.items)).toEqual(withoutQty(stock.items));
-    expect(partial).toMatchObject({ claimId: CLAIM_ID, frozen: false, pending: 0 });
-    expect(stock.items[0].qty).toBe(2);
-    /* 주문 전체 반품(칸 없음)·읽지 못한 반품·선택 데이터 없음은 지금과 같다. */
+    expect(shown({ defectiveStock: stock, partialReturn: partialOf(null, { items: [requested] }) })).toBe(stock);
     expect(shown({ defectiveStock: stock, partialReturn: null })).toBe(stock);
     expect(shown({ defectiveStock: stock, partialReturn: undefined })).toBe(stock);
     expect(shown({ defectiveStock: null, partialReturn: partialOf(null, { items: [requested] }) })).toBeNull();

@@ -100,6 +100,28 @@ describe('이력 표시', () => {
     const rows = deliveryHistoryRows('method_selected', { customerRequestReference: '전화 요청', feeConsentReference: '동의', dispatchReason: '고객 전화' });
     expect(rows).toEqual([{ label: '고객이 요청한 내용', value: '전화 요청' }, { label: '배송비 유지 동의 내용', value: '동의' }, { label: '바꾼 이유', value: '고객 전화' }]);
   });
+  it("글 없이 바꾼 방식 변경은 두 글이 ''로 남는다 — 줄은 만들지 않고 '고객 요청' 꼬리표는 그대로다", () => {
+    const evidence = { fromMethod: 'parcel', toMethod: 'quick', customerRequestReference: '', feeConsentReference: '' };
+    expect(deliveryHistoryRows('method_selected', evidence)).toEqual([]);
+    expect(deliveryMethodChangeSummary(evidence)).toBe('택배 → 퀵 · 고객 요청');
+    expect(deliveryHistoryRows('method_selected', { ...evidence, customerRequestReference: '전화 요청' })).toEqual([{ label: '고객이 요청한 내용', value: '전화 요청' }]);
+  });
+  it('담당자·확인 내용 없이 남긴 인계·수령 기록은 있는 값만 보인다', () => {
+    expect(deliveryHistoryRows('quick_handoff', { providerName: '업체', providerPhone: '010', occurredAt: '2026-11-26T01:00:00Z' }).map(row => row.label))
+      .toEqual(['배송 업체·기사', '업체 연락처', '인계 시각']);
+    expect(deliveryHistoryRows('pickup_receive', { recipientKind: 'self', occurredAt: '2026-11-26T01:00:00Z' }).map(row => row.label)).toEqual(['수령 시각']);
+  });
+});
+
+describe('인계·수령 기록 양식의 선택 칸', () => {
+  it("담당자와 확인 내용은 이름에 '(선택)'을 달고 어디에 보이는지 한 줄로 말한다. 배송 업체·기사와 업체 연락처는 그대로 필수다", async () => {
+    const { DELIVERY_RECORD_FORM_COPY, DELIVERY_RECORD_RESULT_COPY, deliveryRecordFormCopy } = await import('./shipment-delivery-panel');
+    expect(deliveryRecordFormCopy('quick_handoff').operator).toBe('인계한 담당자 (선택)');
+    expect(deliveryRecordFormCopy('pickup_receive').operator).toBe('수령을 확인한 담당자 (선택)');
+    expect(DELIVERY_RECORD_FORM_COPY).toMatchObject({ handoffReference: '인계 확인 내용 (선택)', receiptReference: '수령 확인 내용 (선택)',
+      providerName: '배송 업체·기사', providerPhone: '업체 연락처', optionalNote: '담당자와 확인 내용은 적으면 이 배송 건의 인계·수령 이력에 보입니다.' });
+    expect(DELIVERY_RECORD_RESULT_COPY.invalid).not.toContain('담당자');
+  });
 });
 
 it('인계·수령 시각의 처음 값은 지금(KST)이고 분 단위다', () => {
@@ -127,7 +149,9 @@ describe('인계·수령 기록의 거절 문구와 지금 분', () => {
     expect(deliveryRecordErrorMessage('pickup_receive', time)).toBe('수령 시각이 발주확인보다 앞이거나 지금보다 뒤입니다. 발주확인 뒤부터 지금까지의 시각으로 고쳐 주세요.');
     expect(deliveryRecordErrorMessage('none_receive', time)).toContain('수령 시각이 발주확인보다 앞이거나');
     expect(deliveryRecordErrorMessage('quick_receive', time)).toBe('수령 시각이 인계 시각보다 앞이거나 지금보다 뒤입니다. 인계 뒤부터 지금까지의 시각으로 고쳐 주세요.');
-    expect(deliveryRecordErrorMessage('pickup_receive', fields)).toBe('수령을 확인한 담당자·수령인 구분·수령 확인 내용을 모두 적고, 고객이 보여 준 확인값 12자리를 넣어주세요. 담당자 이름은 100자, 확인 내용은 2,000자까지입니다.');
+    /* 값·형식 거절은 남은 필수 칸과 길이만 말한다 — 담당자·확인 내용은 선택이라 '적어주세요'라고 하지 않는다. */
+    expect(deliveryRecordErrorMessage('pickup_receive', fields)).toBe('수령인 구분을 고르고 고객이 보여 준 확인값 12자리를 넣어주세요. 담당자 이름은 100자, 확인 내용은 2,000자까지입니다.');
+    expect(deliveryRecordErrorMessage('quick_handoff', fields)).toBe('배송 업체·기사와 업체 연락처를 적어주세요. 담당자와 업체 이름은 100자, 연락처는 40자, 확인 내용은 2,000자까지입니다.');
     expect(deliveryRecordErrorMessage('pickup_receive', fields)).not.toContain('배송 업체');
     expect(deliveryRecordErrorMessage('pickup_receive', time)).not.toContain('담당자');
     /* 그 밖의 거절은 공용 문구표 그대로다. */

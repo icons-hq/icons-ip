@@ -11,10 +11,10 @@
 
 import { krwAmountWords } from '@/lib/format';
 import { formatOrderDateTime } from '@/lib/orders';
-import { bankDepositConfidenceLabel, bankDepositNeedsSecondLook } from '@/lib/payments/bank-deposit-feed';
+import { bankDepositConfidenceLabel } from '@/lib/payments/bank-deposit-feed';
 import { bankTransferDepositNameWithCode } from '@/lib/payments/bank-transfer';
 import type { AdminConfirmRequest } from './confirm';
-import type { AdminBankDepositRow, AdminUnpaidOrderRow } from './unpaid';
+import { bankDepositAmountMismatch, type AdminBankDepositRow, type AdminUnpaidOrderRow } from './unpaid';
 
 /** 기한 연장이 늘리는 시간. DB는 연장을 누른 시각부터 24시간 뒤로 새 기한을 정한다(기존 기한에 더하지 않는다). */
 export const UNPAID_EXTENSION_HOURS = 24;
@@ -43,6 +43,19 @@ export function unpaidOrderLabel(order: OrderReference) {
  */
 export function unpaidProcessedNotice(order: OrderReference, message: string) {
   return `${unpaidOrderLabel(order)} · ${message} 처리가 끝나 이 목록에서 빠졌습니다.`;
+}
+
+/**
+ * 입금 내역을 주문에 연결해 확정한 뒤 입금 내역 칸에 남기는 결과 한 줄. 확정된 입금은 바로 이 목록에서 빠지므로(카드와 카드가 가진
+ * 결과 문구가 함께 사라진다) 어느 주문에 어느 입금(금액·입금자명)을 연결했는지를 직접 입금 확인의 결과 줄(`unpaidProcessedNotice`)과
+ * 같은 모양으로 말한다. 주문번호를 읽지 못한 줄은 입금확인코드로 가리킨다. `message`는 서버 액션이 돌려준 결과 문구다.
+ */
+export function bankDepositProcessedNotice(
+  deposit: Pick<AdminBankDepositRow, 'amount' | 'depositorName' | 'suggestedOrderCode' | 'suggestedOrderNumber'>,
+  message: string,
+) {
+  const order = unpaidOrderLabel({ orderNumber: deposit.suggestedOrderNumber ?? undefined, depositCode: deposit.suggestedOrderCode ?? '' });
+  return `${order} · 입금 ${krwAmountWords(deposit.amount)} · 입금자명 ${deposit.depositorName} · ${message} 처리가 끝나 이 목록에서 빠졌습니다.`;
 }
 
 /** 입금 기한(KST). 기한을 모르는 줄은 그렇게 말한다. */
@@ -128,8 +141,19 @@ export function unpaidCancelRequest(order: AdminUnpaidOrderRow): AdminConfirmReq
 }
 
 /**
- * 입금 내역을 주문에 연결해 확정. 입금 내역 줄에는 제안한 주문의 입금확인코드와 확신도만 내려와 있다 —
- * 그 주문의 주문번호·금액은 이 줄에 없으므로 위 목록에서 같은 입금확인코드의 줄로 대조한다.
+ * 입금액이 주문 금액과 다를 때 확인창에 더하는 한 줄. 주문 금액을 읽었으면 두 금액을 나란히 말한다(입금 N원 / 주문 M원).
+ * 금액이 달라도 확정하면 주문은 주문 금액 그대로 결제완료가 된다(DB는 차액을 따로 남기지 않는다) — 눈에 안 보이는 그 결과를 말한다.
+ */
+export function bankDepositMismatchLine(deposit: Pick<AdminBankDepositRow, 'amount' | 'suggestedOrderTotal'>): string {
+  const amounts = typeof deposit.suggestedOrderTotal === 'number'
+    ? `(입금 ${krwAmountWords(deposit.amount)} / 주문 ${krwAmountWords(deposit.suggestedOrderTotal)})` : '';
+  return `입금액이 주문 금액과 다릅니다${amounts}. 차액과 상관없이 주문 전체가 결제완료가 되니 부분 입금인지 먼저 확인해주세요.`;
+}
+
+/**
+ * 입금 내역을 주문에 연결해 확정. 입금 내역 줄에는 제안한 주문의 입금확인코드·확신도와 (읽었으면) 주문 금액이 내려와 있다 —
+ * 그 주문의 주문번호는 이 줄에 없으므로 위 목록에서 같은 입금확인코드의 줄로 대조한다.
+ * 금액이 다른 입금은 화면이 '금액이 다른 이유'를 받는다(`bankDepositAmountMismatch`). 확인창은 두 금액과 그 결과를 한 번 더 말한다.
  */
 export function bankDepositConfirmRequest(deposit: AdminBankDepositRow): AdminConfirmRequest {
   return {
@@ -137,9 +161,7 @@ export function bankDepositConfirmRequest(deposit: AdminBankDepositRow): AdminCo
     message: [
       `입금 ${krwAmountWords(deposit.amount)} · 입금자명 ${deposit.depositorName}`,
       `연결할 주문 · 입금확인코드 ${deposit.suggestedOrderCode ?? '없음'} (${bankDepositConfidenceLabel(deposit.suggestedConfidence)})`,
-      ...(bankDepositNeedsSecondLook(deposit.suggestedConfidence)
-        ? ['입금액이 주문 금액과 다릅니다. 부분 입금인지 먼저 확인해주세요.']
-        : []),
+      ...(bankDepositAmountMismatch(deposit) ? [bankDepositMismatchLine(deposit)] : []),
       '확정하면 주문이 결제완료(신규주문)가 되고 고객에게 주문 확인 메일을 보냅니다. 이 화면에서는 되돌릴 수 없습니다.',
     ].join('\n'),
     confirmLabel: '결제완료로 확정',

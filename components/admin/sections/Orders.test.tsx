@@ -929,9 +929,9 @@ describe('OrdersSection', () => {
       /* 폼 안에 폼을 넣지 않는다 — 두 길은 운송장 수정 양식 밖(아래)에 놓인다. */
       const edit = html.slice(html.indexOf('data-tracking-edit'));
       expect(edit.indexOf('</form>')).toBeLessThan(edit.indexOf('data-tracking-conflict'));
-      /* 방금 거절된 택배사·번호가 [중복 확인 후 운송장 등록]에 채워져 넘어간다 — 운영자는 같은 번호를 다시 적지 않고 사유만 적는다. */
+      /* 방금 거절된 택배사·번호가 [중복 확인 후 운송장 등록]에 채워져 넘어간다 — 운영자는 같은 번호를 다시 적지 않고 버튼만 누른다(사유 칸은 없다). */
       const duplicate = html.slice(html.indexOf('data-shipment-tracking-duplicate'));
-      expect(duplicate).toContain('한진택배 999888777666은 다른 주문이 쓰는 번호입니다. 창고에 같은 상자로 확인했으면 사유를 적고 등록합니다.');
+      expect(duplicate).toContain('한진택배 999888777666은 다른 주문이 쓰는 번호입니다. 창고에 같은 상자로 확인했으면 등록합니다.');
       expect(duplicate).not.toContain('placeholder="다른 주문과 같은 상자의 운송장번호"');
       /* 다른 오류에는 열지 않는다. */
     } finally {

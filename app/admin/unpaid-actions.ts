@@ -2,7 +2,11 @@
 
 import { revalidatePath } from 'next/cache';
 import {
+  ADMIN_UNPAID_MEMO_MAX,
+  ADMIN_UNPAID_MEMO_MIN,
+  BANK_DEPOSIT_MISMATCH_REASON_LABEL,
   adminUnpaidAttemptStateLabel,
+  normalizeAdminUnpaidOptionalNote,
   normalizeAdminUnpaidReason,
   normalizeAdminUnpaidReasonForm,
 } from '@/lib/admin/unpaid';
@@ -153,21 +157,20 @@ export async function extendBankTransferDeadlineAction(
   const denied = await requireStaffAction();
   if (denied) return denied;
 
-  const normalized = normalizeAdminUnpaidReasonForm(
-    formData,
-    'reason',
-    '연장 사유를 5자 이상 200자 이하로 남겨주세요. 재고를 하루 더 묶는 판단입니다.',
-  );
-  if (!normalized.ok) return { error: normalized.error };
+  const orderId = String(formData.get('orderId') ?? '').trim();
+  if (!orderId) return { error: '주문을 찾을 수 없습니다.' };
+  /* 연장 사유는 받지 않는다(2026-11-27) — 다시 볼 곳이 없는 글이라 화면에서 뺐다. 전후 기한·처리자·시각은 DB가 남긴다. */
+  const reason = normalizeAdminUnpaidOptionalNote(formData.get('reason'), `연장 사유는 ${ADMIN_UNPAID_MEMO_MAX}자 안으로 적어주세요.`);
+  if (!reason.ok) return { error: reason.error };
 
   const supabase = await createClient();
   const { error } = await supabase.rpc('admin_extend_bank_transfer_deadline', {
-    p_order_id: normalized.value.orderId,
-    p_reason: normalized.value.reason,
+    p_order_id: orderId,
+    p_reason: reason.value,
   });
   if (error) return { error: rpcErrorMessage(error.message, EXTEND_FAILED) };
 
-  revalidateUnpaidSurfaces(normalized.value.orderId);
+  revalidateUnpaidSurfaces(orderId);
   return { message: UNPAID_EXTENDED_MESSAGE };
 }
 
@@ -201,10 +204,15 @@ export async function cancelUnpaidBankTransferOrderAction(
  *
  * 확정은 admin_confirm_bank_deposit → admin_confirm_bank_transfer_deposit →
  * finalize_goods_payment_attempt로 이어진다. 자동 확정은 없다 — 매칭은 제안이고,
- * 마지막 클릭은 사람이 한다(ADR-0007).
+ * 마지막 클릭은 사람이 한다(ADR-0007). 입금액이 주문 금액과 같으면 확정 근거는 연결한 입금 내역 줄이다(메모를 따로 받지 않는다).
+ * 금액이 다르면 '금액이 다른 이유'가 있어야 한다 — 두 금액을 대조해 이유를 요구하는 것은 DB(admin_confirm_bank_deposit)이고,
+ * 화면은 같은 기준으로 그 칸을 미리 보인다. 여기서는 금액을 따로 읽어 다시 대조하지 않고(판정이 두 곳으로 갈라지지 않게),
+ * DB가 그 이유로 거절하면 무엇을 적어야 하는지 알린다.
  */
 const DEPOSIT_CONFIRM_FAILED = '입금 내역을 확정하지 못했습니다. 목록을 새로고침해 입금과 주문 상태를 확인한 뒤 다시 시도해주세요.';
 const DEPOSIT_IGNORE_FAILED = '입금 내역을 보류하지 못했습니다. 목록을 새로고침해 입금 상태를 확인한 뒤 다시 시도해주세요.';
+/** 입금액이 주문 금액과 다른데 이유가 없거나 짧을 때. 칸이 안 보이는 낡은 화면이면 새로고침하면 칸이 열린다. */
+const DEPOSIT_MISMATCH_REASON_REQUIRED = `입금액이 주문 금액과 달라 "${BANK_DEPOSIT_MISMATCH_REASON_LABEL}"를 ${ADMIN_UNPAID_MEMO_MIN}자 이상 ${ADMIN_UNPAID_MEMO_MAX}자 이하로 적어야 확정됩니다. 칸이 보이지 않으면 목록을 새로고침해주세요.`;
 
 function depositErrorMessage(message: string | null | undefined, fallback: string) {
   const value = (message ?? '').toLowerCase();
@@ -215,6 +223,8 @@ function depositErrorMessage(message: string | null | undefined, fallback: strin
     return '이미 처리된 입금이라 보류할 수 없습니다.';
   }
   if (value.includes('deposit_not_found')) return '입금 내역을 찾을 수 없습니다.';
+  /* 입금 내역 연결에서 이 거절은 금액이 다른데 이유가 없거나 5자보다 짧을 때 난다(200자 초과는 아래 액션이 먼저 막는다). */
+  if (value.includes('invalid deposit memo')) return DEPOSIT_MISMATCH_REASON_REQUIRED;
   return rpcErrorMessage(message, fallback);
 }
 
@@ -229,10 +239,9 @@ export async function confirmBankDepositAction(
   const orderId = String(formData.get('orderId') ?? '').trim();
   if (!depositId || !orderId) return { error: '입금과 주문을 함께 선택해주세요.' };
 
-  const memo = normalizeAdminUnpaidReason(
-    formData.get('memo'),
-    '입금 근거를 5자 이상 200자 이하로 남겨주세요. 제안을 그대로 받아들이는 경우에도 무엇을 보고 확정했는지 남겨야 합니다.',
-  );
+  /* 금액이 같은 입금은 메모 없이 온다 — 입금 내역 줄(입금자명·금액·입금 시각)이 증빙이라 DB가 그 줄로 확인 메모를 만든다.
+     금액이 다른 입금은 화면이 '금액이 다른 이유'를 이 칸(memo)으로 보내고, 5자 이상인지는 DB가 금액을 대조해 판정한다. */
+  const memo = normalizeAdminUnpaidOptionalNote(formData.get('memo'), `"${BANK_DEPOSIT_MISMATCH_REASON_LABEL}"는 ${ADMIN_UNPAID_MEMO_MAX}자 안으로 적어주세요.`);
   if (!memo.ok) return { error: memo.error };
 
   const supabase = await createClient();

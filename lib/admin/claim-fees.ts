@@ -141,6 +141,21 @@ export function claimFeeActionConfirm(kind: Exclude<ClaimFeeKind, 'report_paymen
 /** 운영자 저장 양식에서 필수 값이 빠졌을 때(확인 체크는 없다). */
 export const CLAIM_FEE_ACTION_INPUT_ERROR = '금액, 실제 입금·반환한 시각, 근거를 확인해 주세요. 근거는 2자 이상 적습니다.';
 /**
+ * 운영자 양식의 글 칸(요청 상세의 배송비 칸). 적은 글은 이 칸의 '배송비 처리 이력'에 운영자에게만 보인다(청구의 합의 내용은 청구 줄에도 보인다).
+ *  - 필수(2자 이상): 청구의 '고객과 합의한 내용'(분쟁 때의 합의 기록), 입금 확인·반환의 근거(시스템 밖에서 움직인 돈의 증빙).
+ *  - 선택: 면제·취소 사유. 청구가 사라질 뿐 돈이 움직이지 않는다 — 비우면 빈 글로 저장되고 처리 이력에는 처리 이름과 시각만 남는다.
+ */
+export const CLAIM_FEE_OPERATOR_TEXT: Record<Exclude<ClaimFeeKind, 'report_payment'>, { label: string; example: string; required: boolean }> = {
+ issue: { label: '고객과 합의한 내용 (필수)', example: '예: 11/26 전화로 왕복 배송비 6,000원 입금에 동의', required: true },
+ confirm_payment: { label: '입금 확인 근거 (필수)', example: '예: 11/26 14:02 통장 입금 확인, 거래 일련번호 0123', required: true },
+ waive: { label: '면제 사유 (선택)', example: '예: 고객과 다시 합의해 받지 않기로 함', required: false },
+ cancel: { label: '취소 사유 (선택)', example: '예: 금액을 잘못 청구해 다시 청구함', required: false },
+ refund: { label: '반환 근거 (필수)', example: '예: 11/27 10:15 이체 완료, 이체 확인증 번호 0456', required: true },
+};
+export const CLAIM_FEE_OPERATOR_TEXT_KEPT = '배송비 처리 이력에 운영자에게만 보입니다. 고객의 계좌번호·연락처는 적지 마세요.';
+/** 면제·취소는 사유를 비워도 저장된다. 저장하지 못하는 경우는 글이 너무 길거나 줄을 바꿨을 때뿐이다. */
+export const CLAIM_FEE_OPTIONAL_REASON_ERROR = '사유는 1,000자 안으로, 줄을 바꾸지 않고 적어 주세요. 비워 두어도 됩니다.';
+/**
  * [실제 입금 확인]·[실제 반환 완료]의 시각 칸이 서버가 받아 주는 범위 밖이면 어느 칸이 왜 틀렸는지 저장 전에(확인창보다 먼저) 말한다.
  * 서버 규칙: 지금보다 1분 넘게 뒤일 수 없고, 청구한 시각보다 앞일 수 없고, 반환은 입금을 확인한 시각보다 앞일 수 없다.
  * 시각 칸은 분 단위라 청구한 바로 그 분을 적으면 청구한 초보다 앞이 되어 거절된다. 비었거나 읽을 수 없는 값은 여기서 다루지 않는다.

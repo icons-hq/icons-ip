@@ -37,6 +37,26 @@ it('customer reports use only the constrained report RPC and owner readback', as
  expect(m.rpc).toHaveBeenNthCalledWith(1, 'report_my_claim_fee_payment', expect.not.objectContaining({ p_values: expect.anything() }));
  expect(m.rpc).toHaveBeenNthCalledWith(2, 'get_my_claim_fees', expect.objectContaining({ p_actor: id(1) }));
 });
+/* 근거 글 필수 해제(20261128104000): 면제·취소는 사유 없이 보낸다 — evidence 키는 빈 글로 그대로 실린다(DB가 키 집합을 정확히 본다). */
+it.each(['waive', 'cancel'] as const)('%s: 사유 없이도 evidence 키를 빈 글로 실어 기록한다', async kind => {
+ m.rpc.mockResolvedValue({ data: doc });
+ expect(await changeClaimFeeAction(id(3), id(8), kind, { evidence: '', confirmed: true }, 1, 0, id(5), identity)).toEqual({ document: doc });
+ expect(m.auth).toHaveBeenCalledWith('/admin/sales/orders', { capability: 'sales.manage' });
+ expect(m.rpc).toHaveBeenNthCalledWith(1, 'admin_change_claim_fee', { p_claim: id(3), p_invoice: id(8), p_revision: 1, p_claim_revision: 0, p_operation: id(5),
+  p_actor: id(1), p_session: id(2), p_kind: kind, p_values: { evidence: '', confirmed: true } });
+ /* 키를 빼거나 문자열이 아니면 RPC 전에 거절한다. */
+ m.rpc.mockClear();
+ for (const wrong of [{ confirmed: true }, { evidence: null, confirmed: true }]) expect(await changeClaimFeeAction(id(3), id(8), kind, wrong, 1, 0, id(5), identity)).toHaveProperty('error');
+ expect(m.rpc).not.toHaveBeenCalled();
+});
+it.each(['confirm_payment', 'refund'] as const)('%s: 돈이 움직인 기록의 근거는 여전히 있어야 한다 — 비우면 권한 확인·RPC 전에 거절한다', async kind => {
+ const values = { amount: 6000, occurredAt: '2026-10-16T01:00:00Z', evidence: '', confirmed: true };
+ expect(await changeClaimFeeAction(id(3), id(8), kind, values, 1, 0, id(5), identity)).toHaveProperty('error');
+ expect(await changeClaimFeeAction(id(3), null, 'issue', { ...issue, evidence: '' }, 0, 0, id(5), identity)).toHaveProperty('error');
+ expect(m.auth).not.toHaveBeenCalled(); expect(m.rpc).not.toHaveBeenCalled();
+ m.rpc.mockResolvedValue({ data: doc });
+ expect(await changeClaimFeeAction(id(3), id(8), kind, { ...values, evidence: 'TEST bank ref' }, 1, 0, id(5), identity)).toEqual({ document: doc });
+});
 it('rejects a different order in historical fee readback', async () => {
  m.rpc.mockResolvedValue({ data: [{ ...doc, orderId: id(9) }] }); expect(await readOrderClaimFeesAction(id(4), identity)).toHaveProperty('error');
 });

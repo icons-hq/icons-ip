@@ -94,6 +94,20 @@ it('기록하기는 확인창에 출고지·착불 금액·기록 종류·금액
   expect(mocks.save).toHaveBeenCalledTimes(1);
   expect(mocks.save.mock.calls[0][0]).toMatchObject({ event: 'collected', amount: 2250 });
 });
+/* migration 20261128101000: '확인한 내용'은 선택이다. 비우면 null로 보낸다(DB·조회 문서도 null). 수납·반환한 곳과 증빙 번호는 시스템 밖에서 움직인 돈의 자료라 필수다. */
+it("'확인한 내용'을 비워도 기록하고 null로 보낸다. 수납·반환한 곳과 증빙 번호는 필수 칸 그대로다", async () => {
+  render();
+  expect(labelNames()).toEqual(expect.arrayContaining(['수납·반환한 곳 (필수)', '증빙 번호 (필수)', '확인한 내용 (선택)']));
+  expect([control('수납·반환한 곳').props.required, control('증빙 번호').props.required, control('확인한 내용').props.required]).toEqual([true, true, undefined]);
+  change('기록 종류', 'collected');change('발생 시각', '2026-10-14T10:00:00');change('수납·반환한 곳', ' 운송사 ');change('증빙 번호', ' R-1 ');change('확인한 내용', '   ');
+  submit();await flush();
+  expect(confirms).toHaveLength(1);expect(mocks.save).toHaveBeenCalledTimes(1);
+  expect(mocks.save.mock.calls[0][0]).toMatchObject({ event: 'collected', amount: 2250, party: '운송사', reference: 'R-1', note: null });
+});
+it('적은 확인한 내용은 앞뒤 공백을 떼어 그대로 보낸다', async () => {
+  fill();submit();await flush();
+  expect(mocks.save.mock.calls[0][0]).toMatchObject({ party: '민감 본문 주체', reference: '민감 증빙', note: '민감 상세 본문' });
+});
 it('확인창에서 돌아가면 저장하지 않고 요청 번호도 보관하지 않는다', async () => {
   answer = false;fill();submit();await flush();
   expect(confirms).toHaveLength(1);expect(mocks.save).not.toHaveBeenCalled();expect(data.size).toBe(0);

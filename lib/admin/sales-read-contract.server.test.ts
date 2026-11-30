@@ -27,12 +27,13 @@ describe('판매 목록 조회 계약 연결', () => {
     expect(mocks.rpc).toHaveBeenCalledWith('admin_order_claim_stage_counts_console', expect.objectContaining(shared));
   });
 
-  /* F-10: 목록에 보이는 요청번호(C00021) 그대로 찾아지게, 요청번호 모양이면 DB가 받는 숫자(21)로 바꿔 보낸다. 목록과 단계별 건수가 같은 값을 쓴다. */
-  it.each([[undefined, 'all'], ['order', 'order']] as const)('클레임 요청번호 모양 검색어(%s)는 DB가 받는 숫자로 바꿔 목록과 단계별 건수에 같은 값으로 보낸다', async (field, sent) => {
+  /* F-10: 목록에 보이는 요청번호(C00021)는 바꾸지 않고 그대로 보낸다. DB(private.admin_sales_claim_matches)가 그 꼴을 요청번호 하나로 읽는다 —
+     숫자(21)로 바꿔 보내면 주문번호에 21이 든 다른 요청이 함께 나온다. 목록과 단계별 건수가 같은 값을 쓴다. */
+  it.each([[undefined, 'all'], ['order', 'order']] as const)('클레임 요청번호 모양 검색어(%s)는 적은 그대로 목록과 단계별 건수에 같은 값으로 보낸다', async (field, sent) => {
     const filters = normalizeAdminClaimFilters({ ...(field ? { field } : {}), query: ' C00021 ' });
     expect(filters.query).toBe('C00021');
     await getAdminClaimConsoleData('return', filters);
-    const shared = { p_claim_type: 'return', p_field: sent, p_query: '21' };
+    const shared = { p_claim_type: 'return', p_field: sent, p_query: 'C00021' };
     expect(mocks.rpc).toHaveBeenCalledWith('admin_search_order_claims_console', expect.objectContaining(shared));
     expect(mocks.rpc).toHaveBeenCalledWith('admin_order_claim_stage_counts_console', expect.objectContaining(shared));
   });

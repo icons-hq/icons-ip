@@ -440,6 +440,85 @@ set suspended_at = null, suspension_reason = null
 where id = '00000000-0000-4000-8000-000000000e01';
 
 -- ---------------------------------------------------------------------------
+-- 메모 없이 확정 — 입금 내역 줄이 증빙이다 (migration 20261128102000)
+-- ---------------------------------------------------------------------------
+-- 입금액이 주문 금액과 같으면 운영자가 메모를 적지 않아도 된다. 입금 내역(입금자명·금액·입금 시각)으로
+-- 확인 메모를 만들어 #256 경로에 넘긴다. 직접 확인(admin_confirm_bank_transfer_deposit)의 메모 필수는 그대로다.
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000e02', true);
+
+-- 입금액이 주문 금액과 다르면(5,000원 입금 ↔ 23,000원 주문) 그 줄만으로는 근거가 되지 않는다.
+-- 금액이 다른 이유를 5자 이상 적지 않으면 전처럼 거절하고, 입금도 주문도 그대로 남는다.
+do $$
+declare
+  accepted boolean := false;
+  attempt text;
+begin
+  foreach attempt in array array['', '   ', '부분입금'] loop
+    begin
+      perform public.admin_confirm_bank_deposit(
+        (select id from public.bank_deposits where external_id = 'dep-004'),
+        (select id from public.orders where checkout_key = 'aa000000-0000-4000-8000-000000000002'),
+        attempt
+      );
+      accepted := true;
+    exception
+      when check_violation then null;
+    end;
+  end loop;
+
+  if accepted then
+    raise exception 'a deposit whose amount differs from the order must carry a reason';
+  end if;
+end;
+$$;
+
+select 1 / case when (
+  select status = 'unmatched' and matched_order_id is null and decision_note is null
+  from public.bank_deposits
+  where external_id = 'dep-004'
+) and (
+  select orders.status = 'pending'
+  from public.orders
+  where orders.checkout_key = 'aa000000-0000-4000-8000-000000000002'
+) then 1 else 0 end as assert_amount_mismatch_without_reason_changes_nothing;
+
+select deposit_id as memoless_deposit_id
+from public.admin_bank_deposit_queue()
+where external_id = 'dep-005' \gset
+
+select public.admin_confirm_bank_deposit(
+  :'memoless_deposit_id'::uuid,
+  :'twin_order_id'::uuid,
+  ''
+) as memoless_outcome \gset
+
+select 1 / case when :'memoless_outcome' = 'approved' then 1 else 0 end
+  as assert_memoless_deposit_confirmation_approves;
+
+reset role;
+
+select 1 / case when (
+  select orders.status = 'paid' from public.orders where orders.id = :'twin_order_id'::uuid
+) then 1 else 0 end as assert_memoless_match_pays_the_order;
+
+select 1 / case when (
+  select confirmation.memo like '입금 내역 연결 · 홍길동 · 23,000원 · %'
+    and char_length(confirmation.memo) between 5 and 200
+  from public.bank_transfer_confirmations as confirmation
+  where confirmation.order_id = :'twin_order_id'::uuid
+) then 1 else 0 end as assert_memoless_confirmation_memo_comes_from_the_deposit_row;
+
+-- 입금 내역에는 운영자가 적은 글만 남는다 — 적지 않았으면 빈 글이다.
+select 1 / case when (
+  select status = 'matched'
+    and matched_order_id = :'twin_order_id'::uuid
+    and decision_note = ''
+  from public.bank_deposits
+  where external_id = 'dep-005'
+) then 1 else 0 end as assert_memoless_deposit_is_matched_without_a_note;
+
+-- ---------------------------------------------------------------------------
 -- 미아 입금 — 지우지 않고 사유와 함께 내린다
 -- ---------------------------------------------------------------------------
 select deposit_id as orphan_id

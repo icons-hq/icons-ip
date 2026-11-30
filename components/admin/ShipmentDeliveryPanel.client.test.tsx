@@ -55,32 +55,38 @@ describe('고객이 요청해서 배송 방식 바꾸기', () => {
   const submit = async () => { const form = nodes(render()).find(node => node.type === 'form')!; await (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await Promise.all(hooks.work); };
   const button = () => nodes(render()).find(node => node.type === Button)!;
 
-  it('쓸 수 있는 방식만 고르게 하고, 처음에는 두 글이 비어 있어 누를 수 없다', () => {
+  it('쓸 수 있는 방식만 고르게 하고, 글을 적지 않아도 처음부터 누를 수 있다', () => {
     const select = nodes(render()).find(node => node.type === NativeSelect)!;
     expect(nodes(select).filter(node => node.type === 'option').map(node => text(node))).toEqual(['퀵']);
     expect(select.props.value).toBe('quick');
-    expect(button().props.disabled).toBe(true);
-    expect(text(button().props.children as ReactNode)).toBe('배송 방식 바꾸기');
-  });
-  it('확인 체크 없이 두 글과 켜진 운영 조건을 보내고, 배송비 유지 확인은 화면이 대신 보낸다', async () => {
-    mocks.select.mockResolvedValue({ ok: true, message: '고객 요청과 배송비 유지 동의를 기록하고 배송 방식을 반영했습니다.' });
-    typeIn('예: 11/26 고객이', ' 전화로 퀵 배송을 요청함 '); typeIn('예: 배송비 3,000원은', '그대로라고 안내하고 동의받음');
     expect(button().props.disabled).toBe(false);
+    expect(text(button().props.children as ReactNode)).toBe('배송 방식 바꾸기');
+    /* 글 칸은 '고객이 요청한 내용' 하나이고 필수가 아니다(migration 20261128101000). 배송비 유지 동의 칸은 없다. */
+    const fields = nodes(render()).filter(node => node.type === Textarea);
+    expect(fields).toHaveLength(1);
+    expect(fields[0].props.required).toBeUndefined();
+  });
+  it('적은 고객 요청 내용과 켜진 운영 조건을 보낸다 — 배송비 유지 동의 글·확인 체크는 보내지 않는다', async () => {
+    mocks.select.mockResolvedValue({ ok: true, message: '배송 방식을 바꿨습니다. 고객이 요청한 내용은 이력에 남았습니다.' });
+    typeIn('예: 11/26 고객이', ' 전화로 퀵 배송을 요청함 ');
     await submit();
     expect(mocks.select).toHaveBeenCalledTimes(1);
     expect(entries(mocks.select.mock.calls[0][0])).toEqual({
       orderId: shipment.orderId, shipmentId: shipment.shipmentId, updatedAt: shipment.updatedAt, method: 'quick', policyId: shipment.policies[0].id,
-      customerRequestReference: '전화로 퀵 배송을 요청함', feeConsentReference: '그대로라고 안내하고 동의받음', feeUnchanged: 'on', operationId: OPERATION_A,
+      customerRequestReference: '전화로 퀵 배송을 요청함', operationId: OPERATION_A,
     });
-    expect(saved).toEqual(['고객 요청과 배송비 유지 동의를 기록하고 배송 방식을 반영했습니다.']);
+    expect(saved).toEqual(['배송 방식을 바꿨습니다. 고객이 요청한 내용은 이력에 남았습니다.']);
   });
-  it('글이 비어 있으면 보내지 않는다', async () => {
-    typeIn('예: 11/26 고객이', '요청'); await submit();
-    expect(mocks.select).not.toHaveBeenCalled();
+  it('글이 비어 있어도 보낸다(고객이 요청한 내용은 빈 글)', async () => {
+    mocks.select.mockResolvedValue({ ok: true, message: '배송 방식을 바꿨습니다.' });
+    await submit();
+    expect(mocks.select).toHaveBeenCalledTimes(1);
+    expect(entries(mocks.select.mock.calls[0][0])).toMatchObject({ method: 'quick', policyId: shipment.policies[0].id, customerRequestReference: '', operationId: OPERATION_A });
+    expect(saved).toEqual(['배송 방식을 바꿨습니다.']);
   });
   it('결과를 모르면 [저장됐는지 확인]으로 바뀌고, 처음 보낸 내용 그대로 같은 처리 번호로 다시 보낸다', async () => {
     mocks.select.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ ok: true, message: '저장했습니다.' });
-    typeIn('예: 11/26 고객이', '전화 요청'); typeIn('예: 배송비 3,000원은', '동의함');
+    typeIn('예: 11/26 고객이', '전화 요청');
     await submit();
     expect(text(button().props.children as ReactNode)).toBe('저장됐는지 확인');
     expect(button().props.disabled).toBe(false);
@@ -94,7 +100,7 @@ describe('고객이 요청해서 배송 방식 바꾸기', () => {
   });
   it('서버가 분명히 거절하면 오류만 보이고 다시 고칠 수 있다', async () => {
     mocks.select.mockResolvedValue({ ok: false, error: '배송 건이 변경되었습니다. 새로고침한 뒤 다시 확인해주세요.' });
-    typeIn('예: 11/26 고객이', '전화 요청'); typeIn('예: 배송비 3,000원은', '동의함'); await submit();
+    typeIn('예: 11/26 고객이', '전화 요청'); await submit();
     expect(text(nodes(render()).find(node => node.props.role === 'alert')!)).toBe('배송 건이 변경되었습니다. 새로고침한 뒤 다시 확인해주세요.');
     expect(nodes(render()).find(node => node.type === 'fieldset')!.props.disabled).toBe(false);
     expect(text(button().props.children as ReactNode)).toBe('배송 방식 바꾸기');
@@ -141,6 +147,18 @@ describe('인계·수령 기록', () => {
     hooks.index = 0; const tree = HandoffForm({ shipment: quick, reference: '2026112600010001', onSaved: () => {} });
     expect(text(nodes(tree).find(node => node.props.role === 'alert')!)).toBe('저장됐는지 확인하지 못했습니다. 같은 내용으로 다시 누르면 두 번 저장되지 않습니다.');
     expect(text(nodes(tree).find(node => node.type === Button)!.props.children as ReactNode)).toBe('인계 기록 · 발송처리');
+  });
+  it('담당자·확인 내용을 비운 채로도 확인창을 거쳐 그대로 보낸다(비운 칸은 서버 액션이 싣지 않는다)', async () => {
+    mocks.record.mockResolvedValue({ ok: true, message: '인계를 기록하고 배송중으로 바꿨습니다.' });
+    const blank = { ...handoffValues, operatorName: '', handoffReference: '' };
+    await submit(quick, blank);
+    expect(confirms).toHaveLength(1);
+    expect(mocks.record).toHaveBeenCalledTimes(1);
+    expect(entries(mocks.record.mock.calls[0][0])).toMatchObject({ ...blank, operationId: OPERATION_A });
+    hooks.index = 0; const tree = nodes(HandoffForm({ shipment: quick, reference: 'x', onSaved: () => {} }));
+    const required = (name: string) => tree.find(node => node.props.name === name)!.props.required;
+    expect([required('operatorName'), required('handoffReference')]).toEqual([undefined, undefined]);
+    expect([required('providerName'), required('providerPhone'), required('occurredAt')]).toEqual([true, true, true]);
   });
   it('인계 시각 칸의 처음 값은 지금이고 입력 칸 이름은 발송관리 창과 같다', () => {
     hooks.index = 0; const tree = nodes(HandoffForm({ shipment: quick, reference: 'x', onSaved: () => {} }));
@@ -198,9 +216,9 @@ describe('배송 방식·인계 확인 패널 — 읽기와 발송관리 창', (
   it('요청 양식으로 저장하면 결과 문구를 보이고 다시 읽는다', async () => {
     mocks.read.mockResolvedValue({ ok: true, shipment });
     render(); await settle();
-    (parts(render()).body.props.onSaved as (message: string) => void)('고객 요청과 배송비 유지 동의를 기록하고 배송 방식을 반영했습니다.');
+    (parts(render()).body.props.onSaved as (message: string) => void)('배송 방식을 바꿨습니다.');
     render(); await settle();
     expect(mocks.read).toHaveBeenCalledTimes(2);
-    expect(parts(render()).body.props.notice).toMatchObject({ text: '고객 요청과 배송비 유지 동의를 기록하고 배송 방식을 반영했습니다.', tone: 'success' });
+    expect(parts(render()).body.props.notice).toMatchObject({ text: '배송 방식을 바꿨습니다.', tone: 'success' });
   });
 });

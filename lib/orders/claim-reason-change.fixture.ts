@@ -19,7 +19,7 @@ export const reasonReceipt: ClaimReasonReceipt = {
 /* 반품 사유 정정(CLM-029): 단순 변심 반품(반품배송비 3,000원 차감 예정)을 하자·오배송으로 정정. */
 export const returnReasonContext: ClaimReasonContext = {
   ...reasonContext, claimType: 'return', stage: 'collected', reason: '단순 변심으로 반품합니다', originalReason: '단순 변심으로 반품합니다',
-  returnFee: { enabled: true, oneWayAmount: 3000, partialReturn: false, deductionAmount: 3000, feeInvoiceOpen: false },
+  returnFee: { enabled: true, oneWayAmount: 3000, partialReturn: false, deductionAmount: 3000, feeInvoiceOpen: false, skipReason: null },
 };
 export const returnReasonReceipt: ClaimReasonReceipt = {
   ...reasonReceipt, fromReason: returnReasonContext.reason, stage: 'collected', claimType: 'return', fromReturnFeeDeduction: 3000, toReturnFeeDeduction: 0,

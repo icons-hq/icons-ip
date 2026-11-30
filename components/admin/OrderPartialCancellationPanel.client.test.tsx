@@ -34,7 +34,6 @@ const ORDER_NUMBER = '2026112610000013';
 const RECORD_ID = 'cccccccc-0000-4000-8000-000000000003';
 const ACCOUNT = { maskedAccount: '합성은행 ****1234', maskedHolder: '홍*동', purged: false };
 const EVIDENCE = '11/26 15:55 이체 완료';
-const NOTE = '은행 앱 이체 내역으로 확인';
 const RECORDED = '송금 완료를 기록했습니다. 구매자에게 알렸고 저장된 계좌번호는 30일 뒤 지웁니다.';
 
 function record(overrides: Partial<OrderPartialCancellationRecord> = {}): OrderPartialCancellationRecord {
@@ -60,13 +59,13 @@ function all(node: ReactNode): Element[] { return Array.isArray(node) ? node.fla
 function text(node: ReactNode): string { return Array.isArray(node) ? node.map(text).join('') : isValidElement(node) ? text((node.props as { children?: ReactNode }).children) : typeof node === 'string' ? node : ''; }
 function resetHooks(state: unknown[] = []) { hooks.state = state; hooks.index = 0; hooks.refs = []; hooks.refIndex = 0; }
 
-/** 기록 한 줄(HistoryEntry)을 송금 근거·확인 메모를 적은 상태로 그리고, 그 송금 완료 기록 양식을 돌려준다. */
-function transferForm(entry: OrderPartialCancellationRecord, onReload: (message?: string) => void, orderNumber: string | null = ORDER_NUMBER) {
+/** 기록 한 줄(HistoryEntry)을 송금 근거를 적은 상태로 그리고, 그 송금 완료 기록 양식을 돌려준다. `evidence`를 비우면 아직 적지 않은 상태다. */
+function transferForm(entry: OrderPartialCancellationRecord, onReload: (message?: string) => void, orderNumber: string | null = ORDER_NUMBER, evidence = EVIDENCE) {
   resetHooks();
   const view = OrderPartialCancellationPanelView({ orderId: ORDER_ID, orderNumber, context: context([entry]), onReload }) as Element;
   const row = all(view).find(element => typeof element.type === 'function' && element.props.record === entry)!;
-  /* HistoryEntry의 상태 순서: 처리 중 · 해소 사유 · 안내 · 전체 계좌 · 송금 근거 · 확인 메모 */
-  resetHooks([false, '', null, null, EVIDENCE, NOTE]);
+  /* HistoryEntry의 상태 순서: 처리 중 · 해소 사유 · 안내 · 전체 계좌 · 송금 근거. 확인 메모 칸은 없앴다(2026-11-27). */
+  resetHooks([false, '', null, null, evidence]);
   const tree = (row.type as (props: unknown) => ReactNode)(row.props);
   const form = all(tree).find(element => element.type === 'form' && text(element).includes('송금 완료 기록'))!;
   return form;
@@ -94,7 +93,8 @@ it('송금 완료 기록: 처리를 시작하기 전에 주문번호·금액·�
   expect(confirm.mock.calls[0]![0]).toContain('되돌릴 수 없습니다.');
   /* 확인창이 떠 있는 동안에는 아직 처리 중이 아니고 서버 액션도 부르지 않았다. */
   expect(seen).toEqual([{ pending: false, recorded: 0 }]);
-  expect(mocks.record).toHaveBeenCalledExactlyOnceWith({ orderId: ORDER_ID, partialCancellationId: RECORD_ID, evidence: EVIDENCE, note: NOTE, operationId: expect.any(String) });
+  /* 확인 메모는 보내지 않는다 — 서버 액션이 빈 글로 넘기고 DB가 빈 글로 저장한다. */
+  expect(mocks.record).toHaveBeenCalledExactlyOnceWith({ orderId: ORDER_ID, partialCancellationId: RECORD_ID, evidence: EVIDENCE, operationId: expect.any(String) });
   expect(onReload).toHaveBeenCalledExactlyOnceWith(RECORDED);
 });
 
@@ -105,7 +105,9 @@ it('송금 완료 기록: 확인창에서 돌아가면 기록하지 않고 적�
   expect(confirm).toHaveBeenCalledOnce();
   expect(mocks.record).not.toHaveBeenCalled();
   expect(onReload).not.toHaveBeenCalled();
-  expect(hooks.state.slice(0, 6)).toEqual([false, '', null, null, EVIDENCE, NOTE]);
+  expect(hooks.state.slice(0, 5)).toEqual([false, '', null, null, EVIDENCE]);
+  /* 기록 한 줄이 기억하는 값은 다섯 개뿐이다(확인 메모 상태가 없다). */
+  expect(hooks.state).toHaveLength(5);
 });
 
 it('송금 완료 기록: 확인창을 띄울 곳이 없으면 확인되지 않은 것으로 보고 기록하지 않는다', async () => {
@@ -119,4 +121,16 @@ it('부분 반품 환불 줄은 반품 이름으로 묻는다', async () => {
   await submit(transferForm(record({ reasonCode: 'return' }), vi.fn())).done;
   expect(confirm.mock.calls[0]![0]).toContain("기록하면 이 부분 반품 환불이 끝나고 고객에게 '반품 환불을 송금했어요' 알림이 갑니다.");
   expect(mocks.record).toHaveBeenCalledOnce();
+});
+
+/* 송금 완료 기록 양식에는 송금 근거 한 칸만 있다. 확인 메모는 적어도 다시 볼 곳이 없어 뺐다(2026-11-27). */
+it('송금 완료 기록 양식은 송금 근거 한 칸이고, 근거를 2자 이상 적어야 버튼이 열린다', () => {
+  const labels = (form: Element) => all(form).filter(element => element.type === 'label').map(text);
+  const button = (form: Element) => all(form).find(element => text(element) === '송금 완료 기록' && element.props.type === 'submit')! as ReactElement<{ disabled?: boolean }>;
+  const filled = transferForm(record(), vi.fn());
+  expect(labels(filled)).toHaveLength(1);
+  expect(labels(filled)[0]).toContain('송금 근거 (필수)');
+  expect(text(filled)).not.toContain('확인 메모');
+  expect(button(filled).props.disabled).toBe(false);
+  for (const evidence of ['', ' x ']) expect(button(transferForm(record(), vi.fn(), ORDER_NUMBER, evidence)).props.disabled, JSON.stringify(evidence)).toBe(true);
 });

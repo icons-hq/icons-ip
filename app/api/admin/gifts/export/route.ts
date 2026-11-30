@@ -25,11 +25,11 @@ export async function POST(request: Request) {
       || data.total !== rows.length || typeof data.asOf !== 'string' || !Number.isFinite(Date.parse(data.asOf))) throw new Error('gift_export_unavailable');
     const generatedAt = new Date(data.asOf), stamp = kstFileStamp(generatedAt);
     const plain = await buildAdminListExportWorkbook({ screenLabel: '선물 내역', title: '선물 내역', recordCount: rows.length, rows: giftExportRows(rows),
-      columns: ['선물 내부 번호', '상태', '보낸 사람', '받는 사람', '상품·옵션', '총 수량', '선물 생성일', '수락·주문 기한', '수락일', '연결 주문 내부 번호'].map((header, i) => ({ header,
-        kind: i === 5 ? 'count' as const : 'text' as const, width: [0, 9].includes(i) ? 40 : i === 4 ? 50 : 22 })),
+      columns: ['선물 내부 번호', '상태', '보낸 사람', '받는 사람', '상품·옵션', '총 수량', '선물 생성일', '수락·주문 기한', '수락일', '연결 주문번호'].map((header, i) => ({ header,
+        kind: i === 5 ? 'count' as const : i === 9 ? 'code' as const : 'text' as const, width: i === 0 ? 40 : i === 4 ? 50 : 22 })),
       conditions: [['상태', filters.state ? ADMIN_GIFT_STATE_LABELS[filters.state] : '전체'], ['검색어', filters.query || '전체']],
       notes: ['선물 한 건이 한 행입니다. 수락 전에는 주문·결제가 생성되지 않습니다. 수락 후에도 실제 결제완료를 확인해야 합니다.',
-        '배송지·연락처·선물 메시지·직접입력 옵션 내용은 담지 않습니다. 날짜는 KST입니다. 연결 주문 내부 번호는 고객에게 보이는 주문번호가 아닙니다.'],
+        '배송지·연락처·선물 메시지·직접입력 옵션 내용은 담지 않습니다. 날짜는 KST입니다. 연결 주문번호는 주문이 만들어진 선물에만 적힙니다.'],
       filters: { state: filters.state, query: filters.query } }, generatedAt);
     let encrypted; try { encrypted = encryptAdminWorkbook(plain, password); } finally { plain.fill(0); }
     const service = createServiceClient(), audit = await service.rpc('service_record_gift_export', { p_actor_id: auth.user.id,

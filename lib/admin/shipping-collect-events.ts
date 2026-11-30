@@ -16,7 +16,9 @@ export interface ShippingCollectObligation {
 }
 export interface ShippingCollectEventContext { orderId: string; expectedActorId: string }
 export interface ShippingCollectEventRequest extends ShippingCollectEventContext {
-  shipmentId: string; expectedRevision: number; operationId: string; event: ShippingCollectWriteEvent; amount: number; occurredAt: string; party: string; reversesOperationId: string | null; reference: string; note: string;
+  shipmentId: string; expectedRevision: number; operationId: string; event: ShippingCollectWriteEvent; amount: number; occurredAt: string; party: string; reversesOperationId: string | null; reference: string;
+  /** '확인한 내용'. 선택이라 적지 않으면 null이다(migration 20261128101000) — DB도 null로 남기고 조회 문서의 note가 null로 돌아온다. 빈 글('')은 보내지 않는다. */
+  note: string | null;
 }
 export interface ShippingCollectEventReceipt { operationId: string; obligation: ShippingCollectObligation }
 export type ShippingCollectEventResult<T> = { ok: true; value: T } | { ok: false; error: string; uncertain?: boolean; conflict?: boolean };
@@ -53,7 +55,8 @@ export function parseShippingCollectEventRequest(value: unknown): ShippingCollec
     || !validShippingCollectEventContext(value) || !uuid(value.shipmentId) || !uuid(value.operationId)
     || !transactionInteger(value.expectedRevision, 1, 2147483647) || !SHIPPING_COLLECT_WRITE_EVENTS.includes(value.event as ShippingCollectWriteEvent)
     || !transactionInteger(value.amount) || !transactionInstant(value.occurredAt) || !text(value.party, 200)
-    || (value.event === 'correction' ? !uuid(value.reversesOperationId) : value.reversesOperationId !== null) || !text(value.reference, 1000) || !text(value.note, 1000)) return null;
+    || (value.event === 'correction' ? !uuid(value.reversesOperationId) : value.reversesOperationId !== null) || !text(value.reference, 1000)
+    || (value.note !== null && !text(value.note, 1000))) return null;
   return value as unknown as ShippingCollectEventRequest;
 }
 export function parseShippingCollectEventReceipt(value: unknown): ShippingCollectEventReceipt | null {

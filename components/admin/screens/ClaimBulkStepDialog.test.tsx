@@ -91,6 +91,18 @@ describe('회수 확인 확인창', () => {
       progress={0} receivedId="received" receivedOn="2026-11-11" rows={rows} running={false} today="2026-11-12" unchecked={unchecked} />);
   }
 
+  /* 일괄 [회수 확인]도 메모 없이 된다(2026-11-27 — 저장 = 적용). 칸은 선택으로 남기고, 메모가 비어도 실행 버튼은 열려 있다. 입고일은 여전히 필수다. */
+  it('회수 확인 메모는 선택이고, 비어 있어도 실행 버튼이 열려 있다', () => {
+    const html = render();
+    expect(html).toMatch(/<label[^>]*>회수 확인 메모 \(선택\)<\/label>/);
+    expect(html).not.toContain('회수 확인 근거');
+    expect(html).toMatch(/<textarea(?=[^>]*id="evidence")[^>]*>/);
+    expect(html).not.toMatch(/<textarea[^>]*required/);
+    expect(html).toContain('적으면 고른 출고지 모두의 회수 기록에 같은 메모로 남습니다.');
+    expect(html).toMatch(/<input(?=[^>]*id="received")(?=[^>]*required="")[^>]*>/);
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>2건 회수 확인/);
+  });
+
   it('건수·출고지 수·입고일을 확인 줄과 실행 버튼에 함께 적고, 뺀 요청은 사유를 보인다', () => {
     const html = render();
     expect(html).toContain('<strong>2건</strong> · 출고지 3곳 · 입고일 <span class="tabular-nums">2026. 11. 11.</span> · 건너뜀 1건');

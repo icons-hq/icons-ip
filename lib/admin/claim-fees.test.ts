@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  CLAIM_FEE_ACTION_INPUT_ERROR, CLAIM_FEE_OPERATOR_TEXT, CLAIM_FEE_OPERATOR_TEXT_KEPT, CLAIM_FEE_OPTIONAL_REASON_ERROR,
   adminClaimFeeErrorCopy, claimFeeActionConfirm, claimFeeTimeProblem, claimFeePolicyChangedMessage, claimFeePolicyConfirmMessage, claimFeePolicyFailure, claimFeePolicyReadback, claimFeePolicySummary,
   claimFeePolicyValues, parseClaimFeePolicyAmount, partialReturnFeePanelNote, sameClaimFeePolicyValues,
 } from './claim-fees';
@@ -82,6 +83,20 @@ describe('요청 상세 배송비 칸(운영자)의 말', () => {
     const refund = claimFeeActionConfirm('refund', { amount: 3000, state: 'refund_due' });
     expect(refund).toMatchObject({ title: '실제 반환 완료', confirmLabel: '반환 완료 기록' }); expect(refund.destructive).toBeUndefined();
     expect(refund.message).toContain("기록하면 '배송비 반환 완료'로 끝나고 되돌릴 수 없습니다. 이 기록이 은행 송금을 대신하지는 않습니다.");
+  });
+
+  /* 근거 글 필수 해제(20261128104000): 돈·의무가 바뀌는 글(합의·입금 확인·반환)은 필수, 청구가 사라질 뿐인 면제·취소의 사유는 선택이다. */
+  it('글 칸: 합의 내용·입금 확인 근거·반환 근거는 필수, 면제·취소 사유는 선택이다', () => {
+    expect(Object.fromEntries(Object.entries(CLAIM_FEE_OPERATOR_TEXT).map(([kind, copy]) => [kind, [copy.label, copy.required]]))).toEqual({
+      issue: ['고객과 합의한 내용 (필수)', true], confirm_payment: ['입금 확인 근거 (필수)', true], refund: ['반환 근거 (필수)', true],
+      waive: ['면제 사유 (선택)', false], cancel: ['취소 사유 (선택)', false],
+    });
+    for (const copy of Object.values(CLAIM_FEE_OPERATOR_TEXT)) { expect(copy.label.endsWith(copy.required ? '(필수)' : '(선택)')).toBe(true); expect(copy.example.startsWith('예: ')).toBe(true); }
+    /* 적은 글이 어디에 다시 보이는지 사실대로 말한다(처리 이력은 요청 상세의 이 칸 아래에 있다). */
+    expect(CLAIM_FEE_OPERATOR_TEXT_KEPT).toBe('배송비 처리 이력에 운영자에게만 보입니다. 고객의 계좌번호·연락처는 적지 마세요.');
+    /* 선택 칸의 안내는 남은 조건만 말한다. */
+    expect(CLAIM_FEE_OPTIONAL_REASON_ERROR).toBe('사유는 1,000자 안으로, 줄을 바꾸지 않고 적어 주세요. 비워 두어도 됩니다.');
+    expect(CLAIM_FEE_ACTION_INPUT_ERROR).toContain('근거는 2자 이상 적습니다.');
   });
 
   it('고객 화면과 함께 쓰는 서버 오류 문구를 운영자 화면의 말로 바꾼다 — 원문이 바뀌면 이 시험이 알려 준다', () => {

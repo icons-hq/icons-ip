@@ -81,6 +81,19 @@ describe('bank refund action authorization and RPC contract', () => {
     }
     expect(mocks.revalidate).toHaveBeenCalledWith('/gifts', 'layout');
   });
+  /* 근거 글 필수 해제(20261128104000): 비운 근거·메모는 빈 문자열 그대로 보낸다(인자는 그대로 12개 — p_confirmed도 계속 true). */
+  it.each(['confirm_cancellation', 'file_transfer'] as const)('%s: 근거·메모 없이도 같은 인자 모양으로 기록한다', async kind => {
+    mocks.rpc.mockResolvedValue({ data: { ...receipt, kind }, error: null });
+    expect(await recordBankRefundAction({ ...request, kind, evidence: '', note: '' })).toEqual({ receipt: { ...receipt, kind } });
+    expect(mocks.rpc).toHaveBeenCalledWith('admin_record_bank_transfer_refund', { ...identityArgs, p_operation_id: request.operationId,
+      p_kind: kind, p_expected_revision: 7, p_expected_amount: 12000, p_occurred_at: request.occurredAt, p_evidence: '', p_note: '', p_confirmed: true });
+  });
+  it('송금 완료는 송금 증빙 없이는 권한 확인·RPC 전에 거절하고, 증빙만 있으면 메모 없이 기록한다', async () => {
+    for (const evidence of ['', '가']) expect(await recordBankRefundAction({ ...request, evidence, note: '' })).toHaveProperty('error');
+    expect(mocks.access).not.toHaveBeenCalled(); expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(await recordBankRefundAction({ ...request, note: '' })).toEqual({ receipt });
+    expect(mocks.rpc).toHaveBeenCalledWith('admin_record_bank_transfer_refund', expect.objectContaining({ p_kind: 'complete_transfer', p_evidence: request.evidence, p_note: '', p_confirmed: true }));
+  });
   it('passes the current session identity to the RPC and treats a revoked session as authority change', async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'raw account secret' } });
     expect(await recordBankRefundAction(request)).toMatchObject({ authChanged: true });

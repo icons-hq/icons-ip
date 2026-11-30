@@ -22,8 +22,15 @@ describe('배송 건 추가 운송장 패널 (QNA-019)', () => {
     expect(html).toContain('<option value="epost" selected="">우체국택배</option>');
     expect(html).not.toContain('value="retired"');
     expect(html).toContain('추가 운송장 저장');
-    expect(html).toContain('>추가하는 사유 (필수 · 감사 기록에 남습니다)</label>');
-    expect(html).toContain('고객 주문 상세에 대표 운송장과 함께 보이고');
+    expect(html).toContain('고객 주문 상세에 대표 운송장과 함께 보입니다.');
+  });
+  /* 사유 칸을 없앴다(2026-11-27): 더하는 양식도 지우는 줄도 글을 받지 않는다. 지우기는 누르면 확인창이 뜨는 버튼 하나다(양식을 펼치지 않는다). */
+  it('더하는 양식과 지우는 줄 어디에도 사유 칸이 없다', () => {
+    const html = renderToStaticMarkup(<ShipmentExtraTrackingsPanel shipmentId="s" reference="2026111230000001" carriers={carriers} defaultCarrier="epost" extras={[extra(1), extra(2)]} />);
+    expect(html).not.toContain('사유'); expect(html).not.toContain('<textarea'); expect(html).not.toContain('name="reason"');
+    const removeButton = html.match(/<button[^>]*aria-label="추가 운송장 우체국택배 XT10000001 지우기"[^>]*>지우기<\/button>/)?.[0] ?? '';
+    expect(removeButton).toContain('type="button"'); expect(removeButton).not.toMatch(/ disabled(=| |>)/);
+    expect(html).not.toContain('<form class="flex w-full min-w-0 flex-col gap-2 rounded-lg border p-3"');
   });
   it('추가 운송장이 없으면 빈 안내와 더하기 양식만, 상한에 이르면 양식 대신 안내를 보인다', () => {
     expect(renderToStaticMarkup(<ShipmentExtraTrackingsPanel shipmentId="s" reference="r" carriers={carriers} extras={[]} />)).toContain('붙은 추가 운송장이 없습니다.');
