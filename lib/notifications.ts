@@ -3,6 +3,9 @@
 export type NotificationType =
   | 'order_paid'
   | 'order_shipping'
+  /* 택배사 기록의 '배송 출발'(2026-11-30). 추적 이벤트가 기록된 트랜잭션이 커밋될 때 배송 건당 한 번 남는다 — 같은 기록에 배달완료가
+     함께 오면 남기지 않는다. 링크는 /orders/{id}다. */
+  | 'order_out_for_delivery'
   | 'order_delivered'
   | 'purchase_confirmation'
   | 'draw_ticket_issued'

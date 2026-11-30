@@ -6,6 +6,7 @@ import { REVIEW_KIND_LABELS, targetReviewDaysRemaining } from '@/lib/review-type
 
 import { GoodsCustomInputsSummary } from '@/components/shop/GoodsCustomInputs';
 import { ShipmentDetails } from '@/components/shop/ShipmentDetails';
+import { trackingArrivingToday } from '@/lib/fulfillment/tracking/timeline';
 import Link from 'next/link';
 import { ClaimWithdrawal } from '@/components/orders/ClaimWithdrawal';
 import { ClaimRefundAccount } from '@/components/orders/ClaimRefundAccount';
@@ -366,6 +367,14 @@ export function OrderDetail({
     status.label = customerOrderStepLabel(order.status, { digital: true });
     status.title = order.status === 'done' ? '구매확정된 디지털 주문이에요' : downloads?.items.some(item => item.available) ? '구매한 파일을 받을 수 있어요' : '파일 제공 상태를 확인해주세요';
     status.body = '구매한 파일과 현재 제공 상태를 아래에서 확인할 수 있습니다. 파일에 문제가 있으면 이 주문의 문의 또는 취소 검토 요청을 이용해주세요.';
+  }
+  /* 택배사 기록이 최근 18시간 안에 '배송 출발'에 닿았으면(배송 중인 택배 배송 건 모두) 머리말이 오늘 도착을 말한다. 클레임이 진행 중이면 그 안내가 앞선다. */
+  const trackedShipping = order.shipments.filter(shipment => shipment.status === 'shipping' && shipment.tracking);
+  if (order.status === 'shipping' && headerBase === orderStatusMeta(order.status) && trackedShipping.length
+    && trackedShipping.length === order.shipments.filter(shipment => shipment.status === 'shipping').length
+    && trackedShipping.every(shipment => shipment.tracking && trackingArrivingToday(shipment.tracking, at.getTime()))) {
+    status.title = '오늘 도착 예정이에요';
+    status.body = '상품이 배송 출발했어요. 오늘 중에 도착할 예정이에요.';
   }
   const claimRequest = order.cancellationRequest;
   const claimLabel = orderClaimProgressLabel(order.status, claimRequest);

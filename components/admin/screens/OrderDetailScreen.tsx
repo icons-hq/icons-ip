@@ -1,5 +1,6 @@
 import { adminClaimBulkProviderLabel } from '@/lib/admin/claim-bulk';
 import { OrderProductionPanel } from '@/components/admin/OrderProductionPanel';
+import { ShipmentTrackingRefreshButton } from '@/components/admin/ShipmentTrackingRefreshButton';
 import { AdminOrderDownloads } from '@/components/admin/AdminOrderDownloads';
 import type { AdminOrderDownloads as DownloadDocument } from '@/lib/admin/order-downloads';
 import type { OrderProduction } from '@/lib/order-production';
@@ -461,6 +462,9 @@ export function OrderDetailScreen({
     </AdminSectionCard> : null}
     <AdminSectionCard title="배송 건별 현황">
       <div className={shipmentItemsRedundant ? '[&_section>ul]:hidden' : undefined}><ShipmentDetails admin shipments={detail.shipments} items={items} transactionShipping={order.transaction?.shipping} /></div>
+      {/* 택배 추적이 켜져 있을 때 배송 중 택배 배송 건의 택배사 기록을 지금 다시 받는다(고객 문의 대응). 권한은 서버 액션과 DB가 다시 본다. */}
+      {canManage ? detail.shipments.filter(shipment => shipment.tracking && shipment.status === 'shipping' && isParcelShipment(shipment)).map(shipment =>
+        <div key={`tracking-refresh:${shipment.id}`}>{detail.shipments.length > 1 ? <p className="m-0 mt-2 text-xs text-muted-foreground">{shipment.originName}</p> : null}<ShipmentTrackingRefreshButton shipmentId={shipment.id} /></div>) : null}
       {actorId && (order.transaction?.totals.collectShippingTotal ?? 0) > 0 ? <ShippingCollectPanel key={`${actorId}:${order.id}`} orderId={order.id} expectedActorId={actorId} canManage={canManage} orderStatus={order.status} /> : null}
       {canManage ? detail.shipments.map(shipment => <ShipmentDeliveryPanel orderId={order.id} shipmentId={shipment.id} shipmentNumber={shipment.shipmentNumber} originName={shipment.originName} summary={deliverySummary(shipment.orderItemIds)} key={shipment.id} />) : null}
       {/* 배송 상태 정정(ADR-0045): 엉뚱한 배송 건의 발송·배송완료를 한 단계 되돌린다. 끝난 주문(거래확정·취소)은 DB가 막으므로 그리지 않는다. */}

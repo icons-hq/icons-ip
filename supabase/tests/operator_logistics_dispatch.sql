@@ -95,7 +95,9 @@ insert into ld_dispatch_contracts(signature,before_capability) values
  ('public.admin_add_shipment_extra_tracking(uuid,text,text,text,uuid)','sales.manage'),('public.admin_remove_shipment_extra_tracking(uuid,text,uuid)','sales.manage'),
  ('public.admin_shipment_tracking_summaries(uuid[])','sales.manage'),
  -- 출고지시 뒤 취소 전 창고 회신 기록(ADR-0046, 2026-11-19). 새 RPC라 이전 능력은 없고 판정 비교는 출고 RPC와 같다.
- ('public.admin_record_warehouse_stop_reply(uuid[],text,text,timestamp with time zone,text,uuid)','sales.manage');
+ ('public.admin_record_warehouse_stop_reply(uuid[],text,text,timestamp with time zone,text,uuid)','sales.manage'),
+ -- 택배 추적 즉시 조회 대상(20261130100000, 운영자 [택배사 기록 다시 확인]). 새 RPC라 이전 능력은 없고 판정 비교는 출고 RPC와 같다.
+ ('public.admin_shipment_tracking_refresh_targets(uuid)','sales.manage');
 insert into ld_dispatch_contracts(signature) values
  ('public.admin_search_shipments_notice_console(text,uuid,text,date,date,integer,integer,text,text,text,text,text,text)'),
  ('public.admin_search_shipments_console(text,uuid,text,date,date,integer,integer,text,text,text,text,text)'),

@@ -26,6 +26,8 @@ export interface DeliveryTrackingTickResult {
   failedStages?: DeliveryTrackingStage[];
   polled: number;
   failed: number;
+  /** 이 서비스가 지원하지 않는 택배사의 운송장 수(조회 실패로 세지 않는다). */
+  unsupported: number;
   recorded: number;
   duplicates: number;
   ignored: number;
@@ -35,6 +37,8 @@ export interface DeliveryTrackingTickResult {
   held: number;
   /** 다른 처리(운영자 일괄 처리 등)가 잠금을 쥐고 있어 다음 회차로 넘긴 묶음 수. */
   skipped: number;
+  /** 변경 알림을 등록·연장한 운송장 수(알림을 주는 서비스만, 있을 때만). */
+  watched?: number;
 }
 
 export interface DeliveryTrackingTickOptions {
@@ -51,7 +55,7 @@ export interface DeliveryTrackingTickOptions {
   now?: () => number;
 }
 
-const EMPTY = { polled: 0, failed: 0, recorded: 0, duplicates: 0, ignored: 0, invalid: 0, completed: 0, held: 0, skipped: 0 };
+const EMPTY = { polled: 0, failed: 0, unsupported: 0, recorded: 0, duplicates: 0, ignored: 0, invalid: 0, completed: 0, held: 0, skipped: 0 };
 
 async function lookupWithTimeout(adapter: TrackingAdapter, target: TrackingTarget, timeoutMs: number): Promise<TrackingPollResult> {
   const controller = new AbortController();
@@ -69,6 +73,36 @@ async function lookupWithTimeout(adapter: TrackingAdapter, target: TrackingTarge
   }
 }
 
+/**
+ * 택배사가 지원하지 않는 운송장(어댑터가 그 택배사를 조회하지 못함)의 조회 오류 코드. 조회 실패가 아니라 설정 문제라 503으로 세지 않고
+ * `unsupported`로 따로 센다. 조회 기록(polls)은 남겨 다른 운송장이 조회 차례를 잃지 않게 한다.
+ */
+export const CARRIER_UNSUPPORTED = 'carrier_unsupported';
+
+/**
+ * 고른 운송장만 지금 조회해 기록하고 배송완료를 판정한다(운영자 [택배사 기록 다시 확인]·추적 서비스 변경 알림). 대상은 DB가 이미 고른
+ * 것이어야 한다(`admin_shipment_tracking_refresh_targets`·`service_delivery_tracking_due`). 판정은 회차와 같이 DB가 다시 스위치를 본다.
+ */
+export async function refreshDeliveryTracking(options: {
+  repository: Pick<DeliveryTrackingRepository, 'record' | 'complete'>;
+  adapter: TrackingAdapter;
+  provider: string;
+  targets: readonly TrackingTarget[];
+  lookupTimeoutMs?: number;
+  completeLimit?: number;
+}): Promise<{ polled: number; failed: number; unsupported: number; recorded: number; completed: number }> {
+  const { repository, adapter, provider, targets, lookupTimeoutMs = 6000, completeLimit = 20 } = options;
+  if (!targets.length) return { polled: 0, failed: 0, unsupported: 0, recorded: 0, completed: 0 };
+  const results = await Promise.all(targets.slice(0, 20).map(target => lookupWithTimeout(adapter, target, lookupTimeoutMs)));
+  const recorded = await repository.record(provider, results);
+  const completion = await repository.complete(completeLimit);
+  return {
+    polled: results.length, failed: results.filter(result => result.outcome === 'error' && result.errorCode !== CARRIER_UNSUPPORTED).length,
+    unsupported: results.filter(result => result.outcome === 'error' && result.errorCode === CARRIER_UNSUPPORTED).length,
+    recorded: recorded.recorded, completed: completion.completed,
+  };
+}
+
 export async function runDeliveryTrackingTick(options: DeliveryTrackingTickOptions): Promise<DeliveryTrackingTickResult> {
   const { repository, adapterFor, targetLimit = 40, completeLimit = 100, concurrency = 4, lookupTimeoutMs = 6000, budgetMs = 35_000, now = Date.now } = options;
   const started = now();
@@ -82,6 +116,7 @@ export async function runDeliveryTrackingTick(options: DeliveryTrackingTickOptio
   if (selection && !selection.enabled) return { enabled: false, ...EMPTY };
 
   let unavailable: TrackingAdapterUnavailable | undefined;
+  let watched = 0;
   const results: TrackingPollResult[] = [];
   if (selection) {
     const choice = adapterFor(selection.provider);
@@ -94,6 +129,7 @@ export async function runDeliveryTrackingTick(options: DeliveryTrackingTickOptio
         }
       };
       await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, queue.length)) }, worker));
+      watched = await watchUndelivered(choice.adapter, results, { concurrency, timeoutMs: lookupTimeoutMs, deadline: started + budgetMs, now });
     } else {
       unavailable = choice.reason;
     }
@@ -116,8 +152,35 @@ export async function runDeliveryTrackingTick(options: DeliveryTrackingTickOptio
     enabled: completion ? completion.enabled : selection ? true : null,
     ...(unavailable ? { unavailable } : {}),
     ...(failedStages.length ? { failedStages } : {}),
-    polled: results.length, failed: results.filter(result => result.outcome === 'error').length,
+    polled: results.length, failed: results.filter(result => result.outcome === 'error' && result.errorCode !== CARRIER_UNSUPPORTED).length,
+    unsupported: results.filter(result => result.outcome === 'error' && result.errorCode === CARRIER_UNSUPPORTED).length,
     ...recorded,
     completed: completion?.completed ?? 0, held: completion?.held ?? 0, skipped: completion?.skipped ?? 0,
+    ...(watched ? { watched } : {}),
   };
+}
+
+/**
+ * 아직 배달완료가 아닌 운송장의 변경 알림을 등록·연장한다(알림을 주는 서비스만). 조회할 때마다 만료를 미루므로 배송 중인 동안 알림이 이어지고,
+ * 배달완료된 운송장은 연장하지 않아 저절로 끝난다. 실패는 무시한다 — 알림은 빠른 반영을 위한 것이고 주기 조회가 기준이다.
+ */
+async function watchUndelivered(adapter: TrackingAdapter, results: readonly TrackingPollResult[],
+  options: { concurrency: number; timeoutMs: number; deadline: number; now: () => number }): Promise<number> {
+  const watch = adapter.watch?.bind(adapter);
+  if (!watch) return 0;
+  const queue = results.filter(result => result.outcome === 'not_found'
+    || (result.outcome === 'ok' && [...(result.events ?? [])].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt))[0]?.status !== 'delivered'));
+  let count = 0;
+  const worker = async () => {
+    for (let target = queue.shift(); target; target = queue.shift()) {
+      if (options.now() > options.deadline) return;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+      try { if (await watch({ carrier: target.carrier, trackingNumber: target.trackingNumber }, controller.signal)) count += 1; }
+      catch { /* 다음 회차에 다시 등록한다. */ }
+      finally { clearTimeout(timer); }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(options.concurrency, queue.length)) }, worker));
+  return count;
 }

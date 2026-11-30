@@ -90,7 +90,7 @@ describe('추적 cron 한 회차', () => {
     const repo = repository({ targets: vi.fn(async () => ({ enabled: false as const })) });
     const adapterFor = vi.fn();
     expect(await runDeliveryTrackingTick({ repository: repo, adapterFor }))
-      .toEqual({ enabled: false, polled: 0, failed: 0, recorded: 0, duplicates: 0, ignored: 0, invalid: 0, completed: 0, held: 0, skipped: 0 });
+      .toEqual({ enabled: false, polled: 0, failed: 0, unsupported: 0, recorded: 0, duplicates: 0, ignored: 0, invalid: 0, completed: 0, held: 0, skipped: 0 });
     expect(adapterFor).not.toHaveBeenCalled();
     expect(repo.record).not.toHaveBeenCalled();
     expect(repo.complete).not.toHaveBeenCalled();
@@ -106,7 +106,7 @@ describe('추적 cron 한 회차', () => {
       { carrier: 'hanjin', trackingNumber: 'B0000002', outcome: 'error', errorCode: 'upstream_error' },
     ]));
     expect(repo.complete).toHaveBeenCalledWith(100);
-    expect(result).toEqual({ enabled: true, polled: 2, failed: 1, recorded: 1, duplicates: 0, ignored: 0, invalid: 0, completed: 1, held: 0, skipped: 0 });
+    expect(result).toEqual({ enabled: true, polled: 2, failed: 1, unsupported: 0, recorded: 1, duplicates: 0, ignored: 0, invalid: 0, completed: 1, held: 0, skipped: 0 });
   });
   it('어댑터가 준 나쁜 이벤트는 그 이벤트만 빠지고 같은 회차의 좋은 이벤트는 기록·판정된다', async () => {
     const repo = repository();
@@ -127,7 +127,7 @@ describe('추적 cron 한 회차', () => {
     const lookup = vi.fn(async () => ({ outcome: 'not_found' as const }));
     const result = await runDeliveryTrackingTick({ repository: repo, adapterFor: () => ({ configured: true, adapter: adapter(lookup) }) });
     expect(repo.complete).toHaveBeenCalledOnce();
-    expect(result).toEqual({ enabled: true, failedStages: ['record'], polled: 2, failed: 0, recorded: 0, duplicates: 0, ignored: 0, invalid: 0, completed: 1, held: 0, skipped: 0 });
+    expect(result).toEqual({ enabled: true, failedStages: ['record'], polled: 2, failed: 0, unsupported: 0, recorded: 0, duplicates: 0, ignored: 0, invalid: 0, completed: 1, held: 0, skipped: 0 });
   });
   it('대상 고르기가 실패하면 외부를 부르지 않고 판정만 하며, 판정도 실패하면 스위치를 모른다고 남긴다', async () => {
     const adapterFor = vi.fn();

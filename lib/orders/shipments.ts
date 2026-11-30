@@ -3,6 +3,7 @@ import { parseRegionalShippingSnapshot, type RegionalShippingSnapshot } from '..
 import { parseShipmentDeliverySummary, type ShipmentDeliverySummary } from '../shipment-delivery';
 import { hasShippingChargeDetails, parseShippingChargeSnapshot, shippingChargeRegionalSnapshot,
   type ShippingChargeDetails, type ShippingChargeRegionalSnapshot } from '../shipping-charge-groups';
+import { parseShipmentTrackingTimeline, type ShipmentTrackingTimeline } from '../fulfillment/tracking/timeline';
 
 export type ShipmentStatus = 'ready' | 'shipping' | 'delivered' | 'canceled';
 /**
@@ -42,6 +43,11 @@ export interface ShipmentRecord {
   delivery?: ShipmentDeliverySummary | null;
   /** 추가 운송장이 있을 때만 있다. 없으면 키가 없어 기존 화면·메일이 그대로다. */
   extraTrackings?: ShipmentExtraTracking[];
+  /**
+   * 택배 추적 진행(택배사 기록). 주문 상세처럼 진행을 그리는 화면만 읽는다(`SHIPMENT_TRACKING_SELECT`). 추적 스위치가 꺼져 있거나
+   * 택배 배송 중·완료가 아니면 키가 없다.
+   */
+  tracking?: ShipmentTrackingTimeline;
 }
 export interface ShipmentExtraTrackingRow { id: string; carrier: string; tracking_number: string; created_at: string }
 export interface ShipmentRow {
@@ -65,8 +71,15 @@ export interface ShipmentRow {
   delivery?: unknown;
   /** 추가 운송장(RLS: 주문 본인·주문 조회 운영자). 옛 읽기·테스트 행에는 없을 수 있다. */
   extra_trackings?: ShipmentExtraTrackingRow[] | null;
+  /** 택배 추적 진행(계산 칸 `shipment_tracking_timeline`). `SHIPMENT_TRACKING_SELECT`로 읽을 때만 있다. */
+  tracking?: unknown;
 }
 export const SHIPMENT_SELECT = 'id,shipment_number,order_id,origin_id,origin_name_snapshot,shipping_fee,shipping_fee_snapshot,status,carrier,tracking_number,shipped_at,delivered_at,exported_at,original_expected_ship_date,expected_ship_date,preorder_ready:shipment_preorder_ready,delivery:shipment_delivery_summary,order_shipment_items(order_item_id),extra_trackings:order_shipment_extra_trackings(id,carrier,tracking_number,created_at)';
+/**
+ * 택배 추적 진행까지 읽는 모양. 주문 한 건의 상세 화면만 쓴다 — 목록·엑셀·메일은 운송장마다 이벤트를 모으는 비용을 들이지 않는다.
+ * 계산 칸은 주문 본인(선물 비공개 주문의 보내는 분 제외)과 운영자에게만 값을 준다.
+ */
+export const SHIPMENT_TRACKING_SELECT = `${SHIPMENT_SELECT},tracking:shipment_tracking_timeline`;
 /**
  * 추가 운송장 행을 화면 모양으로 바꾼다. 등록 순서(같으면 id)로 놓고, 대표 운송장과 같은 번호(대표를 정정해 겹친 경우)와
  * 레지스트리에 없는 택배사·형식이 틀린 번호는 뺀다 — 조회 링크가 틀린 번호를 고객에게 보이지 않는다.
@@ -84,6 +97,7 @@ export function shipmentExtraTrackings(
 export function shipmentRecord(row: ShipmentRow, registry: ShippingCarrierRegistry): ShipmentRecord {
   const tracking = orderShipment(registry, row.carrier, row.tracking_number);
   const extraTrackings = shipmentExtraTrackings(row.extra_trackings, registry, { carrier: row.carrier, trackingNumber: row.tracking_number });
+  const trackingTimeline = row.tracking === undefined ? null : parseShipmentTrackingTimeline(row.tracking);
   const grouped = hasShippingChargeDetails(row.shipping_fee_snapshot);
   const chargeSnapshot = grouped ? parseShippingChargeSnapshot(row.shipping_fee_snapshot) : null;
   if (grouped && (!chargeSnapshot || chargeSnapshot.originId !== row.origin_id || chargeSnapshot.totalFee !== row.shipping_fee
@@ -101,6 +115,7 @@ export function shipmentRecord(row: ShipmentRow, registry: ShippingCarrierRegist
     ...(chargeSnapshot ? { chargeDetails: chargeSnapshot.chargeDetails, chargeRegional: shippingChargeRegionalSnapshot(chargeSnapshot.chargeDetails) } : {}),
     delivery: row.delivery === undefined ? undefined : parseShipmentDeliverySummary(row.delivery),
     ...(extraTrackings.length ? { extraTrackings } : {}),
+    ...(trackingTimeline ? { tracking: trackingTimeline } : {}),
   };
 }
 export function shipmentStatusLabel(status: ShipmentStatus): string {

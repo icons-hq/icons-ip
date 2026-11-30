@@ -44,6 +44,11 @@ export type TrackingLookup =
 export interface TrackingAdapter {
   readonly provider: string;
   lookup(target: TrackingTarget, signal: AbortSignal): Promise<TrackingLookup>;
+  /**
+   * 이 운송장의 변경 알림(웹훅)을 등록·연장한다. 알림을 주는 서비스·택배사에만 있고, 실패해도 주기 조회는 그대로다(돌려준 값은 관측용).
+   * 알림은 "다시 조회하라"는 신호로만 쓰고 본문을 믿지 않는다.
+   */
+  watch?(target: TrackingTarget, signal: AbortSignal): Promise<boolean>;
 }
 
 /** DB로 보내는 조회 결과 한 건(`service_record_delivery_tracking`의 results 원소). */

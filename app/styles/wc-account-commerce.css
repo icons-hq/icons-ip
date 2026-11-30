@@ -6789,6 +6789,35 @@ button.wc-settings__link-row[aria-disabled="true"] strong {
 .wc-receipt .wc-shipment-details .wc-shipment-extra-trackings a { display: inline-flex; align-items: center; min-height: 24px; color: var(--wc-ink-sub); text-decoration: underline; text-underline-offset: 3px; }
 .wc-receipt .wc-shipment-details .wc-shipment-extra-trackings small { color: var(--wc-ink-tertiary); font-size: 12px; }
 
+/* 택배 추적 진행(택배사 기록). 네 단계 막대 + 최근 기록 한 줄 + 펼치는 전체 기록. 고객은 [배송조회]로 택배사 화면에 가지 않아도 진행을 본다. */
+.wc-receipt .wc-tracking { margin: 16px 0 4px; padding: 16px; border: 1px solid var(--wc-hairline); background: var(--wc-surface-grey); }
+.wc-receipt .wc-tracking__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.wc-receipt .wc-tracking__title { font-size: 14px; font-weight: 700; }
+.wc-receipt .wc-tracking__checked { color: var(--wc-ink-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.wc-receipt .wc-tracking__parcel + .wc-tracking__parcel { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--wc-hairline); }
+.wc-receipt .wc-tracking .wc-tracking__box { margin: 12px 0 0; color: var(--wc-ink-sub); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wc-receipt .wc-tracking__steps { display: flex; margin: 14px 0 0; padding: 0; list-style: none; }
+.wc-receipt .wc-tracking__step { position: relative; display: flex; flex: 1 1 0; flex-direction: column; align-items: center; gap: 6px; min-width: 0;
+  color: var(--wc-ink-tertiary); font-size: 12px; text-align: center; word-break: keep-all; }
+/* 단계 사이 선: 앞 단계가 끝났으면 진하게 잇는다. */
+.wc-receipt .wc-tracking__step + .wc-tracking__step::before { content: ''; position: absolute; top: 4px; right: 50%; width: 100%; height: 2px; background: var(--wc-hairline); }
+.wc-receipt .wc-tracking__step:is([data-state='done'], [data-state='current']) + .wc-tracking__step:is([data-state='done'], [data-state='current'])::before { background: var(--wc-ink); }
+.wc-receipt .wc-tracking__dot { position: relative; z-index: 1; width: 10px; height: 10px; border: 2px solid var(--wc-line-control); border-radius: 50%; background: var(--wc-surface); }
+.wc-receipt .wc-tracking__step[data-state='done'] { color: var(--wc-ink-sub); }
+.wc-receipt .wc-tracking__step[data-state='done'] .wc-tracking__dot { border-color: var(--wc-ink); background: var(--wc-ink); }
+.wc-receipt .wc-tracking__step[data-state='current'] { color: var(--wc-ink); font-weight: 700; }
+.wc-receipt .wc-tracking__step[data-state='current'] .wc-tracking__dot { border-color: var(--wc-ink); background: var(--wc-ink); box-shadow: 0 0 0 3px var(--wc-hairline); }
+.wc-receipt .wc-tracking .wc-tracking__issue { margin: 12px 0 0; padding: 8px 10px; border-left: 3px solid var(--wc-danger); background: var(--wc-surface); color: var(--wc-ink); font-size: 13px; }
+.wc-receipt .wc-tracking .wc-tracking__latest { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 14px 0 0; color: var(--wc-ink-sub); font-size: 13px; font-variant-numeric: tabular-nums; }
+.wc-receipt .wc-tracking .wc-tracking__latest strong { color: var(--wc-ink); font-weight: 700; }
+.wc-receipt .wc-tracking .wc-tracking__empty { margin: 14px 0 0; color: var(--wc-ink-sub); font-size: 13px; }
+.wc-receipt .wc-tracking__details { margin-top: 8px; font-size: 13px; }
+.wc-receipt .wc-tracking__summary { display: inline-flex; align-items: center; min-height: 32px; color: var(--wc-ink-sub); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.wc-receipt .wc-tracking__events { margin: 4px 0 0; padding: 0; list-style: none; }
+.wc-receipt .wc-tracking__event { display: grid; grid-template-columns: 82px minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; padding: 7px 0; border-top: 1px solid var(--wc-hairline);
+  color: var(--wc-ink-sub); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wc-receipt .wc-tracking__event span:last-child { color: var(--wc-ink); }
+
 /* Coupon issuance has its own period and can precede the first usable day. */
 .wc-coupon-claim { margin: 0 0 24px; padding: 20px; border: 1px solid var(--wc-hairline); background: var(--wc-surface); }
 .wc-coupon-claim > label { display: block; margin-bottom: 12px; font-size: 13px; font-weight: 600; }

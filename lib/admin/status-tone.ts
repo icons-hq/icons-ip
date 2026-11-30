@@ -91,6 +91,8 @@ const STATUS_TONES = {
   shipmentDeliveredBy: { tracking: 'success', manual: 'neutral' },
   /** 택배 추적 최근 상태 — lib/fulfillment/tracking TRACKING_EVENT_STATUSES. 반송·배송 이상만 확인을 부른다 */
   trackingEvent: { accepted: 'info', in_transit: 'info', out_for_delivery: 'info', delivered: 'success', exception: 'danger', returned: 'danger', unknown: 'neutral' },
+  /** 배송 확인 필요 — lib/admin/shipment-tracking ShipmentTrackingAttention. 반송·이상은 문제, 기록 없음·멈춤은 우리가 확인할 일 */
+  trackingAttention: { returned: 'danger', exception: 'danger', no_record: 'warning', stalled: 'warning' },
   /** 착불 배송비 수납 — lib/admin/shipping-collect-events */
   shippingCollect: { planned: 'info', collected: 'success', void: 'neutral', refund_review: 'warning', refunded: 'neutral', mismatch: 'danger' },
   /** 주문제작 — lib/order-production */
