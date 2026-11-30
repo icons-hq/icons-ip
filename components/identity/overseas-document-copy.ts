@@ -1,6 +1,7 @@
 export const documentCopy = {
   ko: {
-    title: '해외 신분증 성인 인증', intro: '본인의 해외 신분증 사진 한 장을 올려 주세요. 담당자가 사진을 확인한 뒤 결과를 알려드려요.',
+    title: '해외 신분증 성인 인증', intro: '본인의 해외 신분증 사진 한 장을 올려 주세요. 심사 결과는 이 화면에서 확인할 수 있어요.',
+    manualReview: '관리자가 확인 후 승인 예정이며, 승인까지 다소 시간이 소요될 수 있습니다.',
     guide: '제출할 수 있는 신분증', quickGuide: '해외 여권, 운전면허증 또는 거주허가증을 사용할 수 있어요.',
     documents: '해외 거주 회원은 거주국에서 발급받은 유효한 여권·운전면허증·거주허가증 등을 제출할 수 있어요.',
     show: '사진에 보여야 하는 정보', visibleFields: '생년월일, 발급 국가·기관, 유효기간(표시된 경우). 이 정보가 보이는 면 한 장이면 충분해요.',
@@ -30,7 +31,8 @@ export const documentCopy = {
     number: '접수번호',
   },
   en: {
-    title: 'Overseas ID verification', intro: 'Upload one photo of your own overseas ID. A reviewer will check it and post the result here.',
+    title: 'Overseas ID verification', intro: 'Upload one photo of your own overseas ID. Your result will appear on this page.',
+    manualReview: 'An administrator will check your ID before approving it, so approval may take some time.',
     guide: 'Accepted IDs', quickGuide: 'Use a foreign passport, driver’s licence or residence permit.',
     documents: 'If you live abroad, use a valid passport, driver’s licence or residence permit issued by your country of residence.',
     show: 'What should be visible', visibleFields: 'Date of birth, issuing country and authority, and expiry date if shown. One side showing these details is enough.',

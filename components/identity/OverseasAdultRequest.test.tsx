@@ -27,6 +27,20 @@ describe('해외 신분증 심사 상태', () => {
     expect(render('reviewing', language)).toContain(reviewing);
   });
 
+  it.each([
+    ['ko', '관리자가 확인 후 승인 예정이며, 승인까지 다소 시간이 소요될 수 있습니다.'],
+    ['en', 'An administrator will check your ID before approving it, so approval may take some time.'],
+  ] as const)('%s 신청 전과 심사 중에 관리자 수동 승인 안내를 보인다', (language, notice) => {
+    const form = renderToStaticMarkup(<OverseasAdultRequest
+      initialStatus={{ intakeStatus: 'open', checkedAt: '2026-11-27T00:00:00.000Z', request: null }}
+      initialLanguage={language} next="/my/adult-verification"
+    />);
+    expect(form).toContain(notice);
+    expect(render('pending', language)).toContain(notice);
+    expect(render('reviewing', language)).toContain(notice);
+    expect(render('purging', language)).not.toContain(notice);
+  });
+
   it('접수증을 처음 열면 수동 조회 완료 시각을 표시하지 않는다', () => {
     const receipt = render('pending', 'ko');
     expect(receipt).toContain('상태 확인');

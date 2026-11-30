@@ -10,11 +10,12 @@ const supported = ['image/jpeg', 'image/png', 'image/webp'];
 type Issue = 'missingFile' | 'invalidFile' | 'numberNeeded' | 'tooLarge' | 'invalidForm' | 'limit' | 'failed';
 type SelectedPhoto = { blob: Blob; filename: string; preview: string };
 
-export function OverseasPhotoForm({ copy: t, onRefresh, statusButton, feedback, checking }: {
+export function OverseasPhotoForm({ copy: t, onRefresh, statusButton, feedback, reviewNotice, checking }: {
   copy: DocumentCopy;
   onRefresh: () => void;
   statusButton: ReactNode;
   feedback: ReactNode;
+  reviewNotice: ReactNode;
   checking: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -108,7 +109,7 @@ export function OverseasPhotoForm({ copy: t, onRefresh, statusButton, feedback, 
   }
   if (sent) return (
     <div className="wc-overseas__status">
-      <h2 role="status">{t.received}</h2><p>{t.awaitingResult}</p>
+      <h2 role="status">{t.received}</h2>{reviewNotice}<p>{t.awaitingResult}</p>
       {statusButton}
       {feedback}
     </div>

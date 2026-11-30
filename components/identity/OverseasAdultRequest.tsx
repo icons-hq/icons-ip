@@ -65,6 +65,10 @@ export function OverseasAdultRequest({ initialStatus, initialLanguage, next }: {
       {checking ? t.checking : t.reload}
     </button>
   );
+  // 해외 신분증은 자동 인증이 아니라 관리자가 사진을 직접 확인한다. 신청 전·접수 직후·심사 중 모두 같은 안내를 보인다.
+  const reviewNotice = (
+    <p className="wc-overseas__review-note"><Clock3 size={18} aria-hidden="true" /><span>{t.manualReview}</span></p>
+  );
   const feedback = (
     <p className="wc-overseas__feedback" role="status" aria-atomic="true" data-error={checkFailed}>
       {!checking && (checkFailed ? t.checkFailed : lastCheck && <>
@@ -90,6 +94,7 @@ export function OverseasAdultRequest({ initialStatus, initialLanguage, next }: {
       </header>
       {canApply ? <>
         <p className="wc-overseas__intro">{t.intro}</p>
+        {reviewNotice}
         {previous && <p className="wc-overseas__notice" role="status">{previous}</p>}
         <div className="wc-overseas__layout">
           <aside className="wc-overseas__guide">
@@ -106,7 +111,7 @@ export function OverseasAdultRequest({ initialStatus, initialLanguage, next }: {
               </dl>
             </div>
           </aside>
-          <OverseasPhotoForm copy={t} onRefresh={refresh} statusButton={statusButton} feedback={feedback} checking={checking} />
+          <OverseasPhotoForm copy={t} onRefresh={refresh} statusButton={statusButton} feedback={feedback} reviewNotice={reviewNotice} checking={checking} />
         </div>
       </> : (
         <div className="wc-overseas__status">
@@ -115,6 +120,7 @@ export function OverseasAdultRequest({ initialStatus, initialLanguage, next }: {
           <h2 aria-live="polite">{approved ? t.approved : stage?.title ?? closedText}</h2>
           {previous && <p>{previous}</p>}
           {approved && request?.validUntil && <p>{new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-US', { dateStyle: 'long', timeZone: 'Asia/Seoul' }).format(new Date(request.validUntil))}{t.valid}</p>}
+          {stage && request?.state !== 'purging' && reviewNotice}
           {stage && <p>{stage.detail}</p>}
           <div className="wc-overseas__actions">
             {approved || intakeStatus === 'domestic' ? <Link className="wc-btn primary" href={next}><Check size={16} aria-hidden="true" />{t.continue}</Link> : statusButton}

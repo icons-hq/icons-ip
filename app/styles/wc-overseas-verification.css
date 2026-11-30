@@ -21,7 +21,17 @@
 .wc-overseas__languages { color: var(--wc-ink-tertiary); gap: 4px; }
 .wc-overseas__languages button { min-height: 44px; padding: 0 6px; font-size: 13px; }
 .wc-overseas__languages [aria-pressed='true'] { font-weight: 700; color: var(--wc-ink); text-decoration: underline; text-underline-offset: 4px; }
-.wc-overseas .wc-overseas__intro { margin: 16px 0 26px; color: var(--wc-ink-sub); font-size: 15px; }
+.wc-overseas .wc-overseas__intro { margin: 16px 0 12px; color: var(--wc-ink-sub); font-size: 15px; }
+/* 수동 심사 안내: 신청 전·접수 직후·심사 중에 같은 모양으로 보인다(자동 인증으로 오해하지 않게). */
+.wc-overseas .wc-overseas__review-note {
+  display: flex; align-items: flex-start; gap: 10px;
+  margin: 0 0 26px; padding: 14px 16px;
+  border: 1px solid var(--wc-hairline); border-left: 3px solid var(--wc-ink);
+  background: var(--wc-surface-grey); color: var(--wc-ink);
+  font-size: 15px; font-weight: 600; line-height: 1.5;
+}
+.wc-overseas .wc-overseas__review-note > svg { flex: 0 0 auto; margin-top: 2px; color: var(--wc-ink); }
+.wc-overseas__status .wc-overseas__review-note { margin: 12px 0 8px; font-size: 14px; }
 .wc-overseas__layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(220px, 1fr); gap: clamp(20px, 3vw, 40px); align-items: start; }
 .wc-overseas__guide { grid-column: 2; grid-row: 1; padding: 22px; background: var(--wc-surface-grey); border: 1px solid var(--wc-hairline); }
 .wc-overseas__guide h2, .wc-overseas__guide dt { display: flex; align-items: center; gap: 8px; font-weight: 700; }
@@ -82,7 +92,8 @@
   .wc-overseas__guide { padding: 15px 16px; }
   .wc-overseas__guide dl { margin-top: 10px; padding-top: 10px; }
   .wc-overseas__guide dd + dt { margin-top: 8px; }
-  .wc-overseas .wc-overseas__intro { margin-bottom: 16px; }
+  .wc-overseas .wc-overseas__intro { margin-bottom: 10px; }
+  .wc-overseas .wc-overseas__review-note { margin-bottom: 16px; font-size: 14px; }
 }
 @media (max-width: 420px) {
   .wc-overseas__heading { gap: 2px 6px; }
