@@ -259,6 +259,10 @@ export function AdultVerification({
         <Link className="wc-btn" href={OVERSEAS_REVIEW_PATH + '?next=' + encodeURIComponent(next)}>
           해외 신분증으로 신청 · Overseas ID
         </Link>
+        <p className="wc-adult-actions__note">
+          관리자가 확인 후 승인 예정이며, 승인까지 다소 시간이 소요될 수 있습니다.
+          <span lang="en">Overseas IDs are checked by an administrator, so approval may take some time.</span>
+        </p>
       </div>
       <div className="wc-coin-guide wc-adult-guide">
         <p>국내 휴대폰 성인 인증 안내</p>

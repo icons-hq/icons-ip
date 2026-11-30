@@ -6347,6 +6347,19 @@ button.wc-settings__link-row[aria-disabled="true"] strong {
   max-width: 360px;
 }
 
+.wc-adult-actions__note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--wc-ink-sub);
+  word-break: keep-all;
+}
+
+.wc-adult-actions__note span {
+  display: block;
+  color: var(--wc-ink-tertiary);
+}
+
 .wc-adult-actions__closed {
   margin: 0;
   font-size: 14px;
