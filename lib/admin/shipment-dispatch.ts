@@ -99,7 +99,7 @@ export function shipmentMutationError(code:string):string{
   conflicting_shipment_tracking:'같은 주문에 서로 다른 운송장이 있습니다. 그 주문의 줄을 모두 함께 확인해주세요.',
   shipment_tracking_conflict:'이미 다른 운송장으로 발송된 배송 건입니다. 회신 파일로 덮어쓰지 않습니다. 고치려면 주문통합검색의 [운송장 수정]에서 해주세요.',
   // 운송장 중복·형식(SHP-030~032). DB 등록 판정(private.assert_tracking_registrable)이 모든 진입 경로에서 같은 코드를 낸다.
-  tracking_number_in_use:'다른 주문의 배송 건(대표·추가 운송장 또는 교환 재출고)에 이미 등록된 운송장번호입니다. 회신 파일의 번호가 다른 주문과 뒤바뀌었거나 예전 회신을 다시 올린 것은 아닌지 확인해주세요. 창고에 확인해 같은 상자가 맞으면, 발송 대기 줄의 운송장 칸이나 주문통합검색의 [운송장 수정]에 이 번호를 넣었을 때 그 자리에 열리는 [중복 확인 후 등록]에서 사유를 적고 등록합니다.',
+  tracking_number_in_use:'다른 주문의 배송 건(대표·추가 운송장 또는 교환 재출고)에 이미 등록된 운송장번호입니다. 회신 파일의 번호가 다른 주문과 뒤바뀌었거나 예전 회신을 다시 올린 것은 아닌지 확인해주세요. 창고에 확인해 같은 상자가 맞으면, 발송 대기 줄의 운송장 칸이나 주문통합검색의 [운송장 수정]에 이 번호를 넣었을 때 그 자리에 열리는 [중복 확인 후 등록]을 누릅니다.',
   tracking_duplicate_reason_required:'사유는 500자 안으로 적어주세요.',
   tracking_duplicate_not_needed:'지금은 다른 주문이 쓰는 번호가 아닙니다. 일반 등록·운송장 수정으로 저장해주세요.',
   invalid_tracking_duplicate:'중복 확인 후 등록할 배송 건을 다시 선택해주세요.',

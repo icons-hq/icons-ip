@@ -497,8 +497,8 @@ export async function recordOrderClaimCollectionAction(
   if (!normalized.ok) return { error: normalized.error };
 
   const supabase = await createClient();
-  /* 실제 입고일(1027T-033)은 입고 확인 때만 보낸다. 비우면 DB가 오늘로 적는다. 레거시에는 근거 열이 없어 받은 근거는
-     감사 기록에 남는다(선택). */
+  /* 실제 입고일(1027T-033)은 입고 확인 때만 보낸다. 비우면 DB가 오늘로 적는다. 화면에는 근거 칸이 없다 — 레거시에는 근거 열이 없어
+     적은 글이 감사 기록에만 남았다. 옛 양식이 보낸 근거가 있으면 그대로 넘기고, 없으면 null이다. */
   const { error } = await supabase.rpc('admin_record_order_claim_collection', {
     p_claim_id: normalized.value.claimId,
     p_stage: normalized.value.stage,

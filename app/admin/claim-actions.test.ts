@@ -328,7 +328,19 @@ describe('회수 확인 성공', () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it('레거시 회수 입고 확인은 실제 입고일과 선택 근거를 함께 보낸다(근거는 감사 기록에 남는다)', async () => {
+  /* 화면은 근거 칸을 두지 않는다(2026-11-30). 근거 없이 보내면 null이고 입고일만 간다. */
+  it('레거시 회수 입고 확인은 근거 없이도 실제 입고일만 보내 처리한다', async () => {
+    mocks.rpc.mockResolvedValue({ data: 'collected', error: null });
+    const form = new FormData();
+    form.set('claimId', CLAIM_ID); form.set('claimType', 'return'); form.set('stage', 'collected'); form.set('receivedOn', '2026-01-02');
+    const state = await recordOrderClaimCollectionAction({}, form);
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('admin_record_order_claim_collection', {
+      p_claim_id: CLAIM_ID, p_stage: 'collected', p_received_on: '2026-01-02', p_evidence: null,
+    });
+    expect(state.error).toBeUndefined();
+  });
+
+  it('옛 양식이 레거시 회수 입고 확인에 근거를 함께 보내도 받는다(근거는 감사 기록에 남는다)', async () => {
     mocks.rpc.mockResolvedValue({ data: 'collected', error: null });
     const form = new FormData();
     form.set('claimId', CLAIM_ID); form.set('claimType', 'return'); form.set('stage', 'collected');

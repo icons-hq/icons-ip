@@ -202,7 +202,7 @@ export function deliveryErrorMessage(code?: string): string {
     delivery_receipt_code_invalid: '고객이 보여 준 확인값이 맞지 않습니다. 고객의 주문 화면에 보이는 값을 다시 확인해주세요.',
     delivery_receipt_code_unavailable: '확인값이 만료됐거나 이미 쓰였습니다. 고객에게 주문 화면에서 다시 발급해 달라고 안내해주세요.',
     delivery_delegate_not_allowed: '이 출고지의 운영 조건은 대리수령을 허용하지 않습니다.',
-    invalid_delivery_evidence: '담당자·시각·확인 내용을 모두 적어주세요. 인계 기록에는 배송 업체·기사와 업체 연락처도 필요하고, 시각은 발주확인 뒤부터 지금까지여야 합니다.',
+    invalid_delivery_evidence: '인계 기록에는 배송 업체·기사와 업체 연락처가 필요하고, 시각은 발주확인 뒤부터 지금까지여야 합니다.',
     preorder_allocation_required: '예약 품목의 입고 확인을 먼저 해주세요(예약판매의 [선택한 예약 주문 입고 확인]).',
     'order cancellation in progress': '취소·반품·교환 요청이 진행 중입니다. 그 요청을 먼저 처리해주세요.',
     'order fulfillment hold': '출고 보류 중인 주문입니다(결제 확인 필요). 주문 상세의 출고 보류 안내를 확인해주세요.',

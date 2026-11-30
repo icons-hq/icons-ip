@@ -28,7 +28,7 @@ import {
  * 주문 상세 없이 출고 전용 권한으로 연다 — 주문 상세를 열 수 없는 출고 전용 계정에게는 이 창이 유일한 길이다.
  * 하는 일은 주문 상세의 인계·수령 기록(ShipmentDeliveryPanel의 HandoffForm)과 같아(배송중·배송완료로 바뀌고 고객 앱 알림이 가며,
  * 배송완료는 청약철회·거래확정 기한이 시작된다) 칸 이름·시각의 처음 값·확인창·버튼 이름·상태 이름을 같은 곳(lib/admin/shipment-delivery-panel,
- * lib/admin/shipment-status-labels)에서 가져온다. 배송 방식 변경(고객 요청·배송비 동의)은 주문 상세의 배송 방식·인계 확인에 남는다.
+ * lib/admin/shipment-status-labels)에서 가져온다. 배송 방식 변경(고객 요청)은 주문 상세의 배송 방식·인계 확인에 남는다.
  * 템플릿 룩(ADR-0028) kit 부품만 쓴다.
  */
 const FIELDSET_CLASS = 'm-0 flex w-full min-w-0 flex-col gap-2.5 border-0 p-0';
@@ -45,7 +45,7 @@ export function dispatchDeliveryOperation(method: DeliveryMethod, status: Dispat
   return null;
 }
 
-/** 출고 기록은 실제 인계·수령 이력만 보여 준다. 배송 방식 변경 이력(고객 요청·배송비 동의)은 주문 상세에서 본다. */
+/** 출고 기록은 실제 인계·수령 이력만 보여 준다. 배송 방식 변경 이력(고객 요청)은 주문 상세에서 본다. */
 export function dispatchDeliveryHistory(history: readonly DeliveryHistory[]): DeliveryHistory[] {
   return history.filter((row) => (DELIVERY_OPERATIONS as readonly string[]).includes(row.kind));
 }

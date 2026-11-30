@@ -18,7 +18,7 @@ export type DispatchShipmentDelivery = Pick<AdminShipmentDelivery, 'shipmentId' 
 /*
  * 발주(주문)확인/발송관리·배송현황 관리에서 택배 외 배송(퀵·방문수령·직접배송·화물·직접전달)의 실제 인계·수령을 기록한다(1014-084).
  * 주문 상세 없이 출고 전용 권한(sales.dispatch)으로 열고, sales.manage도 이 권한을 포함한다.
- * 배송 방식 변경(고객 요청·배송비 동의)은 주문 관리 업무라 여기에 두지 않는다 — 주문 상세의 배송 방식·인계 확인을 쓴다.
+ * 배송 방식 변경(고객 요청)은 주문 관리 업무라 여기에 두지 않는다 — 주문 상세의 배송 방식·인계 확인을 쓴다.
  * 결과 문구는 주문 상세의 같은 기록(shipment-delivery-actions)과 한 곳(lib/admin/shipment-delivery-panel)에서 나온다 —
  * 오류 문구가 가리키는 칸 이름이 이 창의 칸 이름과 같다.
  */

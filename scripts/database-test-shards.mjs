@@ -71,6 +71,10 @@ const operators = [
   sql('order_shipment_extra_trackings'),
   // 운송장 무결성: 다른 주문 번호 재사용·택배사 형식·뒤바뀐 회신·맞바꾸기.
   sql('tracking_number_integrity'),
+  // 운송장·합포장 사유 선택(migration 20261128100000): 맞바꾸기·중복 등록·추가 운송장·합포장 묶기와 풀기가 사유 없이 끝까지 간다. 사유를 보내는 옛 호출·500자 한도·권한은 그대로.
+  sql('shipment_tracking_pack_reason_optional'),
+  // 택배 외 방식·인계·수령·예약 발송 예정일·주문제작·착불의 글 선택(migration 20261128101000): 글 없이 처리되고 저장 모양(키 유무·빈 글·null)은 읽는 쪽에 맞는다. 남긴 필수는 그대로 거절.
+  sql('delivery_record_text_optional'),
   // 출고지시 뒤 취소: 창고 회신 판정·취소 뒤 출고 발견(네 반입 경로)·실물 기준 재고·처리와 그 경합(ADR-0046).
   sql('warehouse_stop_replies'),
   // 재고 부족 부분 취소가 닫은 배송 건의 취소 뒤 출고 발견(품목 줄이 지워진 배송 건의 재고·서원 대조 줄).
@@ -86,6 +90,8 @@ const operators = [
   sql('purchase_restriction_bulk_release'),
   sql('admin_order_item_console', { kc: true }),
   sql('admin_order_address_changes', { admin: true }),
+  // 무통장 입금 확인·기한 연장·배송지 변경·부분 취소 송금 완료의 메모·사유 선택(migration 20261128102000). 직접 입금 확인의 '입금 근거'와 송금 근거는 그대로 필수. KC 도우미로 합성 상품을 공개한다.
+  sql('bank_transfer_address_text_optional', { kc: true }),
   script('operator_capability_concurrency.sh', 'OPERATOR_CAPABILITY_TEST_SCOPE', '1'),
   script('operator_email_invitation_concurrency.sh', 'OPERATOR_INVITATION_TEST_SCOPE'),
   script('seller_cancel_intake_concurrency.sh', 'SELLER_CANCEL_TEST_SCOPE'),
@@ -100,12 +106,16 @@ const operators = [
   script('order_claim_reason_changes_concurrency.sh', 'CLAIM_REASON_TEST_SCOPE'),
   sql('order_claim_reshipments_per_origin', { admin: true }),
   sql('order_claim_collection_received_on', { admin: true }),
+  // 회수 확인 근거·교환품 배송완료 근거·운영 확인액 메모와 근거 선택(migration 20261128103000): 빈 글은 NULL이 아니라 ''로 저장돼 회수 완료·배송완료 판정이 끝까지 간다. 부분 반품 품목 수량·반품배송비를 빼지 않는 이유도 함께 본다.
+  sql('claim_collection_evidence_optional', { admin: true }),
   // 재고 파일 대조 흐름을 배송 건(출고지)별 회수·회수 생략 재출고로 센다(T07 × T11a·T11b 통합).
   sql('stock_reconcile_claim_shipments', { admin: true }),
   // 반품배송비 차감(QNA-033·ADR-0031): 스위치 OFF 불변, 접수 때 결정, 카드 부분 취소 확인 뒤 확정 환불액, 무통장 송금액.
   sql('claim_refund_deduction'),
   // 배송비 청구 설정 저장(migration 20261127101000): 근거·확인 체크 없이 저장, 저장돼 있던 근거 보존, 옛 호출 호환, 금액·계좌 검증과 권한·감사는 그대로.
   sql('claim_fee_policy_no_evidence'),
+  // 무통장 환불 3단계 메모·취소 확정·접수 근거와 배송비 청구 면제·취소 사유 선택(migration 20261128104000): 송금 증빙·합의 내용·입금 확인·반환 근거는 그대로 필수, 같은 요청 재전송 지문과 고객 입금 알림 검사도 그대로.
+  sql('bank_refund_claim_fee_text_optional'),
   // 상품별 반품/교환지·회수 묶음(배송 건 × 반품지)·고객 회수 주소(S36-040·S36-044·QNA-031).
   sql('goods_return_addresses', { admin: true, kc: true }),
   script('goods_return_address_concurrency.sh', 'RETURN_ADDRESS_TEST_SCOPE'),
@@ -266,6 +276,8 @@ const storefront = [
   sql('admin_sales_read_contract_gaps', { admin: true }),
   script('admin_sales_read_contract_gaps_concurrency.sh', 'SALES_READ_GAP_TEST_SCOPE'),
   sql('admin_claim_detail_search', { admin: true }),
+  // 요청번호 정확 검색(C+숫자)과 선물 내역·정기구매 회차의 주문번호(migration 20261128105000): 읽기 조회만 바뀌고 고객 정기구매 목록 파서는 더해진 키를 무시한다.
+  sql('claim_search_gift_subscription_order_number'),
   sql('home_promotion_banner_settings', { admin: true }),
   script('home_promotion_banner_concurrency.sh', 'HOME_PROMOTION_BANNER_TEST_SCOPE'),
   sql('home_banner_style_archive', { admin: true }),

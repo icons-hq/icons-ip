@@ -248,7 +248,7 @@ describe('운송장 확인창', () => {
       '두 배송 건의 운송장을 서로 바꿉니다.',
       '이 배송 건 2026111830000001: 100000000001 → 200000000002',
       '상대 배송 건 2026111830000002: 200000000002 → 100000000001',
-      '고객 주문 상세의 배송조회가 바뀐 번호로 열리고, 두 배송 건 모두 감사 기록에 사유가 남습니다.',
+      '고객 주문 상세의 배송조회가 바뀐 번호로 열립니다.',
     ]);
     expect(request).toMatchObject({ title: '운송장을 맞바꿀까요?', confirmLabel: '맞바꾸기', cancelLabel: '돌아가기' });
   });
@@ -265,7 +265,7 @@ describe('운송장 확인창', () => {
   it('추가 운송장 지우기: 지울 번호와, 고객 주문 상세에서도 빠진다는 결과를 말한다', async () => {
     const { adminExtraTrackingRemoveRequest } = await import('./order-confirmations');
     const request = adminExtraTrackingRemoveRequest({ reference: '2026111230000001', label: '우체국택배 XT10000001' });
-    expect(request.message).toBe('배송 건 2026111230000001의 추가 운송장 우체국택배 XT10000001을 지웁니다.\n고객 주문 상세에서도 이 번호가 빠지고, 지운 사유가 감사 기록에 남습니다.');
+    expect(request.message).toBe('배송 건 2026111230000001의 추가 운송장 우체국택배 XT10000001을 지웁니다.\n고객 주문 상세에서도 이 번호가 빠집니다.');
     expect(request).toMatchObject({ title: '추가 운송장을 지울까요?', confirmLabel: '추가 운송장 지우기', cancelLabel: '돌아가기', destructive: true });
   });
 });

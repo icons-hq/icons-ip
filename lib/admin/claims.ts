@@ -518,7 +518,8 @@ function collectionEvidenceProblem(evidence: string) {
 }
 
 /**
- * 레거시 회수(출고지별 회수 이전 요청)의 입고 확인. 근거는 선택이며, 레거시에는 근거 열이 없어 DB가 감사 기록에 남긴다.
+ * 레거시 회수(출고지별 회수 이전 요청)의 입고 확인. 화면에는 근거 칸이 없다(레거시에는 근거 열이 없어 적은 글이 감사 기록에만 남고 다시 볼 수 없었다).
+ * 옛 양식이 보낸 근거는 그대로 받아 DB가 감사 기록에 남기고, 없으면 null이다.
  */
 export function normalizeAdminClaimCollectionForm(
   formData: FormData,

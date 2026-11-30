@@ -85,12 +85,14 @@ describe('claim collection guidance', () => {
     expect(html).toContain('서울 반품지 회수 확인</button>');
   });
 
-  it('레거시 회수 입고 확인은 실제 입고일과 선택 근거(감사 기록)를 받는다', () => {
+  /* 옛 방식 회수는 근거 열이 없어 적은 글이 감사 기록에만 남았고 어디서도 다시 볼 수 없었다. 그래서 칸을 뺐다(2026-11-30). */
+  it('레거시 회수 입고 확인은 실제 입고일만 받고 근거 칸은 두지 않는다', () => {
     const html = renderToStaticMarkup(<ClaimActionPanel {...base} claimType="return" stage="collecting" collectionPolicy="legacy" collectionComplete={false} />);
     expect(html).toMatch(/name="receivedOn"[^>]*type="date"|type="date"[^>]*name="receivedOn"/);
-    expect(html).toContain('회수 확인 근거 (선택)');
-    expect(html).toMatch(/<textarea[^>]*name="evidence"/);
-    expect(html).toContain('적은 근거는 처리 이력(감사 기록)에 남습니다.');
+    expect(html).toContain('반송 상품 입고 확인');
+    expect(html).not.toContain('회수 확인 근거');
+    expect(html).not.toContain('감사 기록');
+    expect(html).not.toMatch(/name="evidence"/);
   });
 
   it('does not call an empty pre-approval collection complete', () => {

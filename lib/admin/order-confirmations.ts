@@ -252,7 +252,7 @@ export function adminTrackingSwapRequest(input: { reference: string; trackingNum
       '두 배송 건의 운송장을 서로 바꿉니다.',
       `이 배송 건 ${input.reference}: ${input.trackingNumber} → ${input.otherTrackingNumber}`,
       `상대 배송 건 ${input.otherReference}: ${input.otherTrackingNumber} → ${input.trackingNumber}`,
-      '고객 주문 상세의 배송조회가 바뀐 번호로 열리고, 두 배송 건 모두 감사 기록에 사유가 남습니다.',
+      '고객 주문 상세의 배송조회가 바뀐 번호로 열립니다.',
     ].join('\n'),
     confirmLabel: '맞바꾸기',
     cancelLabel: ADMIN_CONFIRM_BACK,
@@ -267,7 +267,7 @@ export function adminTrackingDuplicateRequest(input: { reference: string; carrie
     message: [
       `배송 건 ${input.reference}에 ${number}${objectParticle(input.trackingNumber)} 등록합니다.`,
       '이 번호는 다른 주문의 배송 건에 이미 등록돼 있어, 두 주문의 고객이 같은 배송조회를 보게 되고 택배 추적의 배송완료도 함께 따라갑니다.',
-      '창고에 같은 상자로 확인한 경우에만 진행하세요. 사유가 감사 기록에 남습니다.',
+      '창고에 같은 상자로 확인한 경우에만 진행하세요.',
     ].join('\n'),
     confirmLabel: '중복 확인 후 등록',
     cancelLabel: ADMIN_CONFIRM_BACK,
@@ -280,7 +280,7 @@ export function adminExtraTrackingRemoveRequest(input: { reference: string; labe
     title: '추가 운송장을 지울까요?',
     message: [
       `배송 건 ${input.reference}의 추가 운송장 ${input.label}${objectParticle(input.label)} 지웁니다.`,
-      '고객 주문 상세에서도 이 번호가 빠지고, 지운 사유가 감사 기록에 남습니다.',
+      '고객 주문 상세에서도 이 번호가 빠집니다.',
     ].join('\n'),
     confirmLabel: '추가 운송장 지우기',
     cancelLabel: ADMIN_CONFIRM_BACK,
