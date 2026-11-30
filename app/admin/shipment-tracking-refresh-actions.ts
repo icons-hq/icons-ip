@@ -22,7 +22,8 @@ const record = (value: unknown): value is Record<string, unknown> => Boolean(val
 export async function refreshShipmentTrackingAction(shipmentId: string): Promise<ShipmentTrackingRefreshResult> {
   if (!await requireAdminActionAccess('/admin/sales/shipping', { capability: 'sales.dispatch' })) return { ok: false, error: ADMIN_DISPATCH_ACCESS_DENIED };
   if (!isUuid(shipmentId)) return { ok: false, error: '배송 건을 다시 선택해주세요.' };
-  const { data, error } = await (await createClient()).rpc('admin_shipment_tracking_refresh_targets', { p_shipment_id: shipmentId });
+  const client = await createClient();
+  const { data, error } = await client.rpc('admin_shipment_tracking_refresh_targets', { p_shipment_id: shipmentId });
   if (error || !record(data) || typeof data.enabled !== 'boolean' || !Array.isArray(data.targets)) {
     return { ok: false, error: '조회할 운송장을 읽지 못했습니다. 잠시 뒤 다시 눌러주세요.' };
   }
@@ -38,9 +39,11 @@ export async function refreshShipmentTrackingAction(shipmentId: string): Promise
     revalidatePath('/orders/[orderId]', 'page'); revalidatePath('/admin/sales/orders/[orderId]', 'page');
     if (result.unsupported === result.polled) return { ok: false, error: '이 택배사는 아직 택배 추적 서비스에 연결되지 않아 다시 확인할 수 없습니다. 택배사 화면의 배송조회로 확인해주세요.' };
     if (result.failed + result.unsupported === result.polled) return { ok: false, error: '택배사 기록을 받지 못했습니다. 잠시 뒤 다시 눌러주세요.' };
-    return { ok: true, message: result.completed
-      ? '택배사 기록을 확인했고, 모든 운송장이 도착해 배송완료로 바꿨습니다.'
-      : result.recorded ? `택배사 기록 ${result.recorded}건을 새로 받았습니다.` : '택배사 기록을 확인했습니다. 새로 바뀐 기록은 없습니다.' };
+    /* 배송완료 판정(service_complete_tracked_deliveries)은 이 배송 건만이 아니라 대상 전체를 한 묶음(최대 20건)씩 본다 — 판정 건수로는
+       이 배송 건이 바뀌었는지 알 수 없다. 운영자 읽기로 이 배송 건의 상태를 다시 읽어 말한다. 판정 묶음 밖이면 다음 자동 회차에 바뀐다. */
+    const { data: shipment } = await client.from('order_shipments').select('status').eq('id', shipmentId).maybeSingle<{ status: string }>();
+    if (shipment?.status === 'delivered') return { ok: true, message: '택배사 기록을 확인했고, 모든 운송장이 도착해 배송완료로 바꿨습니다.' };
+    return { ok: true, message: result.recorded ? `택배사 기록 ${result.recorded}건을 새로 받았습니다.` : '택배사 기록을 확인했습니다. 새로 바뀐 기록은 없습니다.' };
   } catch {
     return { ok: false, error: '택배사 기록을 저장하지 못했습니다. 잠시 뒤 다시 눌러주세요.' };
   }
