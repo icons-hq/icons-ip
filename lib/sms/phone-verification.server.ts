@@ -1,4 +1,5 @@
 import 'server-only';
+import type { CountryOption } from '@/lib/country-names';
 
 import { createHmac, randomInt, randomUUID } from 'node:crypto';
 import { contactChannelsLegalGateOpen, envSwitchOn } from '@/lib/auth/contact-channels';
@@ -42,14 +43,14 @@ export function phoneVerificationConfig(env: RuntimeEnvironment = process.env, n
   if (!contactChannelsLegalGateOpen(env, now)) return null;
   const secret = env.ICONS_PHONE_VERIFICATION_SECRET?.trim() ?? '';
   if (secret.length < 32) return null;
-  const sender = smsSenderFromEnvironment(env);
+  const sender = smsSenderFromEnvironment(env, now);
   if (!sender) return null;
   return { sender, secret, allowlist: parsePhoneAllowlist(env.ICONS_PHONE_VERIFICATION_COUNTRIES) };
 }
 
 /** 화면에 넘기는 설정(비밀값 없음). 스위치가 꺼져 있으면 null — 화면은 아무것도 그리지 않는다. */
 export interface PhoneVerificationView {
-  countries: { iso: string; label: string }[];
+  countries: CountryOption[];
   defaultCountry: string;
   verified: { maskedPhone: string } | null;
   /** 다른 계정이 같은 번호를 인증해 이 계정의 인증이 해제됐다 — 다시 인증해야 보호 액션을 쓸 수 있다. */
@@ -57,17 +58,10 @@ export interface PhoneVerificationView {
 }
 
 export function phoneVerificationCountries(config: PhoneVerificationConfig): PhoneVerificationView['countries'] {
-  const countries = allowedPhoneCountries(config.allowlist).map((country) => ({ iso: country.iso, label: country.label }));
+  const countries = allowedPhoneCountries(config.allowlist);
   return allowsInternationalEntry(config.allowlist)
-    ? [...countries, { iso: INTERNATIONAL_PHONE_OPTION, label: '다른 나라 (+국가번호로 입력)' }]
+    ? [...countries, { iso: INTERNATIONAL_PHONE_OPTION, label: '국제번호 직접 입력' }]
     : countries;
-}
-
-export function defaultPhoneCountry(config: PhoneVerificationConfig): string {
-  const countries = phoneVerificationCountries(config);
-  return countries.some((country) => country.iso === DEFAULT_PHONE_COUNTRY_ISO)
-    ? DEFAULT_PHONE_COUNTRY_ISO
-    : countries[0]?.iso ?? INTERNATIONAL_PHONE_OPTION;
 }
 
 function digest(secret: string, kind: 'phone' | 'ip' | 'code', value: string) {
@@ -110,7 +104,7 @@ export interface PhoneVerificationDependencies {
 }
 
 export type RequestPhoneCodeResult =
-  | { ok: true; challengeId: string; maskedPhone: string }
+  | { ok: true; challengeId: string; maskedPhone: string; deliveryUncertain?: true }
   | { ok: false; field: 'phone' | 'form'; error: string };
 
 const ONBOARDING_REQUIRED_MESSAGE = '생년월일과 약관 동의를 먼저 저장한 뒤 휴대폰 번호를 인증해주세요.';
@@ -164,6 +158,9 @@ export async function requestPhoneVerificationCode(
   const sent = await config.sender.send({ to: normalized.e164, text: phoneCodeMessage(code, normalized.e164), purpose: 'phone_verification', code })
     .catch(() => ({ ok: false as const, reason: 'unavailable' as const }));
   if (!sent.ok) {
+    if (sent.reason === 'unknown') {
+      return { ok: true, challengeId, maskedPhone: maskPhoneNumber(normalized.e164), deliveryUncertain: true };
+    }
     await service.rpc('service_fail_member_phone_verification', { p_challenge_id: challengeId, p_user_id: input.userId });
     return { ok: false, field: 'form', error: '인증번호 문자를 보내지 못했어요. 번호를 확인하고 잠시 후 다시 시도해주세요.' };
   }
@@ -272,9 +269,10 @@ export async function readMyVerifiedPhone(client: UserClient): Promise<MyVerifie
 }
 
 export function phoneVerificationView(config: PhoneVerificationConfig, verified: MyVerifiedPhone | null): PhoneVerificationView {
+  const countries = phoneVerificationCountries(config);
   return {
-    countries: phoneVerificationCountries(config),
-    defaultCountry: defaultPhoneCountry(config),
+    countries,
+    defaultCountry: countries.find(country => country.iso === DEFAULT_PHONE_COUNTRY_ISO)?.iso ?? countries[0]?.iso ?? INTERNATIONAL_PHONE_OPTION,
     verified: verified?.verified && verified.maskedPhone ? { maskedPhone: verified.maskedPhone } : null,
     reverificationRequired: verified?.reverificationRequired === true,
   };
