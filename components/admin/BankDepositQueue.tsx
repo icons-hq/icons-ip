@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import {
   confirmBankDepositAction,
   ignoreBankDepositAction,
@@ -13,19 +13,31 @@ import {
   bankDepositAmountMismatch,
   type AdminBankDepositRow,
 } from '../../lib/admin/unpaid';
-import { bankDepositConfirmRequest, bankDepositIgnoreRequest } from '../../lib/admin/unpaid-copy';
+import { bankDepositConfirmRequest, bankDepositIgnoreRequest, bankDepositProcessedNotice } from '../../lib/admin/unpaid-copy';
 import { bankDepositConfidenceLabel } from '../../lib/payments/bank-deposit-feed';
 import { AdminStatusBadge } from '@/components/admin/console/AdminKit';
+import { adminOrderDetailHref } from '@/lib/admin/orders';
 import { krw } from '@/lib/format';
+import { isUuid } from '@/lib/uuid';
 import { Button } from '@/components/admin/kit/ui/button';
 import { Input } from '@/components/admin/kit/ui/input';
-import { ignoreUnconfirmedUnpaidSubmit, submitUnpaidAfterConfirm } from './unpaid-submit';
+import { UnpaidProcessedNotice } from './UnpaidSelectedOrder';
+import { ignoreUnconfirmedUnpaidSubmit, reportUnpaidProcessed, submitUnpaidAfterConfirm } from './unpaid-submit';
 
 const initialState: AdminUnpaidActionState = {};
 
 /* 입금 내역 카드(템플릿 룩, ADR-0028). */
 const FORM_CLASS = 'flex flex-col items-start gap-2';
 const LABEL_CLASS = 'flex w-full min-w-0 flex-col gap-1.5 [&>span]:text-sm [&>span]:font-medium';
+
+/** 방금 이 화면에서 주문에 연결해 확정한 입금 한 건의 결과. 확정된 입금은 목록에서 빠지므로 입금 내역 칸이 들고 있다가 보인다. */
+export interface BankDepositConfirmedNotice {
+  depositId: string;
+  /** 결과 한 줄(`bankDepositProcessedNotice`). */
+  notice: string;
+  /** 연결한 주문의 주문 상세. 주문 번호 꼴이 아닌 값이면 null. */
+  detailHref: string | null;
+}
 
 function ActionResult({ state }: { state: AdminUnpaidActionState }) {
   return <>
@@ -51,10 +63,25 @@ function ActionResult({ state }: { state: AdminUnpaidActionState }) {
  * DB가 그 줄로 확인 메모를 만들어 남긴다. 금액이 다르면(부분 입금·남의 입금일 수 있다) 그 줄만으로는 근거가 되지 않으므로
  * '금액이 다른 이유 (필수)' 칸이 열리고, 적지 않으면 DB도 거절한다(`bankDepositAmountMismatch` — DB와 같은 기준).
  * 내리기의 보류 사유는 돈을 돌려줄 때의 근거라 그대로 필수다.
+ *
+ * 확정이 끝나면 그 입금은 목록에서 빠지며 이 카드와 카드가 가진 결과 문구가 함께 사라진다. 그래서 성공한 결과는 바깥
+ * (`BankDepositQueue`)에도 알려(`onConfirmed`) 입금 내역 칸에 남긴다 — 직접 입금 확인이 `UnpaidSelectedOrder`에 결과를 남기는 것과 같은 길이다.
+ * 거절·확정 실패는 알리지 않는다(입금이 목록에 남아 이 카드가 오류를 보인다).
  */
-export function DepositCard({ deposit }: { deposit: AdminBankDepositRow }) {
+export function DepositCard({ deposit, onConfirmed }: {
+  deposit: AdminBankDepositRow;
+  /** 확정이 성공했을 때 결과를 받는 곳. 없으면 서버 액션을 그대로 쓴다. */
+  onConfirmed?: (confirmed: BankDepositConfirmedNotice) => void;
+}) {
+  const reportConfirmed = onConfirmed
+    ? (message: string) => onConfirmed({
+      depositId: deposit.id,
+      notice: bankDepositProcessedNotice(deposit, message),
+      detailHref: isUuid(deposit.suggestedOrderId) ? adminOrderDetailHref(deposit.suggestedOrderId) : null,
+    })
+    : null;
   const [confirmState, confirmAction, confirmPending] = useActionState(
-    confirmBankDepositAction,
+    reportConfirmed ? reportUnpaidProcessed(confirmBankDepositAction, reportConfirmed) : confirmBankDepositAction,
     initialState,
   );
   const [ignoreState, ignoreAction, ignorePending] = useActionState(
@@ -138,7 +165,16 @@ export function DepositCard({ deposit }: { deposit: AdminBankDepositRow }) {
   );
 }
 
-export function BankDepositQueue({ deposits }: { deposits: AdminBankDepositRow[] }) {
+/**
+ * 입금 내역 칸의 모양. `confirmed`는 방금 이 화면에서 확정한 입금들의 결과다 — 그 입금이 목록에서 빠진 뒤에만 보인다
+ * (목록에 아직 있는 동안은 그 카드가 결과를 보인다). 상태는 `BankDepositQueue`가 든다.
+ */
+export function BankDepositQueueView({ deposits, confirmed, onConfirmed }: {
+  deposits: AdminBankDepositRow[];
+  confirmed: readonly BankDepositConfirmedNotice[];
+  onConfirmed?: (confirmed: BankDepositConfirmedNotice) => void;
+}) {
+  const done = confirmed.filter((entry) => !deposits.some((deposit) => deposit.id === entry.depositId));
   return (
     <section className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 text-sm text-card-foreground sm:p-5" aria-label="주문과 연결하지 않은 입금 내역">
       <header className="flex flex-col gap-1">
@@ -147,6 +183,7 @@ export function BankDepositQueue({ deposits }: { deposits: AdminBankDepositRow[]
           계좌수집 서비스가 가져온 입금 중 주문과 연결하지 않은 건입니다. 주문을 제안하지만 확정은 직접 눌러야 합니다.
         </p>
       </header>
+      {done.map((entry) => <UnpaidProcessedNotice detailHref={entry.detailHref} key={entry.depositId} notice={entry.notice} />)}
       {deposits.length === 0 ? (
         <p className="py-6 text-center text-muted-foreground">
           주문과 연결할 입금이 없습니다. 계좌수집 서비스를 연결하기 전에는 늘 비어 있으니,
@@ -155,10 +192,26 @@ export function BankDepositQueue({ deposits }: { deposits: AdminBankDepositRow[]
       ) : (
         <ul className="grid gap-3 lg:grid-cols-2">
           {deposits.map((deposit) => (
-            <DepositCard deposit={deposit} key={deposit.id} />
+            <DepositCard deposit={deposit} key={deposit.id} onConfirmed={onConfirmed} />
           ))}
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * 미결제 확인 화면의 입금 내역 칸. 목록이 다시 그려져 확정한 입금의 카드가 사라져도 이 부품은 남는다 —
+ * 방금 확정한 결과(어느 주문에 어느 입금을 연결했는지 + 주문 상세 링크)를 들고 있다가 칸 머리 아래에 보인다.
+ * 여러 건을 이어서 확정하면 가장 최근 것이 위에 온다. 화면을 떠나면 사라진다.
+ */
+export function BankDepositQueue({ deposits }: { deposits: AdminBankDepositRow[] }) {
+  const [confirmed, setConfirmed] = useState<BankDepositConfirmedNotice[]>([]);
+  return (
+    <BankDepositQueueView
+      confirmed={confirmed}
+      deposits={deposits}
+      onConfirmed={(next) => setConfirmed((list) => [next, ...list.filter((entry) => entry.depositId !== next.depositId)])}
+    />
   );
 }

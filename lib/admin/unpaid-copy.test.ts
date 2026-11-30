@@ -5,11 +5,13 @@ import {
   UNPAID_EXTENDED_MESSAGE,
   bankDepositConfirmRequest,
   bankDepositIgnoreRequest,
+  bankDepositProcessedNotice,
   unpaidCancelRequest,
   unpaidConfirmDepositRequest,
   unpaidDeadlineText,
   unpaidExtendDeadlineRequest,
   unpaidOrderLabel,
+  unpaidProcessedNotice,
 } from './unpaid-copy';
 import type { AdminBankDepositRow, AdminUnpaidOrderRow } from './unpaid';
 
@@ -163,6 +165,30 @@ describe('입금 내역 확인창', () => {
     expect(lines(request.message)[0]).toBe('입금 23,000원 · 입금자명 김수령612345');
     expect(request.message).toContain('내리면 이 목록에서 사라집니다. 입금 기록과 보류 사유는 남아 돈을 돌려줄 때 근거가 됩니다.');
     expect(request).toMatchObject({ title: '입금을 목록에서 내릴까요?', confirmLabel: '목록에서 내리기', cancelLabel: '돌아가기' });
+  });
+});
+
+/* 입금 내역을 연결해 확정한 뒤 남기는 결과 한 줄. 직접 입금 확인의 결과 줄(unpaidProcessedNotice)과 같은 모양·같은 낱말이다. */
+describe('입금 내역 확정 결과 한 줄', () => {
+  const deposit = { amount: 23000, depositorName: '김수령612345', suggestedOrderCode: '612345', suggestedOrderNumber: '20261126140710000001' };
+  const message = '입금 내역을 주문에 연결하고 결제완료로 확정했습니다.';
+
+  it('어느 주문에 어느 입금(금액·입금자명)을 연결했는지와 목록에서 빠진 이유를 말한다', () => {
+    expect(bankDepositProcessedNotice(deposit, message))
+      .toBe('주문 20261126140710000001 · 입금 23,000원 · 입금자명 김수령612345 · 입금 내역을 주문에 연결하고 결제완료로 확정했습니다. 처리가 끝나 이 목록에서 빠졌습니다.');
+    /* 직접 입금 확인의 결과 줄과 머리(주문)·꼬리(목록에서 빠진 이유)가 같다. */
+    const direct = unpaidProcessedNotice({ orderNumber: deposit.suggestedOrderNumber, depositCode: '612345' }, '입금을 확인해 주문을 결제완료로 확정했습니다.');
+    for (const line of [bankDepositProcessedNotice(deposit, message), direct]) {
+      expect(line.startsWith('주문 20261126140710000001 · ')).toBe(true);
+      expect(line.endsWith(' 처리가 끝나 이 목록에서 빠졌습니다.')).toBe(true);
+    }
+  });
+
+  it('주문번호를 읽지 못한 줄은 입금확인코드로 주문을 가리킨다(내부 번호를 내보이지 않는다)', () => {
+    for (const suggestedOrderNumber of [null, undefined]) {
+      expect(bankDepositProcessedNotice({ ...deposit, suggestedOrderNumber }, message))
+        .toBe('입금확인코드 612345 주문 · 입금 23,000원 · 입금자명 김수령612345 · 입금 내역을 주문에 연결하고 결제완료로 확정했습니다. 처리가 끝나 이 목록에서 빠졌습니다.');
+    }
   });
 });
 

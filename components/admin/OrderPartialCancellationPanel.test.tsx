@@ -194,6 +194,33 @@ describe('부분 반품 환불 줄(ADR-0047)', () => {
     expect(html).toContain('반품배송비 ₩3,000 차감');
     expect(html).toContain('반품 요청:');
   });
+
+  /* DB가 부분 반품을 접수할 때 `반품 클레임 #210 · 사유`로 저장해 둔 글을, 다른 화면(취소·반품·교환 목록)처럼 요청번호로 부른다(QA-C 2026-11-30). */
+  it('반품 줄의 요청은 다른 화면처럼 요청번호(C00210)로 부르고, 저장된 글의 클레임 번호 꼴은 보이지 않는다', () => {
+    const claimId = 'dddddddd-0000-4000-8000-00000000000d';
+    const stored = { ...record().staff!, customerDecision: '반품 클레임 #210 · 단순 변심', note: '창고 회신 G-210' };
+    const html = view(context({ history: [record({ reasonCode: 'return', claimId, staff: stored })] }));
+    expect(html).toContain('반품 요청 C00210 · 단순 변심 · 메모: 창고 회신 G-210');
+    expect(html).not.toContain('클레임');
+    expect(html).not.toContain('#210');
+    /* 요청 이름이 이미 앞에 있으니 '반품 요청:' 이름표를 또 붙이지 않는다. */
+    expect(html).not.toContain('반품 요청:');
+
+    /* 사유가 없는 글도 같다. */
+    const bare = view(context({ history: [record({ reasonCode: 'return', claimId, staff: { ...stored, customerDecision: '반품 클레임 #12', note: null } })] }));
+    expect(bare).toContain('>반품 요청 C00012</p>');
+  });
+
+  it('번호 꼴을 읽지 못하는 반품 줄과 재고 부족 부분 취소 줄(운영자가 적은 글)은 저장된 글 그대로 보인다', () => {
+    const claimId = 'dddddddd-0000-4000-8000-00000000000d';
+    const unreadable = view(context({ history: [record({ reasonCode: 'return', claimId })] }));
+    expect(unreadable).toContain('반품 요청: 11/12 통화 — 있는 것만 받기');
+    /* 운영자가 적은 고객이 정한 내용은 어떤 글이든 바꾸지 않는다 — '반품 클레임 #' 꼴이라도 반품 줄이 아니면 그대로다. */
+    const typed = { ...record().staff!, customerDecision: '반품 클레임 #210 · 통화로 정함' };
+    const stockout = view(context({ history: [record({ staff: typed })] }));
+    expect(stockout).toContain('고객이 정한 내용: 반품 클레임 #210 · 통화로 정함');
+    expect(view(context({ history: [record()] }))).toContain('고객이 정한 내용: 11/12 통화 — 있는 것만 받기');
+  });
 });
 
 describe('부분 반품 환불 줄의 결제사 확인(ADR-0047, 적대적 리뷰 2026-11-19)', () => {

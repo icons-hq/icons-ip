@@ -33,6 +33,7 @@ import {
   orderPartialCancellationReconcileMessage,
   orderPartialCancellationTransferConfirm,
   orderPartialCancellationV1AllocationIssueMessage,
+  orderPartialReturnRequestLabel,
 } from '@/lib/admin/order-partial-cancellation';
 import { adminConfirm } from '@/lib/admin/confirm';
 import { statusTone } from '@/lib/admin/status-tone';
@@ -65,6 +66,8 @@ function HistoryEntry({ orderId, orderNumber, record, canManage, onChanged }: { 
   const operationId = useRef<string | null>(null);
   useClaimPreviewBusy(pending);
   const staff = record.staff;
+  /* 부분 반품 줄은 DB가 `반품 클레임 #210 · 사유`로 적어 둔 글을 다른 화면처럼 `반품 요청 C00210 · 사유`로 읽어 준다. 그 꼴이 아니면 저장된 글 그대로 보인다. */
+  const returnRequest = record.reasonCode === 'return' && staff ? orderPartialReturnRequestLabel(staff.customerDecision) : null;
   async function retry() {
     setPending(true); setMessage(null);
     try {
@@ -121,7 +124,7 @@ function HistoryEntry({ orderId, orderNumber, record, canManage, onChanged }: { 
       {record.refundAmount === 0 ? ' (상품별 결제 금액이 0원이라 결제사에 취소를 요청하지 않고 적용)' : ''}
       {record.storeCreditRestoreAmount > 0 ? ` · 적립금 ${krw(record.storeCreditRestoreAmount)} 되돌림` : ''}</p>
     {staff ? <>
-      <p className="text-muted-foreground wrap-anywhere">{record.reasonCode === 'return' ? '반품 요청' : '고객이 정한 내용'}: {staff.customerDecision}{staff.note ? ` · 메모: ${staff.note}` : ''}</p>
+      <p className="text-muted-foreground wrap-anywhere">{returnRequest ?? `${record.reasonCode === 'return' ? '반품 요청' : '고객이 정한 내용'}: ${staff.customerDecision}`}{staff.note ? ` · 메모: ${staff.note}` : ''}</p>
       <p className={HINT}>{formatOrderDateTime(record.createdAt)}{staff.createdBy ? ` · ${staff.createdBy}` : ''}{staff.warehouseStopConfirmed ? ' · 창고 출고 중단 확인' : ''}
         {staff.closedShipments.length ? ` · 남는 상품이 없어 닫힌 배송 건 ${staff.closedShipments.map(shipment => shipment.shipmentNumber ?? shipment.originName).join(', ')}` : ''}</p>
       {staff.resolution ? <p className="wrap-anywhere" data-partial-cancellation-resolution={staff.resolution}>[해소] {ORDER_PARTIAL_CANCELLATION_RESOLUTION_LABELS[staff.resolution]}

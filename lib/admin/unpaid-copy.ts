@@ -45,6 +45,19 @@ export function unpaidProcessedNotice(order: OrderReference, message: string) {
   return `${unpaidOrderLabel(order)} · ${message} 처리가 끝나 이 목록에서 빠졌습니다.`;
 }
 
+/**
+ * 입금 내역을 주문에 연결해 확정한 뒤 입금 내역 칸에 남기는 결과 한 줄. 확정된 입금은 바로 이 목록에서 빠지므로(카드와 카드가 가진
+ * 결과 문구가 함께 사라진다) 어느 주문에 어느 입금(금액·입금자명)을 연결했는지를 직접 입금 확인의 결과 줄(`unpaidProcessedNotice`)과
+ * 같은 모양으로 말한다. 주문번호를 읽지 못한 줄은 입금확인코드로 가리킨다. `message`는 서버 액션이 돌려준 결과 문구다.
+ */
+export function bankDepositProcessedNotice(
+  deposit: Pick<AdminBankDepositRow, 'amount' | 'depositorName' | 'suggestedOrderCode' | 'suggestedOrderNumber'>,
+  message: string,
+) {
+  const order = unpaidOrderLabel({ orderNumber: deposit.suggestedOrderNumber ?? undefined, depositCode: deposit.suggestedOrderCode ?? '' });
+  return `${order} · 입금 ${krwAmountWords(deposit.amount)} · 입금자명 ${deposit.depositorName} · ${message} 처리가 끝나 이 목록에서 빠졌습니다.`;
+}
+
 /** 입금 기한(KST). 기한을 모르는 줄은 그렇게 말한다. */
 export function unpaidDeadlineText(expiresAt: string | null) {
   return (expiresAt && formatOrderDateTime(expiresAt)) || '기한 정보 없음';

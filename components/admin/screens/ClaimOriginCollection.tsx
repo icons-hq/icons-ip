@@ -50,6 +50,25 @@ function returnAddressBlocked(bundle: AdminClaimCollectionBundle | null | undefi
 export type ClaimCollectionConfirmKind = 'collect' | 'stored' | 'late';
 const COLLECTION_ACTION_LABELS: Record<ClaimCollectionConfirmKind, string> = { collect: '회수 확인', stored: '창고 보관 확인', late: '늦은 입고 확인' };
 
+/** 회수·입고 확인을 기록한 뒤의 말. 출고지별 확인창과 옛 방식(출고지 구분이 없는 요청)의 입고 확인창이 같은 문장을 쓴다. */
+export const COLLECTION_CONFIRM_LOCKED = '기록한 뒤에는 고치거나 되돌릴 수 없습니다.';
+
+/**
+ * 회수 확인을 기록하면 다음에 일어나는 일. 출고지가 여럿인 요청(`origin`)은 모든 출고지를 확인해야 고객 알림이 가고 환불 기한도 가장 늦은 입고일부터라
+ * 그렇게 말하고, 출고지 구분이 없는 옛 방식 요청(`whole`)은 이 입고 한 번이 회수의 전부라 이 입고일부터 센다고 말한다. 사실은 같다 — 재고는 여기서
+ * 바뀌지 않고(반품은 환불 확정, 교환은 재출고 때), 고객에게 입고 알림이 가고, 환불(반품)이나 재출고(교환)로 넘어간다.
+ */
+export function collectionConfirmNext(claimType: OrderClaimType, scope: 'origin' | 'whole'): string {
+  if (claimType === 'exchange') {
+    return scope === 'origin'
+      ? '회수를 확인한 출고지부터 재출고할 수 있습니다. 모든 출고지를 확인하면 고객에게 입고 알림이 갑니다. 재고는 재출고를 등록할 때 바뀝니다.'
+      : '고객에게 입고 알림이 가고 교환품을 재출고할 수 있습니다. 재고는 재출고를 등록할 때 바뀝니다.';
+  }
+  return scope === 'origin'
+    ? '환불 기한은 모든 출고지 가운데 가장 늦은 입고일부터 셉니다. 모든 출고지를 확인하면 고객에게 입고 알림이 가고 환불을 처리할 수 있습니다. 재고는 환불을 확정할 때 바뀝니다.'
+    : '환불 기한은 이 입고일부터 셉니다. 고객에게 입고 알림이 가고 환불을 처리할 수 있습니다. 재고는 환불을 확정할 때 바뀝니다.';
+}
+
 /**
  * 회수 확인 확인창. 기록하면 고칠 수 없고(같은 메모·입고일의 재전송만 받는다) 환불 기한이 그 입고일부터 시작되므로,
  * 누르기 전에 대상 상품·수량·입고일과 다음에 일어나는 일을 한 번 보여 준다. 재고는 여기서 바뀌지 않는다(반품은 환불 확정, 교환은 재출고 때).
@@ -60,14 +79,12 @@ export function originCollectionConfirmRequest({ label, kind, claimType, items, 
 }): AdminConfirmRequest {
   const goods = items.map((item) => `${item.name} ${item.qty}개`).join(', ');
   const day = receivedOn ? adminClaimReceivedOnLabel(receivedOn) : '오늘';
-  const locked = '기록한 뒤에는 고치거나 되돌릴 수 없습니다.';
+  const locked = COLLECTION_CONFIRM_LOCKED;
   if (kind === 'late') {
     return { title: `${label} 늦은 입고를 기록할까요?`, message: `${goods}를 ${day} 입고로 기록합니다.\n재고는 바뀌지 않습니다. 다시 팔 수 있으면 재고 조정에서 반영해 주세요.\n${locked}`, confirmLabel: COLLECTION_ACTION_LABELS.late, cancelLabel: '돌아가기' };
   }
   const first = kind === 'stored' ? `${goods}가 ${day}에 창고에 그대로 있는 것으로 기록합니다.` : `${goods}를 ${day} 입고로 기록합니다.`;
-  const next = claimType === 'exchange'
-    ? '회수를 확인한 출고지부터 재출고할 수 있습니다. 모든 출고지를 확인하면 고객에게 입고 알림이 갑니다. 재고는 재출고를 등록할 때 바뀝니다.'
-    : '환불 기한은 모든 출고지 가운데 가장 늦은 입고일부터 셉니다. 모든 출고지를 확인하면 고객에게 입고 알림이 가고 환불을 처리할 수 있습니다. 재고는 환불을 확정할 때 바뀝니다.';
+  const next = collectionConfirmNext(claimType, 'origin');
   return { title: `${label} ${kind === 'stored' ? '창고 보관을' : '회수를'} 확인할까요?`, message: `${first}\n${next}\n${locked}`, confirmLabel: COLLECTION_ACTION_LABELS[kind], cancelLabel: '돌아가기' };
 }
 

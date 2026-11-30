@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/app/admin/preorder-shipment-actions', () => ({ changeShipmentPreorderDateAction: vi.fn(), readShipmentPreorderPromiseAction: vi.fn() }));
 vi.mock('@/components/orders/claim-preview-busy', () => ({ useClaimPreviewBusy: vi.fn() }));
-import { PromiseChangeHeadline } from './ShipmentPreorderPromisePanel';
+import { PromiseChangeHeadline, PromiseChangeItem } from './ShipmentPreorderPromisePanel';
 
 const base = { id: 'c', fromDate: '2099-10-01', toDate: '2099-10-15', reason: 'r', actorName: null, changedAt: '2099-09-01T00:00:00Z', bulkChangeId: null, noticeOnly: false };
 describe('PromiseChangeHeadline', () => {
@@ -22,6 +22,31 @@ describe('PromiseChangeHeadline', () => {
     const html = renderToStaticMarkup(<PromiseChangeHeadline change={{ ...base, fromDate: '2099-10-15', bulkChangeId: 'b', noticeOnly: true }} />);
     expect(html).toContain('고객 안내만(일정 그대로) · 예약 주문 일괄 변경');
     expect(html).not.toContain('→');
+  });
+});
+
+/* QA-O(사소): 이유 없이 바꾼 줄에서 날짜와 기록 시각이 붙어 보였다("2026-12-08" 바로 뒤에 "2026. 11. 30. 11:14"). 기록 시각 줄은 이유가 있든 없든 새 줄(block)에서 시작한다. */
+describe('변경 이력 한 줄', () => {
+  const metaLine = /<small class="block [^"]*">[^<]+ · 운영자<\/small><\/li>$/;
+  it('이유가 없으면 날짜 줄 다음에 바로 기록 시각 줄이 오고, 빈 문단이나 떠 있는 가운뎃점이 없다', () => {
+    for (const reason of ['', '   ']) {
+      const html = renderToStaticMarkup(<PromiseChangeItem change={{ ...base, reason }} />);
+      expect(html).toMatch(/^<li><span class="tabular-nums">2099-10-01 → 2099-10-15<\/span><small class="block /);
+      expect(html).toMatch(metaLine);
+      expect(html).not.toContain('<p');
+      expect(html).not.toMatch(/2099-10-15\s*·/);
+    }
+  });
+  it('이유가 있으면 날짜 줄 · 이유 문단 · 기록 시각 줄 순서이고, 기록 시각 줄의 모양은 이유가 없을 때와 같다', () => {
+    const html = renderToStaticMarkup(<PromiseChangeItem change={{ ...base, reason: '공장 입고가 늦어져 일정을 미룸', actorName: null }} />);
+    expect(html).toMatch(/<\/span><p class="my-1 [^"]*">공장 입고가 늦어져 일정을 미룸<\/p><small class="block /);
+    expect(html).toMatch(metaLine);
+    const named = renderToStaticMarkup(<PromiseChangeItem change={{ ...base, reason: '', actorName: '김담당' }} />);
+    expect(named).toMatch(/<small class="block [^"]*">[^<]+ · 김담당<\/small><\/li>$/);
+  });
+  it('일괄 변경의 안내만 한 줄도 기록 시각이 새 줄에서 시작한다', () => {
+    const html = renderToStaticMarkup(<PromiseChangeItem change={{ ...base, fromDate: '2099-10-15', bulkChangeId: 'b', noticeOnly: true, reason: '' }} />);
+    expect(html).toMatch(/2099-10-15<\/span><small class="block /);
   });
 });
 

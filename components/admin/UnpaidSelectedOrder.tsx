@@ -9,6 +9,28 @@ import { UnpaidActionsPanel } from './UnpaidActionsPanel';
 const LINK_CLASS = 'font-medium underline underline-offset-4';
 
 /**
+ * 방금 이 화면에서 처리한 결과 한 줄과 그 주문으로 가는 링크. 처리가 끝난 줄(주문·입금 내역)은 목록에서 빠지므로 그 자리에 남긴다.
+ * 고른 주문의 자리(직접 입금 확인·즉시 취소)와 입금 내역 칸(이 주문으로 확정)이 같은 모양으로 쓴다.
+ */
+export function UnpaidProcessedNotice({ notice, detailHref, listHref }: {
+  /** 결과 한 줄(`unpaidProcessedNotice`·`bankDepositProcessedNotice`). */
+  notice: string;
+  /** 그 주문의 주문 상세. 주문 번호 꼴이 아닌 값이면 null. */
+  detailHref: string | null;
+  /** 고른 주문을 푼 목록 주소. 고른 주문이 없는 자리(입금 내역 칸)는 주지 않는다. */
+  listHref?: string;
+}) {
+  return (
+    <AdminNotice role="status" tone="success">
+      {notice}{' '}
+      {detailHref ? <Link className={LINK_CLASS} href={detailHref}>주문 상세</Link> : null}
+      {detailHref && listHref ? ' · ' : null}
+      {listHref ? <Link className={LINK_CLASS} href={listHref}>목록으로</Link> : null}
+    </AdminNotice>
+  );
+}
+
+/**
  * 고른 주문이 목록에 없을 때 그 자리에 보이는 안내.
  * 방금 이 화면에서 처리한 주문이면(`processed`) 그 결과를 말하고, 아니면 다른 곳에서 이미 처리됐을 수 있다고 말한다.
  */
@@ -20,15 +42,7 @@ export function UnpaidSelectionNotice({ processed, listHref, detailHref }: {
   /** 그 주문의 주문 상세. 주문 번호 꼴이 아닌 값이면 null. */
   detailHref: string | null;
 }) {
-  if (processed) {
-    return (
-      <AdminNotice role="status" tone="success">
-        {processed}{' '}
-        {detailHref ? <><Link className={LINK_CLASS} href={detailHref}>주문 상세</Link>{' · '}</> : null}
-        <Link className={LINK_CLASS} href={listHref}>목록으로</Link>
-      </AdminNotice>
-    );
-  }
+  if (processed) return <UnpaidProcessedNotice detailHref={detailHref} listHref={listHref} notice={processed} />;
   return (
     <AdminNotice role="status" tone="warning">
       고른 주문이 목록에 없습니다. 이미 처리됐을 수 있어요.{' '}

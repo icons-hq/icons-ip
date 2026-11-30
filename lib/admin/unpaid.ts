@@ -59,6 +59,8 @@ export interface AdminBankDepositRow {
   suggestedConfidence: BankDepositConfidence | null;
   /** 제안한 주문의 금액(주문이 받아야 할 입금액). 읽지 못했으면 null·없음 — 그때는 확신도로 금액이 다른지 가린다. */
   suggestedOrderTotal?: number | null;
+  /** 제안한 주문의 주문번호. 확정한 뒤 결과 한 줄이 어느 주문인지 말하는 데 쓴다. 읽지 못했으면 입금확인코드로 가리킨다. */
+  suggestedOrderNumber?: string | null;
 }
 
 /**

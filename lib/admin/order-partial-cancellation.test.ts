@@ -12,7 +12,9 @@ import {
   orderPartialCancellationResolutionMessage,
   orderPartialCancellationTransferConfirm,
   orderPartialCancellationV1AllocationIssueMessage,
+  orderPartialReturnRequestLabel,
 } from './order-partial-cancellation';
+import { orderClaimReferenceLabel } from '@/lib/orders/claims';
 import { ORDER_PARTIAL_CANCELLATION_STATES } from '@/lib/orders/partial-cancellation';
 
 describe('부분 취소 패널 노출', () => {
@@ -198,5 +200,39 @@ describe('부분 취소 송금 완료 기록 확인창', () => {
     expect(message).not.toContain('받는 계좌');
     expect(orderPartialCancellationTransferConfirm({ refundAmount: 1_000, refundAccount: { maskedAccount: '합성은행 ****1234', maskedHolder: '' } }).message)
       .toContain('받는 계좌: 합성은행 ****1234\n');
+  });
+});
+
+/*
+ * 부분 반품 줄의 '반품 요청' 글. DB가 접수할 때 `반품 클레임 #210 · 사유`로 저장해 두는 글을(고칠 수 없는 기록) 다른 화면과 같은 요청번호 꼴로 읽어 준다
+ * (QA-C 2026-11-30). 취소·반품·교환 목록과 같은 요청번호 함수를 쓴다.
+ */
+describe('부분 반품 줄의 반품 요청 글', () => {
+  it('저장된 `반품 클레임 #번호 · 사유`를 다른 화면과 같은 `반품 요청 C00210 · 사유`로 읽는다', () => {
+    expect(orderPartialReturnRequestLabel('반품 클레임 #210 · 단순 변심')).toBe('반품 요청 C00210 · 단순 변심');
+    expect(orderPartialReturnRequestLabel('반품 클레임 #210 · 단순 변심')).toBe(`반품 요청 ${orderClaimReferenceLabel(210)} · 단순 변심`);
+    expect(orderPartialReturnRequestLabel('반품 클레임 #1 · 상품 하자·오배송')).toBe('반품 요청 C00001 · 상품 하자·오배송');
+    expect(orderPartialReturnRequestLabel('반품 클레임 #123456 · 사이즈가 맞지 않음')).toBe('반품 요청 C123456 · 사이즈가 맞지 않음');
+  });
+
+  it('사유가 없는 글과 사유에 번호가 또 나오는 글도 앞의 번호만 바꾼다', () => {
+    expect(orderPartialReturnRequestLabel('반품 클레임 #210')).toBe('반품 요청 C00210');
+    expect(orderPartialReturnRequestLabel('반품 클레임 #210 · 이전 클레임 #7과 같은 사유\n두 번째 줄')).toBe('반품 요청 C00210 · 이전 클레임 #7과 같은 사유\n두 번째 줄');
+  });
+
+  it('그 꼴이 아니면 null이라 화면이 저장된 글을 그대로 보인다', () => {
+    expect(orderPartialReturnRequestLabel('11/12 통화 — 있는 것만 받기')).toBeNull();
+    expect(orderPartialReturnRequestLabel('')).toBeNull();
+    /* 번호가 아니거나(문자·0·앞자리 0·자릿수 초과), 번호 뒤가 ' · '나 끝이 아니면 읽지 않는다. */
+    for (const stored of ['반품 클레임 #abc · 사유', '반품 클레임 # · 사유', '반품 클레임 #0 · 사유', '반품 클레임 #0210 · 사유', '반품 클레임 #1234567890123456 · 사유',
+      '반품 클레임 #210x · 사유', '반품 클레임 #210, 사유', '교환 클레임 #210 · 사유', ' 반품 클레임 #210 · 사유', '메모: 반품 클레임 #210 · 사유']) {
+      expect(orderPartialReturnRequestLabel(stored), stored).toBeNull();
+    }
+  });
+
+  it('바꾼 글에 클레임 번호 꼴(#)이 남지 않는다', () => {
+    const label = orderPartialReturnRequestLabel('반품 클레임 #210 · 단순 변심')!;
+    expect(label).not.toContain('클레임');
+    expect(label).not.toContain('#');
   });
 });

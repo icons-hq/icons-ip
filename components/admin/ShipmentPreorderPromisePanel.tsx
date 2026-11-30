@@ -74,6 +74,18 @@ export function PromiseChangeHeadline({ change }: { change: ShipmentPromiseChang
     {change.bulkChangeId ? <span className="text-muted-foreground"> · 예약 주문 일괄 변경</span> : null}</span>;
 }
 
+/**
+ * 변경 이력 한 줄. 날짜 변화 → (적었으면) 바꾼 이유 → 기록 시각·처리자를 줄마다 나눠 보인다.
+ * 바꾸는 이유는 선택이라 없을 수 있다 — 이유 문단이 없어도 기록 시각이 날짜 뒤에 붙지 않게 기록 시각 줄은 늘 새 줄에서 시작한다.
+ */
+export function PromiseChangeItem({ change }: { change: ShipmentPromiseChange }) {
+  return <li>
+    <PromiseChangeHeadline change={change} />
+    {change.reason.trim() ? <p className="my-1 whitespace-pre-wrap wrap-anywhere">{change.reason}</p> : null}
+    <small className="block text-xs text-muted-foreground">{formatOrderDateTime(change.changedAt)} · {change.actorName ?? '운영자'}</small>
+  </li>;
+}
+
 /** Staff-only server actions enforce access even when the component is invoked directly. */
 export function ShipmentPreorderPromisePanel({ shipmentId, orderId }: { shipmentId: string; orderId: string }) {
   const [refresh, setRefresh] = useState(0);
@@ -99,10 +111,7 @@ export function ShipmentPreorderPromisePanel({ shipmentId, orderId }: { shipment
         {promise.status === 'ready' ? <PromiseEditor key={`${promise.shipmentId}:${promise.updatedAt}`} promise={promise}
           onSaved={(message) => { setNotice({ shipmentId, message }); reload(); }} /> : <small className="text-xs text-muted-foreground">발송 대기가 아닌 배송 건은 예정일을 바꿀 수 없고 변경 이력만 볼 수 있습니다.</small>}
         {promise.changes.length ? <ol className="flex list-decimal flex-col gap-2.5 pl-5">
-          {promise.changes.map((change) => <li key={change.id}>
-            <PromiseChangeHeadline change={change} />{change.reason.trim() ? <p className="my-1 whitespace-pre-wrap wrap-anywhere">{change.reason}</p> : null}
-            <small className="text-xs text-muted-foreground">{formatOrderDateTime(change.changedAt)} · {change.actorName ?? '운영자'}</small>
-          </li>)}
+          {promise.changes.map((change) => <PromiseChangeItem key={change.id} change={change} />)}
         </ol> : <p className="text-muted-foreground">기록된 일정 변경이 없습니다.</p>}
       </> : <p className="text-muted-foreground">이 배송 건에는 예약 상품이 없습니다.</p>}
     </> : null}
