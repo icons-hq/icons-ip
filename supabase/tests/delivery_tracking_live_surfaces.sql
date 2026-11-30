@@ -5,6 +5,7 @@
 -- 운영 알림 요약에 한 번 올라오며, (4) 즉시 조회 대상과 변경 알림 대상은 1분 안에 조회한 운송장을 뺀다.
 -- 합성 계정·주문만 쓰고 끝에서 모두 되돌린다.
 begin;
+update private.delivery_tracking_settings set auto_delivery_enabled=false where singleton;
 update public.shipping_carriers set tracking_number_pattern=null,tracking_number_rule=null where tracking_number_pattern is not null;
 do $$ begin
  if to_regclass('private.operator_legacy_fixture_control') is not null then

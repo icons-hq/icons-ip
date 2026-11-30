@@ -77,13 +77,16 @@ create function public.dt_block_delivery_for_test() returns trigger language plp
 create trigger dt_block_delivery_for_test before update on public.order_shipments for each row execute function public.dt_block_delivery_for_test();
 update private.purchase_confirmation_policy set auto_enabled=true,auto_after_days=8 where singleton;
 
--- A. 스위치는 기본 꺼짐이고, 서비스 경로는 service_role만 부른다.
+-- A. 활성화 migration과 긴급 중지 경로를 확인한 뒤, 시험 트랜잭션 안에서만 가짜 택배사를 쓴다.
+select pg_temp.dt_assert((select auto_delivery_enabled and provider='router' and poll_interval_minutes=60 and enabled_at is not null
+ from private.delivery_tracking_settings where singleton),'router enabled with hourly polling');
+update private.delivery_tracking_settings set auto_delivery_enabled=false, provider=null, enabled_at=null where singleton;
 select pg_temp.dt_assert((select not auto_delivery_enabled and provider is null and enabled_at is null from private.delivery_tracking_settings where singleton)
  and not has_function_privilege('authenticated','public.service_delivery_tracking_targets(integer)','execute')
  and not has_function_privilege('authenticated','public.service_record_delivery_tracking(text,jsonb)','execute')
  and not has_function_privilege('authenticated','public.service_complete_tracked_deliveries(integer)','execute')
  and has_function_privilege('service_role','public.service_complete_tracked_deliveries(integer)','execute')
- and not has_table_privilege('service_role','private.shipment_tracking_events','select'),'switch defaults off and service-only entry');
+ and not has_table_privilege('service_role','private.shipment_tracking_events','select'),'switch off and service-only entry');
 
 -- B. 꺼져 있으면 아무것도 고르지 않고, 이벤트를 받지 않고, 이미 남은 배달완료 이벤트가 있어도 배송완료로 바꾸지 않는다.
 set local role service_role;
@@ -108,7 +111,7 @@ delete from private.shipment_tracking_events where event_key='stray';
 select pg_temp.dt_error('update private.delivery_tracking_settings set auto_delivery_enabled=true where singleton','23514');
 update private.delivery_tracking_settings set auto_delivery_enabled=true,provider='fake',enabled_at=now() where singleton;
 select pg_temp.dt_assert((select count(*) from public.audit_log where action='system.delivery_tracking.settings_changed'
- and diff#>>'{after,auto_delivery_enabled}'='true' and diff#>>'{before,auto_delivery_enabled}'='false')=1,'switch change audited');
+ and diff#>>'{after,provider}'='fake' and diff#>>'{after,auto_delivery_enabled}'='true' and diff#>>'{before,auto_delivery_enabled}'='false')=1,'switch change audited');
 select pg_temp.dt_error('delete from private.delivery_tracking_settings','delivery_tracking_settings_required');
 
 -- D. 조회 대상: 배송 중 택배 건의 대표·추가 운송장(같은 번호는 하나), 오래 조회하지 않은 것부터.
