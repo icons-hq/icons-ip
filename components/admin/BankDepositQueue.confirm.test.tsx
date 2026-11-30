@@ -45,7 +45,24 @@ function findForms(node: ReactNode, found: Node[] = []): Node[] {
   }
   return found;
 }
+/** 입금액(1,000원)이 제안한 주문의 금액(43,000원)과 다른 입금. */
+const MISMATCH: AdminBankDepositRow = { ...DEPOSIT, id: 'd2', amount: 1000, suggestedConfidence: 'code', suggestedOrderTotal: 43000 };
+
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+function findAll(node: ReactNode, match: (node: Node) => boolean, found: Node[] = []): Node[] {
+  if (Array.isArray(node)) { node.forEach((child) => findAll(child, match, found)); return found; }
+  if (node && typeof node === 'object' && 'props' in node) {
+    const element = node as Node;
+    if (match(element)) found.push(element);
+    findAll(element.props.children, match, found);
+  }
+  return found;
+}
+function plainText(node: ReactNode): string {
+  if (Array.isArray(node)) return node.map(plainText).join('');
+  if (node && typeof node === 'object' && 'props' in node) return plainText((node as Node).props.children);
+  return typeof node === 'string' || typeof node === 'number' ? String(node) : '';
+}
 /** 양식 안의 입력 칸 이름(hidden 포함). 렌더 전 요소 트리를 그대로 걷는다. */
 function fieldNames(node: ReactNode, found: string[] = []): string[] {
   if (Array.isArray(node)) { node.forEach((child) => fieldNames(child, found)); return found; }
@@ -85,11 +102,40 @@ describe('입금 내역 카드의 양식', () => {
     for (const form of forms) expect(form.props.action).toBe(ignoreUnconfirmedUnpaidSubmit);
   });
 
-  /* 확정에는 메모를 받지 않는다(2026-11-27) — 이 입금 줄이 증빙이다. 내리기의 보류 사유는 반환 근거라 그대로 받는다. */
-  it('확정 양식에는 메모 칸이 없고 내리기 양식의 보류 사유 칸은 그대로다', () => {
-    const [confirmForm, ignoreForm] = findForms(DepositCard({ deposit: DEPOSIT }));
-    expect(fieldNames(confirmForm!)).toEqual(['depositId', 'orderId']);
-    expect(fieldNames(ignoreForm!)).toEqual(['depositId', 'reason']);
+  /* 입금액이 주문 금액과 같으면 확정에 메모를 받지 않는다(2026-11-27) — 이 입금 줄이 증빙이다. 내리기의 보류 사유는 반환 근거라 그대로 받는다. */
+  it('금액이 같은 입금의 확정 양식에는 메모 칸이 없고 내리기 양식의 보류 사유 칸은 그대로다', () => {
+    for (const deposit of [DEPOSIT, { ...DEPOSIT, suggestedOrderTotal: 23000 }, { ...DEPOSIT, suggestedConfidence: 'amount_name' as const }]) {
+      const [confirmForm, ignoreForm] = findForms(DepositCard({ deposit }));
+      expect(fieldNames(confirmForm!)).toEqual(['depositId', 'orderId']);
+      expect(plainText(confirmForm!)).not.toContain('금액이 다');
+      expect(fieldNames(ignoreForm!)).toEqual(['depositId', 'reason']);
+    }
+  });
+
+  /* 금액이 다르면 그 입금 줄만으로는 근거가 되지 않는다 — '금액이 다른 이유 (필수)' 칸이 열리고, DB도 이유 없이는 거절한다. */
+  it('금액이 다른 입금의 확정 양식에는 "금액이 다른 이유 (필수)" 칸이 열리고 주문 금액을 함께 말한다', () => {
+    const [confirmForm] = findForms(DepositCard({ deposit: MISMATCH }));
+    expect(fieldNames(confirmForm!)).toEqual(['depositId', 'orderId', 'memo']);
+    const label = findAll(confirmForm!, (node) => node.type === 'label')[0]!;
+    expect(plainText(label)).toBe('금액이 다른 이유 (필수)5자 이상. 감사 기록에 남습니다.');
+    const input = findAll(label, (node) => (node.props as { name?: unknown }).name === 'memo')[0]!;
+    expect(input.props).toMatchObject({ required: true, minLength: 5, maxLength: 200, placeholder: '예: 나머지 금액은 따로 들어온 입금으로 확인함' });
+    expect(plainText(confirmForm!)).toContain('금액이 다릅니다(주문 금액 ₩43,000). 부분 입금인지 먼저 확인해주세요.');
+    /* 주문 금액을 읽지 못한 줄도 확신도가 '금액 다름'이면 칸이 열린다(금액은 말하지 않는다). */
+    const [unknownTotal] = findForms(DepositCard({ deposit: { ...MISMATCH, suggestedOrderTotal: null } }));
+    expect(fieldNames(unknownTotal!)).toEqual(['depositId', 'orderId', 'memo']);
+    expect(plainText(unknownTotal!)).toContain('금액이 다릅니다. 부분 입금인지 먼저 확인해주세요.');
+  });
+
+  it('금액이 다른 입금: 확인창이 입금액과 주문 금액을 나란히 말하고, 확인해야만 확정 액션으로 보낸다', async () => {
+    confirm = stubAdminConfirm(true);
+    const [confirmForm] = findForms(DepositCard({ deposit: MISMATCH }));
+    const { target } = await submit(confirmForm!);
+
+    expect(confirm.mock.calls[0]![0]).toBe(bankDepositConfirmRequest(MISMATCH).message);
+    expect(confirm.mock.calls[0]![0]).toContain('입금액이 주문 금액과 다릅니다(입금 1,000원 / 주문 43,000원).');
+    expect(confirm.mock.calls[0]![0]).toContain('차액과 상관없이 주문 전체가 결제완료가 되니');
+    expect(dispatch.confirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ form: target }));
   });
 
   it('제안이 없으면 내리기 양식만 있다', () => {

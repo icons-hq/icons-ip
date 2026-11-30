@@ -183,7 +183,7 @@ describe('admin unpaid actions', () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  /* 입금 내역 연결 확정은 그 입금 줄이 증빙이라 메모를 받지 않는다. 빈 글로 보내면 DB가 입금 내역으로 확인 메모를 만든다. */
+  /* 입금액이 주문 금액과 같은 입금은 그 입금 줄이 증빙이라 메모 없이 온다. 빈 글로 보내면 DB가 입금 내역으로 확인 메모를 만든다. */
   it('입금 내역 연결 확정은 메모 없이 빈 글로 보낸다', async () => {
     const result = await confirmBankDepositAction({}, depositForm());
 
@@ -200,9 +200,33 @@ describe('admin unpaid actions', () => {
     expect(mocks.rpc).toHaveBeenLastCalledWith('admin_confirm_bank_deposit', expect.objectContaining({ p_memo: '일치' }));
 
     mocks.rpc.mockClear();
-    expect(await confirmBankDepositAction({}, depositForm('가'.repeat(201)))).toEqual({ error: '메모는 200자 안으로 적어주세요.' });
+    expect(await confirmBankDepositAction({}, depositForm('가'.repeat(201)))).toEqual({ error: '"금액이 다른 이유"는 200자 안으로 적어주세요.' });
     expect(mocks.rpc).not.toHaveBeenCalled();
     expect(mocks.sendConfirmationEmail).toHaveBeenCalledTimes(1);
+  });
+
+  /*
+   * 입금액이 주문 금액과 다르면 '금액이 다른 이유'(5자 이상)가 있어야 한다. 두 금액의 대조는 DB(admin_confirm_bank_deposit)가
+   * 주문·입금 줄을 잠근 채로 하고, 액션은 금액을 따로 읽어 다시 대조하지 않는다 — DB의 거절을 무엇을 적어야 하는지로 옮긴다.
+   */
+  it('금액이 다른 입금을 이유 없이 확정하려 하면 DB의 거절을 "금액이 다른 이유"를 적으라는 안내로 옮긴다', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: '23514', message: 'invalid deposit memo' } });
+
+    const result = await confirmBankDepositAction({}, depositForm());
+
+    expect(result).toEqual({ error: '입금액이 주문 금액과 달라 "금액이 다른 이유"를 5자 이상 200자 이하로 적어야 확정됩니다. 칸이 보이지 않으면 목록을 새로고침해주세요.' });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('admin_confirm_bank_deposit', { p_deposit_id: DEPOSIT_ID, p_order_id: ORDER_ID, p_memo: '' });
+    expect(mocks.sendConfirmationEmail).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('금액이 다른 입금에 적은 이유는 다듬어 그대로 보낸다(이유가 있으면 전처럼 확정된다)', async () => {
+    const result = await confirmBankDepositAction({}, depositForm('  나머지 금액은 따로 들어온 입금으로 확인함  '));
+
+    expect(result).toEqual({ message: '입금 내역을 주문에 연결하고 결제완료로 확정했습니다.' });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('admin_confirm_bank_deposit', {
+      p_deposit_id: DEPOSIT_ID, p_order_id: ORDER_ID, p_memo: '나머지 금액은 따로 들어온 입금으로 확인함',
+    });
   });
 
   /* 기한 연장은 사유를 받지 않는다 — 전후 기한·처리자·시각은 DB가 남긴다. */

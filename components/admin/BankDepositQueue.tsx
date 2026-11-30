@@ -6,12 +6,15 @@ import {
   ignoreBankDepositAction,
   type AdminUnpaidActionState,
 } from '../../app/admin/unpaid-actions';
-import { ADMIN_UNPAID_MEMO_MAX, ADMIN_UNPAID_MEMO_MIN, type AdminBankDepositRow } from '../../lib/admin/unpaid';
-import { bankDepositConfirmRequest, bankDepositIgnoreRequest } from '../../lib/admin/unpaid-copy';
 import {
-  bankDepositConfidenceLabel,
-  bankDepositNeedsSecondLook,
-} from '../../lib/payments/bank-deposit-feed';
+  ADMIN_UNPAID_MEMO_MAX,
+  ADMIN_UNPAID_MEMO_MIN,
+  BANK_DEPOSIT_MISMATCH_REASON_LABEL,
+  bankDepositAmountMismatch,
+  type AdminBankDepositRow,
+} from '../../lib/admin/unpaid';
+import { bankDepositConfirmRequest, bankDepositIgnoreRequest } from '../../lib/admin/unpaid-copy';
+import { bankDepositConfidenceLabel } from '../../lib/payments/bank-deposit-feed';
 import { AdminStatusBadge } from '@/components/admin/console/AdminKit';
 import { krw } from '@/lib/format';
 import { Button } from '@/components/admin/kit/ui/button';
@@ -44,8 +47,10 @@ function ActionResult({ state }: { state: AdminUnpaidActionState }) {
  * 확정은 주문을 결제완료로 바꾸고 고객 메일이 나가며, 내리기는 목록에서 다시 올릴 길이 없다. 둘 다 확인창을 거친다 —
  * 제출 방식은 `unpaid-submit.ts` 참고.
  *
- * 확정에는 메모를 받지 않는다(2026-11-27). 이 입금 줄(입금자명·금액·입금 시각)이 증빙이고, DB가 그 줄로 확인 메모를 만들어 남긴다.
- * 적은 메모를 다시 볼 화면이 없었다. 내리기의 보류 사유는 돈을 돌려줄 때의 근거라 그대로 필수다.
+ * 입금액이 주문 금액과 같으면 확정에 메모를 받지 않는다(2026-11-27). 이 입금 줄(입금자명·금액·입금 시각)이 증빙이고,
+ * DB가 그 줄로 확인 메모를 만들어 남긴다. 금액이 다르면(부분 입금·남의 입금일 수 있다) 그 줄만으로는 근거가 되지 않으므로
+ * '금액이 다른 이유 (필수)' 칸이 열리고, 적지 않으면 DB도 거절한다(`bankDepositAmountMismatch` — DB와 같은 기준).
+ * 내리기의 보류 사유는 돈을 돌려줄 때의 근거라 그대로 필수다.
  */
 export function DepositCard({ deposit }: { deposit: AdminBankDepositRow }) {
   const [confirmState, confirmAction, confirmPending] = useActionState(
@@ -57,6 +62,8 @@ export function DepositCard({ deposit }: { deposit: AdminBankDepositRow }) {
     initialState,
   );
   const suggested = deposit.suggestedOrderId;
+  /* 금액이 다른 입금만 이유를 받는다. 금액이 같으면 칸이 없다. */
+  const mismatch = Boolean(suggested) && bankDepositAmountMismatch(deposit);
 
   return (
     <li className="flex flex-col gap-3 rounded-lg border p-3">
@@ -75,12 +82,25 @@ export function DepositCard({ deposit }: { deposit: AdminBankDepositRow }) {
         >
           <input name="depositId" type="hidden" value={deposit.id} />
           <input name="orderId" type="hidden" value={suggested} />
-          <p className={`flex flex-wrap items-center gap-1.5 ${bankDepositNeedsSecondLook(deposit.suggestedConfidence) ? 'text-warning' : 'text-muted-foreground'}`}>
+          <p className={mismatch ? 'flex flex-wrap items-center gap-1.5 text-warning' : 'flex flex-wrap items-center gap-1.5 text-muted-foreground'}>
             제안: 주문 <strong className="font-medium text-foreground tabular-nums">{deposit.suggestedOrderCode}</strong>
-            <AdminStatusBadge tone={bankDepositNeedsSecondLook(deposit.suggestedConfidence) ? 'warning' : 'info'}>{bankDepositConfidenceLabel(deposit.suggestedConfidence)}</AdminStatusBadge>
-            {bankDepositNeedsSecondLook(deposit.suggestedConfidence)
-              && <span>금액이 다릅니다. 부분 입금인지 먼저 확인해주세요.</span>}
+            <AdminStatusBadge tone={mismatch ? 'warning' : 'info'}>{bankDepositConfidenceLabel(deposit.suggestedConfidence)}</AdminStatusBadge>
+            {mismatch
+              && <span>금액이 다릅니다{typeof deposit.suggestedOrderTotal === 'number' ? `(주문 금액 ${krw(deposit.suggestedOrderTotal)})` : ''}. 부분 입금인지 먼저 확인해주세요.</span>}
           </p>
+          {mismatch ? (
+            <label className={LABEL_CLASS}>
+              <span>{BANK_DEPOSIT_MISMATCH_REASON_LABEL} (필수)</span>
+              <Input
+                name="memo"
+                minLength={ADMIN_UNPAID_MEMO_MIN}
+                maxLength={ADMIN_UNPAID_MEMO_MAX}
+                placeholder="예: 나머지 금액은 따로 들어온 입금으로 확인함"
+                required
+              />
+              <small className="text-xs text-muted-foreground">{ADMIN_UNPAID_MEMO_MIN}자 이상. 감사 기록에 남습니다.</small>
+            </label>
+          ) : null}
           <Button disabled={confirmPending} type="submit">
             {confirmPending ? '확정하는 중' : '이 주문으로 확정'}
           </Button>

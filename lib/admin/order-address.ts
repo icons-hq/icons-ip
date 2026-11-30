@@ -74,7 +74,7 @@ export function normalizeOrderAddressRequest(value: unknown): { request: OrderAd
   if (!address || Object.values(address).some(text => control.test(text))) return { error: ORDER_ADDRESS_INVALID_MESSAGE };
   /* 변경 메모(reason)는 비어 있어도 된다 — 빈 글로 저장되고 변경 이력에 메모 줄이 생기지 않는다. */
   if (typeof value.reason !== 'string' || value.reason.trim().length > ORDER_ADDRESS_REASON_MAX || control.test(value.reason)) return { error: ORDER_ADDRESS_REASON_MESSAGE };
-  /* 화면은 늘 true를 보낸다(확인 체크는 없앴다). DB는 이 값을 더는 검사하지 않지만 함수 인자는 남아 있어 그대로 보낸다. */
+  /* 화면은 늘 true를 보낸다(확인 체크는 없앴다). DB는 이 값을 더는 검사하지 않지만 함수 인자는 남아 있고, 감사 기록에는 보낸 값이 그대로 남는다. */
   if (value.agreed !== true) return { error: '배송지 변경 요청을 확인하지 못했습니다. 화면을 새로고침한 뒤 다시 눌러 주세요.' };
   return { request: { id: value.id.toLowerCase(), orderId: value.orderId.toLowerCase(), revision: value.revision,
     address: { ...address, address2: address.address2 ?? '', deliveryNote: address.deliveryNote ?? '' }, reason: value.reason.trim(), agreed: true } };

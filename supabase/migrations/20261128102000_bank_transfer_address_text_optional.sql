@@ -1,17 +1,24 @@
 -- 무통장 입금·배송지 변경·부분 취소 송금: 근거 옆의 메모·사유를 적지 않아도 처리한다(2026-11-27 결정 — 저장 = 적용, PR #760 후속).
 --
--- 네 함수의 "글이 비면 거절"만 푼다. 인자 시그니처, 권한 검사, 잠금 순서, 금액·상태 전이, 알림, 감사 기록은 그대로다.
+-- 네 함수의 "글이 비면 거절"만 푼다. 인자 시그니처, 권한 검사, 잠금 순서, 금액·상태 전이, 알림은 그대로다.
+-- 감사 기록도 그대로다(배송지 변경의 customerAgreed 한 값만 넘어온 값 그대로 적는다 — 아래 3).
 -- 글을 채워 보내는 옛 호출은 전과 같은 결과를 낸다(검사가 넓어지기만 한다).
---   1) admin_confirm_bank_deposit(입금 내역을 주문에 연결해 확정) — 메모가 비었거나 5자보다 짧으면 입금 내역 줄
---      (입금자명·금액·입금 시각)로 확인 메모를 만들어 직접 확인 함수에 넘긴다. 입금 내역 줄이 이미 증빙이고 감사 기록에도 실린다.
+--   1) admin_confirm_bank_deposit(입금 내역을 주문에 연결해 확정) — 입금액이 주문 금액과 같으면 메모가 비었거나 5자보다
+--      짧아도 받고, 입금 내역 줄(입금자명·금액·입금 시각)로 확인 메모를 만들어 직접 확인 함수에 넘긴다. 금액이 같은 입금 내역
+--      줄은 그대로 증빙이고 감사 기록에도 실린다. 입금액이 주문 금액과 다르면(부분 입금·남의 입금일 수 있다) 그 줄만으로는
+--      근거가 되지 않으므로 전처럼 이유를 5자 이상 받는다(같은 오류: check_violation 'invalid deposit memo').
+--      '금액이 다르다'의 기준은 입금 제안(private.suggest_bank_deposit_order)이 '금액 다름'을 가리는 기준과 같다:
+--      bank_deposits.amount <> orders.total. 금액 대조는 메모를 요구할지만 정한다 — 이유를 적었으면 금액이 달라도 전처럼
+--      확정하고, 승인·거절(finalizer)은 그대로다.
 --      직접 확인(admin_confirm_bank_transfer_deposit)의 '입금 근거' 필수(5~200자)와 bank_transfer_confirmations의 CHECK는 그대로다.
 --      bank_deposits.decision_note에는 운영자가 적은 글만 남는다(없으면 빈 글). 200자를 넘는 메모는 전처럼 거절한다.
 --   2) admin_extend_bank_transfer_deadline(입금 기한 연장) — 사유 5자 하한을 없앤다(200자 상한은 그대로).
 --      사유는 감사 기록에만 남던 글이다. 주문당 한 번·전후 기한 기록은 그대로다.
 --   3) admin_change_order_address(배송지 변경) — 사유가 비어도 받고(빈 글 ''로 저장. 500자·제어 문자 검사는 그대로),
---      p_customer_agreed는 받기만 하고 검사하지 않는다. 배송비가 그대로여야 한다는 강제, 같은 작업 번호 재전송 비교
---      (빈 글끼리도 같다), 감사 기록의 customerAgreed·agreementParty는 그대로다. private.order_address_changes.reason은
---      NOT NULL이고 CHECK가 없어 테이블은 바꾸지 않는다.
+--      p_customer_agreed는 받기만 하고 검사하지 않는다. 감사 기록의 customerAgreed에는 넘어온 값을 그대로 적는다
+--      (true·false·값 없음 — 전에는 true만 통과해 늘 true였다. 화면은 늘 true를 보낸다. 이 값을 읽는 함수·화면은 없다).
+--      배송비가 그대로여야 한다는 강제, 같은 작업 번호 재전송 비교(빈 글끼리도 같다), 감사 기록의 agreementParty는 그대로다.
+--      private.order_address_changes.reason은 NOT NULL이고 CHECK가 없어 테이블은 바꾸지 않는다.
 --   4) admin_record_order_partial_cancellation_transfer(무통장 부분 취소·부분 반품의 송금 완료 기록) — '확인 메모'가 비어도
 --      받는다(빈 글 ''로 저장, 300자 상한은 그대로). '송금 근거'(2~300자)는 전처럼 필수다 — 사람이 확정하는 돈 이동의 증빙이다.
 --      그래서 transfer_note의 CHECK는 글자 수 하한만 2 → 0으로 고친다(완료 줄의 not null 조건은 ''가 채운다).
@@ -32,6 +39,7 @@ declare
   v_actor uuid := (select auth.uid());
   v_deposit public.bank_deposits%rowtype;
   v_outcome public.payment_attempt_state;
+  v_order_total bigint;
   v_note text := btrim(coalesce(p_memo, ''));
   v_memo text;
 begin
@@ -44,7 +52,7 @@ begin
   -- 잠금 순서: orders → bank_deposits → payment_attempts → payments.
   -- 주문을 먼저 잡아 #256의 확정·연장·취소와 같은 순서를 유지한다. 입금 행을
   -- 먼저 잡으면 같은 주문을 두 운영자가 서로 다른 순서로 잠가 교착이 난다.
-  perform 1
+  select orders.total into v_order_total
   from public.orders
   where orders.id = p_order_id
   for update;
@@ -62,7 +70,14 @@ begin
     raise object_not_in_prerequisite_state using message = 'deposit_already_decided';
   end if;
 
-  -- 입금 내역 줄(입금자명·금액·입금 시각)이 이미 증빙이다. 메모를 적지 않았거나 5자보다 짧게 적었으면 그 줄로
+  -- 입금액이 주문 금액과 다르면(부분 입금·남의 입금일 수 있다) 입금 내역 줄만으로는 근거가 되지 않는다 — 금액이 다른
+  -- 이유를 5자 이상 받는다. 기준은 입금 제안(private.suggest_bank_deposit_order)의 '금액 다름'과 같다(입금액 <> orders.total).
+  -- 주문이 없으면 여기서 판정하지 않고 아래 직접 확인 함수가 전처럼 order_not_found로 거절한다.
+  if v_order_total is not null and v_order_total <> v_deposit.amount and char_length(v_note) < 5 then
+    raise check_violation using message = 'invalid deposit memo';
+  end if;
+
+  -- 금액이 같으면 입금 내역 줄(입금자명·금액·입금 시각)이 이미 증빙이다. 메모를 적지 않았거나 5자보다 짧게 적었으면 그 줄로
   -- 확인 메모를 만들어 넘긴다. 직접 확인(admin_confirm_bank_transfer_deposit)의 메모 필수(5~200자)는 그대로다.
   v_memo := case
     when char_length(v_note) >= 5 then p_memo
@@ -276,7 +291,7 @@ begin
  -- Invalidate any export prepared before the change but not yet marked sent.
  update public.order_shipments set updated_at=clock_timestamp() where order_id=p_order_id;
  insert into public.audit_log(id,actor_id,action,target,diff) values(p_operation_id,actor,'admin.order.address_changed','order:'||p_order_id,
-  jsonb_build_object('changedFields',changed_fields,'customerAgreed',true,'agreementParty',case when is_gift then 'recipient' else 'buyer' end,'shipmentCount',(select count(*) from public.order_shipments where order_id=p_order_id),'shippingFeeUnchanged',true));
+  jsonb_build_object('changedFields',changed_fields,'customerAgreed',p_customer_agreed,'agreementParty',case when is_gift then 'recipient' else 'buyer' end,'shipmentCount',(select count(*) from public.order_shipments where order_id=p_order_id),'shippingFeeUnchanged',true));
  return private.order_address_change_receipt(p_operation_id,actor);
 end $function$;
 

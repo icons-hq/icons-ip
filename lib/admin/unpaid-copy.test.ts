@@ -141,10 +141,21 @@ describe('입금 내역 확인창', () => {
     expect(request).toMatchObject({ title: '입금을 이 주문으로 확정할까요?', confirmLabel: '결제완료로 확정', cancelLabel: '돌아가기' });
   });
 
-  it('금액이 다른 제안은 부분 입금인지 먼저 보라고 한 번 더 말한다', () => {
-    const request = bankDepositConfirmRequest({ ...deposit, suggestedConfidence: 'code' });
+  /* 금액이 달라도 확정하면 주문은 주문 금액 그대로 결제완료가 된다 — 눈에 안 보이는 그 결과와 두 금액을 확인창이 말한다. */
+  it('금액이 다른 입금은 두 금액(입금 / 주문)과 주문 전체가 결제완료가 된다는 것을 말한다', () => {
+    const request = bankDepositConfirmRequest({ ...deposit, amount: 1000, suggestedConfidence: 'code', suggestedOrderTotal: 43000 });
     expect(request.message).toContain('(주문코드 일치 · 금액 다름)');
-    expect(request.message).toContain('입금액이 주문 금액과 다릅니다. 부분 입금인지 먼저 확인해주세요.');
+    expect(lines(request.message)[2]).toBe('입금액이 주문 금액과 다릅니다(입금 1,000원 / 주문 43,000원). 차액과 상관없이 주문 전체가 결제완료가 되니 부분 입금인지 먼저 확인해주세요.');
+    expect(lines(request.message)).toHaveLength(4);
+  });
+
+  it('주문 금액을 읽지 못한 줄은 확신도로 금액이 다른지 가리고 금액 없이 같은 말을 한다', () => {
+    const request = bankDepositConfirmRequest({ ...deposit, suggestedConfidence: 'code' });
+    expect(request.message).toContain('입금액이 주문 금액과 다릅니다. 차액과 상관없이 주문 전체가 결제완료가 되니 부분 입금인지 먼저 확인해주세요.');
+    /* 읽은 주문 금액이 입금액과 같으면 확신도가 무엇이든 다르다고 말하지 않는다(DB가 이유를 요구하는 조건과 같다). */
+    expect(bankDepositConfirmRequest({ ...deposit, suggestedConfidence: 'code', suggestedOrderTotal: 23000 }).message).not.toContain('다릅니다');
+    expect(bankDepositConfirmRequest({ ...deposit, suggestedConfidence: 'amount_name', suggestedOrderTotal: 20000 }).message)
+      .toContain('(입금 23,000원 / 주문 20,000원)');
   });
 
   it('내리기: 목록에서만 사라지고 입금 기록과 보류 사유는 남는다고 말한다', () => {

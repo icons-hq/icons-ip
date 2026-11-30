@@ -40,6 +40,33 @@ interface DepositRow {
 }
 
 /**
+ * 입금 내역이 제안한 주문의 금액(주문 id → 금액). 화면이 "입금액이 주문 금액과 다르다"를 말하고 금액이 다른 이유를 받을지
+ * 가리는 데만 쓴다 — 확정할 때의 판정은 DB(admin_confirm_bank_deposit)가 같은 두 값으로 다시 한다.
+ * 지금 쪽 목록에 있는 주문은 그 줄의 금액을 쓰고, 없는 주문만 따로 읽는다(주문 조회 권한으로 읽는 읽기 전용 조회).
+ * 읽지 못한 주문은 비워 둔다 — 그 줄은 입금 제안의 확신도('주문코드 일치 · 금액 다름')로 가린다.
+ */
+async function suggestedOrderTotals(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  rows: readonly UnpaidRow[],
+  depositRows: readonly DepositRow[],
+): Promise<Map<string, number>> {
+  const totals = new Map<string, number>();
+  const wanted = new Set(depositRows.map((row) => row.suggested_order_id).filter((id): id is string => Boolean(id)));
+  if (wanted.size === 0) return totals;
+  for (const row of rows) if (wanted.has(row.order_id) && Number.isSafeInteger(row.total)) totals.set(row.order_id, row.total);
+  const missing = [...wanted].filter((id) => !totals.has(id));
+  if (missing.length === 0) return totals;
+  try {
+    const { data, error } = await supabase.from('orders').select('id,total').in('id', missing);
+    if (error) return totals;
+    for (const row of (data ?? []) as { id?: unknown; total?: unknown }[]) {
+      if (typeof row.id === 'string' && typeof row.total === 'number' && Number.isSafeInteger(row.total)) totals.set(row.id, row.total);
+    }
+  } catch { /* 금액을 못 읽어도 목록은 그대로 보인다. */ }
+  return totals;
+}
+
+/**
  * 미입금 무통장 주문 목록.
  *
  * staff RLS만으로는 주문·품목·프로필을 한 번에 읽을 수 없어 전용 RPC를 쓴다.
@@ -70,7 +97,9 @@ export async function getAdminUnpaidOrders(
   if (depositError) throw new Error(`Failed to load bank deposits: ${depositError.message}`);
 
   const rows = (data ?? []) as UnpaidRow[];
-  const deposits: AdminBankDepositRow[] = ((depositData ?? []) as DepositRow[]).map((row) => ({
+  const depositRows = (depositData ?? []) as DepositRow[];
+  const suggestedTotals = await suggestedOrderTotals(supabase, rows, depositRows);
+  const deposits: AdminBankDepositRow[] = depositRows.map((row) => ({
     id: row.deposit_id,
     source: row.source,
     externalId: row.external_id,
@@ -81,6 +110,7 @@ export async function getAdminUnpaidOrders(
     suggestedOrderId: row.suggested_order_id,
     suggestedOrderCode: row.suggested_order_code,
     suggestedConfidence: normalizeBankDepositConfidence(row.suggested_confidence),
+    suggestedOrderTotal: row.suggested_order_id ? suggestedTotals.get(row.suggested_order_id) ?? null : null,
   }));
   const unpaid: AdminUnpaidOrderRow[] = rows.map((row) => ({
     id: row.order_id,

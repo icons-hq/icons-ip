@@ -442,10 +442,46 @@ where id = '00000000-0000-4000-8000-000000000e01';
 -- ---------------------------------------------------------------------------
 -- 메모 없이 확정 — 입금 내역 줄이 증빙이다 (migration 20261128102000)
 -- ---------------------------------------------------------------------------
--- 운영자가 메모를 적지 않으면 입금 내역(입금자명·금액·입금 시각)으로 확인 메모를 만들어
--- #256 경로에 넘긴다. 직접 확인(admin_confirm_bank_transfer_deposit)의 메모 필수는 그대로다.
+-- 입금액이 주문 금액과 같으면 운영자가 메모를 적지 않아도 된다. 입금 내역(입금자명·금액·입금 시각)으로
+-- 확인 메모를 만들어 #256 경로에 넘긴다. 직접 확인(admin_confirm_bank_transfer_deposit)의 메모 필수는 그대로다.
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000e02', true);
+
+-- 입금액이 주문 금액과 다르면(5,000원 입금 ↔ 23,000원 주문) 그 줄만으로는 근거가 되지 않는다.
+-- 금액이 다른 이유를 5자 이상 적지 않으면 전처럼 거절하고, 입금도 주문도 그대로 남는다.
+do $$
+declare
+  accepted boolean := false;
+  attempt text;
+begin
+  foreach attempt in array array['', '   ', '부분입금'] loop
+    begin
+      perform public.admin_confirm_bank_deposit(
+        (select id from public.bank_deposits where external_id = 'dep-004'),
+        (select id from public.orders where checkout_key = 'aa000000-0000-4000-8000-000000000002'),
+        attempt
+      );
+      accepted := true;
+    exception
+      when check_violation then null;
+    end;
+  end loop;
+
+  if accepted then
+    raise exception 'a deposit whose amount differs from the order must carry a reason';
+  end if;
+end;
+$$;
+
+select 1 / case when (
+  select status = 'unmatched' and matched_order_id is null and decision_note is null
+  from public.bank_deposits
+  where external_id = 'dep-004'
+) and (
+  select orders.status = 'pending'
+  from public.orders
+  where orders.checkout_key = 'aa000000-0000-4000-8000-000000000002'
+) then 1 else 0 end as assert_amount_mismatch_without_reason_changes_nothing;
 
 select deposit_id as memoless_deposit_id
 from public.admin_bank_deposit_queue()

@@ -3,10 +3,13 @@
 -- KC 도우미(helpers/goods_kc_fixture.sql)를 앞에 붙여 돌린다. 한 트랜잭션 안에서 합성 주문을 실제 경로
 -- (place_order → 입금 확인 → 배송지 변경 → 부분 취소 → 송금 완료 기록)로 만들고 끝에 되돌린다 — 실결제·실송금 없음.
 --  1. 기한 연장: 사유 없이도 연장된다 / 사유를 적은 호출도 그대로 / 200자 초과는 거절 / 주문당 한 번은 그대로
---  2. 입금 내역 연결 확정: 메모 없이도 결제완료까지 가고 확인 메모는 입금 내역으로 만들어진다 / 짧은 메모는 뒤에 붙는다 /
---     메모를 적은 호출은 적은 글 그대로 / 200자 초과는 거절 / 직접 확인의 '입금 근거'는 여전히 필수 / 확정이 안 된 입금은 목록에 남는다
+--  2. 입금 내역 연결 확정: 입금액이 주문 금액과 같으면 메모 없이도 결제완료까지 가고 확인 메모는 입금 내역으로 만들어진다 /
+--     짧은 메모는 뒤에 붙는다 / 메모를 적은 호출은 적은 글 그대로 / 200자 초과는 거절 /
+--     입금액이 주문 금액과 다르면 이유(5자 이상)가 없을 때 거절하고, 이유를 적으면 전처럼 확정한다 /
+--     직접 확인의 '입금 근거'는 여전히 필수 / 확정이 안 된 입금은 목록에 남는다
 --  3. 배송지 변경: 사유·고객 동의 값 없이도 바뀌고 이력의 사유는 빈 글('')이다 / 같은 요청 재전송은 같은 결과 /
---     사유만 다른 재전송은 충돌 / 500자 초과·제어 문자는 거절 / 사유를 적은 호출도 그대로 / 결제금액·배송비는 그대로
+--     사유만 다른 재전송은 충돌 / 500자 초과·제어 문자는 거절 / 사유를 적은 호출도 그대로 / 결제금액·배송비는 그대로 /
+--     감사 기록의 고객 동의 값은 넘어온 그대로(값 없음·true·false)
 --  4. 부분 취소 송금 완료 기록: 확인 메모 없이도 완료된다(빈 글로 저장) / 송금 근거는 여전히 필수 / 300자 초과는 거절 /
 --     같은 요청 재전송은 같은 결과 / 메모를 적은 호출도 그대로
 begin;
@@ -55,11 +58,11 @@ begin
   jsonb_build_object('recipientName', 'TEST 수령인', 'phone', '01012345678', 'postalCode', '06236', 'address1', 'TEST 합성 주소 '||n),
   pg_temp.bt_id('checkout', n), 'bank_transfer'::public.order_payment_method);
 end $$;
--- 입금 내역 n: 주문 n의 금액 그대로, 입금 시각은 고정(만들어지는 확인 메모를 글자 그대로 비교한다).
-create function pg_temp.bt_deposit(n integer, order_id uuid) returns uuid language plpgsql as $$
+-- 입금 내역 n: 금액을 따로 주지 않으면 주문 n의 금액 그대로, 입금 시각은 고정(만들어지는 확인 메모를 글자 그대로 비교한다).
+create function pg_temp.bt_deposit(n integer, order_id uuid, amount bigint default null) returns uuid language plpgsql as $$
 begin
  perform public.record_bank_deposits('bank-text-optional', jsonb_build_array(jsonb_build_object('externalId', 'bto-dep-'||n,
-  'depositedAt', '2026-11-27T01:05:00Z', 'depositorName', 'TEST 입금자'||n, 'amount', (select total from public.orders where id = order_id))));
+  'depositedAt', '2026-11-27T01:05:00Z', 'depositorName', 'TEST 입금자'||n, 'amount', coalesce(amount, (select total from public.orders where id = order_id)))));
  return (select id from public.bank_deposits where source = 'bank-text-optional' and external_id = 'bto-dep-'||n);
 end $$;
 create function pg_temp.bt_memo(order_id uuid) returns text language sql security definer as $$
@@ -74,15 +77,22 @@ select pg_temp.bt_order(1) as order_a \gset
 select pg_temp.bt_order(2) as order_b \gset
 select pg_temp.bt_order(3) as order_c \gset
 select pg_temp.bt_order(4) as order_d \gset
+select pg_temp.bt_order(5) as order_e \gset
 select pg_temp.bt_deposit(1, :'order_a') as deposit_a \gset
 select pg_temp.bt_deposit(2, :'order_b') as deposit_b \gset
 select pg_temp.bt_deposit(3, :'order_c') as deposit_c \gset
 select pg_temp.bt_deposit(4, :'order_d') as deposit_d \gset
-select pg_temp.bt_assert((select count(*) = 4 and bool_and(o.status = 'pending' and o.payment_method = 'bank_transfer' and a.state = 'prepared')
+-- 입금 내역 5는 주문 5의 금액과 다르다(1,000원 — 부분 입금이거나 남의 입금일 수 있는 줄).
+select pg_temp.bt_deposit(5, :'order_e', 1000) as deposit_e \gset
+select pg_temp.bt_assert((select count(*) = 5 and bool_and(o.status = 'pending' and o.payment_method = 'bank_transfer' and a.state = 'prepared' and a.amount = o.total)
   from public.orders o join public.payment_attempts a on a.purpose = 'order' and a.ref_id = o.id
-  where o.id in (:'order_a', :'order_b', :'order_c', :'order_d')), 'fixture_orders_wait_for_deposit');
+  where o.id in (:'order_a', :'order_b', :'order_c', :'order_d', :'order_e'))
+ and (select count(*) = 4 from (values (:'deposit_a'::uuid, :'order_a'::uuid), (:'deposit_b', :'order_b'), (:'deposit_c', :'order_c'), (:'deposit_d', :'order_d')) pair(deposit_id, order_id)
+   join public.bank_deposits d on d.id = pair.deposit_id join public.orders o on o.id = pair.order_id where d.amount = o.total)
+ and (select d.amount = 1000 and d.amount <> o.total from public.bank_deposits d, public.orders o where d.id = :'deposit_e' and o.id = :'order_e'),
+ 'fixture_orders_wait_for_deposit');
 create temp table bt_money_before as select id, total, shipping_fee, discount_total, store_credit_total from public.orders
- where id in (:'order_a', :'order_b', :'order_c', :'order_d');
+ where id in (:'order_a', :'order_b', :'order_c', :'order_d', :'order_e');
 grant select on bt_money_before to authenticated;
 
 -- 1. 기한 연장 ------------------------------------------------------------------------------------------------------------
@@ -113,7 +123,7 @@ select pg_temp.bt_error(format('select public.admin_confirm_bank_transfer_deposi
 select pg_temp.bt_error(format('select public.admin_confirm_bank_transfer_deposit(%L, %L)', :'order_a', '입금'), 'invalid deposit memo');
 -- 200자를 넘는 메모는 전처럼 거절하고 입금은 목록에 남는다.
 select pg_temp.bt_error(format('select public.admin_confirm_bank_deposit(%L, %L, %L)', :'deposit_a', :'order_a', repeat('가', 201)), 'invalid deposit memo');
--- 메모 없이 확정: 결제완료까지 가고, 확인 메모는 입금 내역(입금자명·금액·입금 시각)으로 만들어진다.
+-- 입금액이 주문 금액과 같으면 메모 없이 확정된다: 결제완료까지 가고, 확인 메모는 입금 내역(입금자명·금액·입금 시각)으로 만들어진다.
 select pg_temp.bt_assert(public.admin_confirm_bank_deposit(:'deposit_a', :'order_a', null) = 'approved', 'deposit_confirmed_without_memo');
 select pg_temp.bt_assert(pg_temp.bt_memo(:'order_a') = pg_temp.bt_generated_memo(1, :'order_a') and char_length(pg_temp.bt_memo(:'order_a')) between 5 and 200,
  'confirmation_memo_built_from_deposit_row');
@@ -136,6 +146,31 @@ select pg_temp.bt_assert((select count(*) = 3 and bool_and(status = 'paid' and e
  and (select diff->>'memo' = pg_temp.bt_generated_memo(1, :'order_a') from public.audit_log where action = 'admin.order.bank_transfer_confirmed' and target = 'order:'||:'order_a')
  and (select status = 'pending' from public.orders where id = :'order_d') and (select status = 'unmatched' and decision_note is null from public.bank_deposits where id = :'deposit_d'),
  'matched_deposits_pay_orders_and_keep_only_typed_notes');
+-- 입금액이 주문 금액과 다르면(입금 제안의 '금액 다름'과 같은 기준: 입금액 <> 주문 금액) 이유를 5자 이상 적어야 한다.
+-- 입금 내역 줄만으로는 근거가 되지 않기 때문이다. 메모가 없거나 5자보다 짧으면 전과 같은 오류(23514 invalid deposit memo)로 거절한다.
+set local role authenticated;
+select pg_temp.bt_auth();
+select pg_temp.bt_error(format('select public.admin_confirm_bank_deposit(%L, %L, null)', :'deposit_e', :'order_e'), 'invalid deposit memo');
+select pg_temp.bt_error(format('select public.admin_confirm_bank_deposit(%L, %L, %L)', :'deposit_e', :'order_e', '   '), 'invalid deposit memo');
+select pg_temp.bt_error(format('select public.admin_confirm_bank_deposit(%L, %L, %L)', :'deposit_e', :'order_e', ' 일부입금 '), '23514');
+reset role;
+select pg_temp.bt_assert((select status = 'unmatched' and matched_order_id is null and decision_note is null and decided_by is null from public.bank_deposits where id = :'deposit_e')
+ and (select o.status = 'pending' and a.state = 'prepared' from public.orders o join public.payment_attempts a on a.purpose = 'order' and a.ref_id = o.id where o.id = :'order_e')
+ and not exists(select 1 from public.bank_transfer_confirmations where order_id = :'order_e')
+ and not exists(select 1 from public.audit_log where target = 'order:'||:'order_e' and action like 'admin.bank_deposit.%'), 'amount_mismatch_without_reason_changes_nothing');
+-- 이유를 적으면 금액이 달라도 전처럼 확정된다(금액 대조는 이유를 요구할지만 정한다 — 승인·거절은 그대로다).
+set local role authenticated;
+select pg_temp.bt_auth();
+select pg_temp.bt_assert(public.admin_confirm_bank_deposit(:'deposit_e', :'order_e', '  TEST 나머지 금액은 다른 입금으로 확인  ') = 'approved', 'amount_mismatch_with_reason_approves');
+reset role;
+select pg_temp.bt_assert(pg_temp.bt_memo(:'order_e') = 'TEST 나머지 금액은 다른 입금으로 확인'
+ and (select status = 'paid' from public.orders where id = :'order_e')
+ and (select count(*) = 1 and bool_and(p.status = 'paid' and p.amount = o.total and p.amount <> 1000)
+   from public.payments p join public.orders o on o.id = p.ref_id where p.purpose = 'order' and o.id = :'order_e')
+ and (select status = 'matched' and matched_order_id = :'order_e' and decision_note = 'TEST 나머지 금액은 다른 입금으로 확인' from public.bank_deposits where id = :'deposit_e')
+ and (select (diff->>'amount')::bigint = 1000 and diff->>'outcome' = 'approved' from public.audit_log where action = 'admin.bank_deposit.matched' and target = 'order:'||:'order_e')
+ and (select (diff->>'amount')::bigint = (select total from public.orders where id = :'order_e') and diff->>'memo' = 'TEST 나머지 금액은 다른 입금으로 확인'
+   from public.audit_log where action = 'admin.order.bank_transfer_confirmed' and target = 'order:'||:'order_e'), 'amount_mismatch_reason_recorded_and_order_paid_in_full');
 -- 확정이 결제완료로 끝나지 않으면(구매자 계정 정지) 입금을 닫지 않는다. 메모가 비어도 실패 사유만 남는다.
 update public.profiles set suspended_at = now(), suspension_reason = 'TEST 무통장 메모 스모크 정지' where id = pg_temp.bt_id('user', 2);
 set local role authenticated;
@@ -181,10 +216,19 @@ select public.admin_change_order_address(pg_temp.bt_id('address', 3), :'order_a'
  (:'ctx2'::jsonb->'address')||'{"deliveryNote":"TEST 문 앞"}'::jsonb, '  TEST 11/27 고객 전화 요청  ', true) as receipt2 \gset
 select pg_temp.bt_assert(:'receipt2'::jsonb->>'reason' = 'TEST 11/27 고객 전화 요청'
  and public.admin_order_address_context(:'order_a')#>>'{history,0,reason}' = 'TEST 11/27 고객 전화 요청', 'address_changed_with_reason');
+-- 고객 동의 값은 검사하지 않는다. false로 불러도 바뀌고, 감사 기록에는 넘어온 값이 그대로 남는다(아래 단언).
+select public.admin_order_address_context(:'order_a') as ctx3 \gset
+select public.admin_change_order_address(pg_temp.bt_id('address', 4), :'order_a', (:'ctx3'::jsonb->>'revision')::integer,
+ (:'ctx3'::jsonb->'address')||'{"deliveryNote":"TEST 경비실"}'::jsonb, '', false) as receipt3 \gset
+select pg_temp.bt_assert(:'receipt3'::jsonb->>'reason' = '' and :'receipt3'::jsonb#>>'{address,deliveryNote}' = 'TEST 경비실', 'address_changed_without_agreement_flag');
 reset role;
-select pg_temp.bt_assert((select count(*) = 2 and bool_and(diff->>'customerAgreed' = 'true' and diff->>'agreementParty' = 'buyer' and diff->>'shippingFeeUnchanged' = 'true'
+select pg_temp.bt_assert((select count(*) = 3 and bool_and(diff ? 'customerAgreed' and diff->>'agreementParty' = 'buyer' and diff->>'shippingFeeUnchanged' = 'true'
     and not (diff ? 'reason')) from public.audit_log where action = 'admin.order.address_changed' and target = 'order:'||:'order_a')
- and (select array_agg(reason order by created_at) = array['', 'TEST 11/27 고객 전화 요청'] from private.order_address_changes where order_id = :'order_a')
+ -- 고객 동의 값은 넘어온 그대로다: 값 없이 부른 1번은 null, true로 부른 3번은 true, false로 부른 4번은 false.
+ and (select diff->'customerAgreed' = 'null'::jsonb from public.audit_log where id = pg_temp.bt_id('address', 1))
+ and (select diff->'customerAgreed' = 'true'::jsonb from public.audit_log where id = pg_temp.bt_id('address', 3))
+ and (select diff->'customerAgreed' = 'false'::jsonb from public.audit_log where id = pg_temp.bt_id('address', 4))
+ and (select array_agg(reason order by created_at) = array['', 'TEST 11/27 고객 전화 요청', ''] from private.order_address_changes where order_id = :'order_a')
  and not exists(select 1 from bt_money_before b join public.orders o using (id)
    where (b.total, b.shipping_fee, b.discount_total, b.store_credit_total) is distinct from (o.total, o.shipping_fee, o.discount_total, o.store_credit_total)),
  'address_change_audited_and_money_unchanged');

@@ -3,6 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import {
   ADMIN_UNPAID_MEMO_MAX,
+  ADMIN_UNPAID_MEMO_MIN,
+  BANK_DEPOSIT_MISMATCH_REASON_LABEL,
   adminUnpaidAttemptStateLabel,
   normalizeAdminUnpaidOptionalNote,
   normalizeAdminUnpaidReason,
@@ -202,10 +204,15 @@ export async function cancelUnpaidBankTransferOrderAction(
  *
  * 확정은 admin_confirm_bank_deposit → admin_confirm_bank_transfer_deposit →
  * finalize_goods_payment_attempt로 이어진다. 자동 확정은 없다 — 매칭은 제안이고,
- * 마지막 클릭은 사람이 한다(ADR-0007). 확정 근거는 연결한 입금 내역 줄이다(메모를 따로 받지 않는다).
+ * 마지막 클릭은 사람이 한다(ADR-0007). 입금액이 주문 금액과 같으면 확정 근거는 연결한 입금 내역 줄이다(메모를 따로 받지 않는다).
+ * 금액이 다르면 '금액이 다른 이유'가 있어야 한다 — 두 금액을 대조해 이유를 요구하는 것은 DB(admin_confirm_bank_deposit)이고,
+ * 화면은 같은 기준으로 그 칸을 미리 보인다. 여기서는 금액을 따로 읽어 다시 대조하지 않고(판정이 두 곳으로 갈라지지 않게),
+ * DB가 그 이유로 거절하면 무엇을 적어야 하는지 알린다.
  */
 const DEPOSIT_CONFIRM_FAILED = '입금 내역을 확정하지 못했습니다. 목록을 새로고침해 입금과 주문 상태를 확인한 뒤 다시 시도해주세요.';
 const DEPOSIT_IGNORE_FAILED = '입금 내역을 보류하지 못했습니다. 목록을 새로고침해 입금 상태를 확인한 뒤 다시 시도해주세요.';
+/** 입금액이 주문 금액과 다른데 이유가 없거나 짧을 때. 칸이 안 보이는 낡은 화면이면 새로고침하면 칸이 열린다. */
+const DEPOSIT_MISMATCH_REASON_REQUIRED = `입금액이 주문 금액과 달라 "${BANK_DEPOSIT_MISMATCH_REASON_LABEL}"를 ${ADMIN_UNPAID_MEMO_MIN}자 이상 ${ADMIN_UNPAID_MEMO_MAX}자 이하로 적어야 확정됩니다. 칸이 보이지 않으면 목록을 새로고침해주세요.`;
 
 function depositErrorMessage(message: string | null | undefined, fallback: string) {
   const value = (message ?? '').toLowerCase();
@@ -216,6 +223,8 @@ function depositErrorMessage(message: string | null | undefined, fallback: strin
     return '이미 처리된 입금이라 보류할 수 없습니다.';
   }
   if (value.includes('deposit_not_found')) return '입금 내역을 찾을 수 없습니다.';
+  /* 입금 내역 연결에서 이 거절은 금액이 다른데 이유가 없거나 5자보다 짧을 때 난다(200자 초과는 아래 액션이 먼저 막는다). */
+  if (value.includes('invalid deposit memo')) return DEPOSIT_MISMATCH_REASON_REQUIRED;
   return rpcErrorMessage(message, fallback);
 }
 
@@ -230,8 +239,9 @@ export async function confirmBankDepositAction(
   const orderId = String(formData.get('orderId') ?? '').trim();
   if (!depositId || !orderId) return { error: '입금과 주문을 함께 선택해주세요.' };
 
-  /* 메모는 받지 않는다(2026-11-27). 입금 내역 줄(입금자명·금액·입금 시각)이 증빙이라, 메모가 비면 DB가 그 줄로 확인 메모를 만든다. */
-  const memo = normalizeAdminUnpaidOptionalNote(formData.get('memo'), `메모는 ${ADMIN_UNPAID_MEMO_MAX}자 안으로 적어주세요.`);
+  /* 금액이 같은 입금은 메모 없이 온다 — 입금 내역 줄(입금자명·금액·입금 시각)이 증빙이라 DB가 그 줄로 확인 메모를 만든다.
+     금액이 다른 입금은 화면이 '금액이 다른 이유'를 이 칸(memo)으로 보내고, 5자 이상인지는 DB가 금액을 대조해 판정한다. */
+  const memo = normalizeAdminUnpaidOptionalNote(formData.get('memo'), `"${BANK_DEPOSIT_MISMATCH_REASON_LABEL}"는 ${ADMIN_UNPAID_MEMO_MAX}자 안으로 적어주세요.`);
   if (!memo.ok) return { error: memo.error };
 
   const supabase = await createClient();

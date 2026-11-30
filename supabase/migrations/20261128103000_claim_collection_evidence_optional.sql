@@ -18,6 +18,14 @@
 --     금액만 있고 비용 유형이 없는 저장은 전처럼 invalid_claim_operational_fee로 거절한다. 메모 필수 검사가 그 경우를 함께 걸러 왔으므로,
 --     검사를 빼면서 같은 줄에 '비용 유형 없음'을 적었다(없으면 그 입력이 표 제약 오류로 바뀐다). 받는 입력의 범위는 메모·근거 말고는 같다.
 --   - 그래서 글자 수 하한만 1 → 0으로 바꾼다(CHECK 6개). 나머지 조건은 식 그대로다. 기존 줄은 모두 새 식을 만족한다.
+--     제약 이름은 모두 migration 이력의 생성 문에서 온 것이다. 이름을 적어 만든 것 4개:
+--     order_claim_reshipment_delivery_evidence(20260909004810), order_claim_operational_fee_note_check·order_claim_operational_fee_evidence_check
+--     (20260910083942), order_claim_reshipments_delivery_check(20261112210100). 이름 없이 열에 붙여 만든 것 2개는 Postgres의 자동 이름
+--     (<표>_<열>_check)이다: order_claim_collections_evidence_check(20260909001505의 create table),
+--     order_claim_collection_bundles_evidence_check(20261113000100의 create table). 뒤 migration이 이름을 바꾸거나 다시 만든 적은 없다.
+--     이름이 다르면 drop constraint가 실패해 migration 전체가 멈춘다 — if exists를 쓰지 않는 것은 옛 제약이 남은 채 새 제약만 더해지지 않게 하려는 것이다.
+--   - CHECK를 바꾸는 순서는 부모 먼저(요청 → 배송 건 회수 행 → 회수 묶음 → 재출고 기록)다. 클레임 처리 함수들이 줄을 잠그는 방향과 같아야
+--     배포 순간의 처리와 교착하지 않는다(이유는 아래 CHECK 구간의 주석).
 --   - 같은 요청의 재전송 판정(저장된 근거 = 보낸 근거)은 ''끼리도 그대로 맞는다: 같은 빈 근거는 멱등, 다른 근거는 충돌.
 --
 -- 읽기 조회
@@ -373,26 +381,12 @@ begin
 end $function$;
 
 -- CHECK 6개: 글자 수 하한만 0으로(나머지 식은 지금 제약 그대로). 표마다 한 문장으로 바꿔 한 번만 검사한다.
-alter table public.order_claim_collection_bundles
-  drop constraint order_claim_collection_bundles_evidence_check,
-  add constraint order_claim_collection_bundles_evidence_check check (
-    evidence is null or (evidence = btrim(evidence) and char_length(evidence) between 0 and 500
-      and translate(evidence, E'\n\r\t', '') !~ '[[:cntrl:]]'));
-
-alter table public.order_claim_collections
-  drop constraint order_claim_collections_evidence_check,
-  add constraint order_claim_collections_evidence_check check (
-    evidence is null or (evidence = btrim(evidence) and char_length(evidence) between 0 and 500
-      and translate(evidence, E'\n\r\t', '') !~ '[[:cntrl:]]'));
-
-alter table public.order_claim_reshipments
-  drop constraint order_claim_reshipments_delivery_check,
-  add constraint order_claim_reshipments_delivery_check check (
-    (delivered_at is null and delivered_by is null and delivery_evidence is null)
-    or (delivered_at is not null and delivered_by is not null and delivered_at >= reshipped_at
-      and delivery_evidence = btrim(delivery_evidence) and char_length(delivery_evidence) between 0 and 500
-      and translate(delivery_evidence, E'\n\r\t', '') !~ '[[:cntrl:]]'));
-
+-- 순서는 부모 먼저다: 요청(order_cancellation_requests) → 배송 건 회수 행(order_claim_collections) → 회수 묶음(order_claim_collection_bundles)
+-- → 재출고 기록(order_claim_reshipments). 클레임을 처리하는 함수들이 줄을 잠그는 순서(주문 → 배송 건 → 요청 → 회수 행 → 묶음,
+-- 주문 → 요청 → 재출고 기록)와 같은 방향이다. 요청 표를 먼저 잡으므로, 요청부터 읽는 처리(대부분)는 이 migration을 기다리거나
+-- 이 migration이 그 처리를 기다릴 뿐 서로 물고 멈추지 않는다. 묶음부터 바꾸는 순서는 요청을 읽고 회수 행을 읽으려는 처리를
+-- 교착으로 실패시킬 수 있다(2026-11-30 리뷰에서 두 세션으로 재현). 재출고 기록이나 묶음을 요청보다 먼저 읽는 몇몇 조회는
+-- 요청부터 읽는 처리와 방향이 반대라 순서만으로는 겹침을 없앨 수 없다 — 그쪽은 표 검사가 도는 몇 ms의 창만 남는다.
 alter table public.order_cancellation_requests
   drop constraint order_claim_reshipment_delivery_evidence,
   add constraint order_claim_reshipment_delivery_evidence check (
@@ -411,6 +405,26 @@ alter table public.order_cancellation_requests
   add constraint order_claim_operational_fee_evidence_check check (
     operational_fee_evidence is null or (char_length(operational_fee_evidence) between 0 and 1000
       and not private.has_disallowed_shipping_notice_control(operational_fee_evidence)));
+
+alter table public.order_claim_collections
+  drop constraint order_claim_collections_evidence_check,
+  add constraint order_claim_collections_evidence_check check (
+    evidence is null or (evidence = btrim(evidence) and char_length(evidence) between 0 and 500
+      and translate(evidence, E'\n\r\t', '') !~ '[[:cntrl:]]'));
+
+alter table public.order_claim_collection_bundles
+  drop constraint order_claim_collection_bundles_evidence_check,
+  add constraint order_claim_collection_bundles_evidence_check check (
+    evidence is null or (evidence = btrim(evidence) and char_length(evidence) between 0 and 500
+      and translate(evidence, E'\n\r\t', '') !~ '[[:cntrl:]]'));
+
+alter table public.order_claim_reshipments
+  drop constraint order_claim_reshipments_delivery_check,
+  add constraint order_claim_reshipments_delivery_check check (
+    (delivered_at is null and delivered_by is null and delivery_evidence is null)
+    or (delivered_at is not null and delivered_by is not null and delivered_at >= reshipped_at
+      and delivery_evidence = btrim(delivery_evidence) and char_length(delivery_evidence) between 0 and 500
+      and translate(delivery_evidence, E'\n\r\t', '') !~ '[[:cntrl:]]'));
 
 -- 같은 시그니처를 다시 정의해 실행 권한은 그대로지만, 봉인을 한 번 더 적어 둔다.
 -- 회수 확인 본체는 공개 함수만 부른다(실행 권한 없음). 나머지 5개는 authenticated만 실행한다.
