@@ -35,7 +35,7 @@ import {ORDER_DELAY_STATUS_LABELS} from '@/lib/admin/order-delay-notices';
 import {ShipmentExtraTrackingsButton} from '@/components/admin/ShipmentExtraTrackingsPanel';
 import {ShipmentStatusRevertButton} from '@/components/admin/ShipmentStatusRevertButton';
 import {SHIPMENT_REVERT_EMAIL_SENDING,shipmentRevertKind} from '@/lib/admin/shipment-revert';
-import {SHIPMENT_DELIVERED_BY_LABELS,trackingProgressLabel,type ShipmentTrackingSummary} from '@/lib/admin/shipment-tracking';
+import {SHIPMENT_DELIVERED_BY_LABELS,SHIPMENT_TRACKING_ATTENTION_LABELS,trackingProgressLabel,type ShipmentTrackingSummary} from '@/lib/admin/shipment-tracking';
 import {ChevronDown,Info,PackageCheck,TimerOff,Truck} from 'lucide-react';
 import type {ReactNode} from 'react';
 /* 발주확인·발송관리와 배송현황 — 템플릿 룩(ADR-0028). 조회 조건·처리 단계·열 구성·처리 순서는 그대로이고 셀 보조 줄은 유틸리티다.
@@ -75,7 +75,9 @@ function TrackingExtras({summary,carriers,autoDelivery}:{summary:ShipmentTrackin
   {summary.extraTrackings.map(extra=>{const shown=orderShipment(carriers,extra.carrier,extra.trackingNumber);const label=`추가 ${shown?.carrierLabel??extra.carrier} ${extra.trackingNumber}`;
    return shown?<a key={extra.id} className={`${CELL_LINK} text-xs tabular-nums whitespace-nowrap`} href={shown.trackingUrl} target="_blank" rel="noreferrer noopener">{label}</a>:<span key={extra.id} className={`${CELL_NOTE} tabular-nums whitespace-nowrap`}>{label}</span>;})}
   {autoDelivery&&summary.deliveredBy?<AdminStatusBadge tone={statusTone('shipmentDeliveredBy',summary.deliveredBy)}>{SHIPMENT_DELIVERED_BY_LABELS[summary.deliveredBy]}</AdminStatusBadge>:null}
+  {progress?.attention?<AdminStatusBadge tone={statusTone('trackingAttention',progress.attention)}>{SHIPMENT_TRACKING_ATTENTION_LABELS[progress.attention]}</AdminStatusBadge>:null}
   {progress?<small className={`${CELL_NOTE} tabular-nums`} data-tracking-progress="">{trackingProgressLabel(progress)}</small>:null}
+  {progress?.latestEventAt&&(progress.latestLocation||progress.latestDescription)?<small className={`${CELL_NOTE} tabular-nums`} data-tracking-latest="">{formatOrderDateTime(progress.latestEventAt)} {[progress.latestLocation,progress.latestDescription].filter(Boolean).join(' · ')}</small>:null}
   {progress?.held?<AdminStatusBadge tone="warning">자동 배송완료 보류</AdminStatusBadge>:null}
  </>;
 }

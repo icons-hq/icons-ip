@@ -9,6 +9,13 @@ describe('배송현황 추가 운송장·추적 표시 응답', () => {
     expect(parseShipmentTrackingSummaries({ autoDelivery: true, shipments: { a: { extraTrackings: [extra], deliveredBy: 'tracking', tracking: null }, b: { extraTrackings: [], deliveredBy: null, tracking: progress } } }, ['a', 'b']))
       .toEqual({ autoDelivery: true, shipments: { a: { extraTrackings: [extra], deliveredBy: 'tracking', tracking: null }, b: { extraTrackings: [], deliveredBy: null, tracking: progress } } });
   });
+  it('최근 기록의 지점·내용과 마지막 조회 시각, 확인할 일을 읽고 모르는 확인할 일은 비운다', () => {
+    const detailed = { ...progress, latestEventAt: '2026-11-12T03:00:00Z', latestLocation: ' 부천우체국 ', latestDescription: '배달준비', checkedAt: '2026-11-12T04:00:00Z', attention: 'no_record' };
+    expect(parseShipmentTrackingSummaries({ autoDelivery: true, shipments: { a: { extraTrackings: [], deliveredBy: null, tracking: detailed } } }, ['a'])?.shipments.a.tracking)
+      .toEqual({ ...progress, latestEventAt: '2026-11-12T03:00:00Z', latestLocation: '부천우체국', latestDescription: '배달준비', checkedAt: '2026-11-12T04:00:00Z', attention: 'no_record' });
+    expect(parseShipmentTrackingSummaries({ autoDelivery: true, shipments: { a: { extraTrackings: [], deliveredBy: null, tracking: { ...detailed, attention: 'lost_in_space' } } } }, ['a'])?.shipments.a.tracking?.attention)
+      .toBeNull();
+  });
   it('스위치가 꺼져 있으면 추가 운송장만 남기고 추적 값은 실려 와도 비운다', () => {
     expect(parseShipmentTrackingSummaries({ autoDelivery: false, shipments: { a: { extraTrackings: [extra], deliveredBy: 'manual', tracking: progress } } }, ['a']))
       .toEqual({ autoDelivery: false, shipments: { a: { extraTrackings: [extra], deliveredBy: null, tracking: null } } });

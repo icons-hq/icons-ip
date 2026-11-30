@@ -466,6 +466,6 @@ export async function loadOrderDetail(userId: string, orderId: string): Promise<
         }
       : null,
     /* 고객은 배송 건 품목의 랜덤 배정 행을 읽지 못한다 — 합친 줄을 my_order_items 의 배송 건에 붙인다. */
-    shipments: attachRandomItemsToShipments(await loadOrderShipments(supabase, [orderId], await getShippingCarrierRegistry()), itemsResult.data ?? []),
+    shipments: attachRandomItemsToShipments(await loadOrderShipments(supabase, [orderId], await getShippingCarrierRegistry(), { tracking: true }), itemsResult.data ?? []),
   };
 }

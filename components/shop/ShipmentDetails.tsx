@@ -5,6 +5,7 @@ import { goodsShipDateLabel } from '@/lib/goods-preorders';
 import { DELIVERY_METHOD_LABELS, deliveryFeeRuleNote, deliveryStatusLabel } from '@/lib/shipment-delivery';
 import { adminDeliveryStatusLabel, adminShipmentStatusLabel } from '@/lib/admin/shipment-status-labels';
 import { ShipmentReceiptConfirmation } from './ShipmentReceiptConfirmation';
+import { ShipmentTrackingTimeline } from './ShipmentTrackingTimeline';
 import type { GoodsTransactionShippingGroup } from '@/lib/goods-transaction';
 import { ShippingChargeDetailsDisplay } from './ShippingChargeDetailsDisplay';
 import { shipmentGroupLabel } from '@/lib/fulfillment';
@@ -32,6 +33,11 @@ export function ShipmentDetails({ shipments, items = [], admin = false, transact
      고객은 택배 배송 건의 택배사로 부르고, 택배사를 모르면 '배송 묶음 N'이다(R26).
      어드민은 출고지별로 처리하므로 이름을 그대로 본다. */
   const carriers = shipments.map(shipment => ({ carrierLabel: shipment.delivery === undefined || shipment.delivery?.method === 'parcel' ? shipment.carrierLabel : null }));
+  /* 추적 진행의 상자 이름에 쓰는 택배사 이름(대표·추가 운송장이 이미 들고 있는 이름). */
+  const carrierLabels: Record<string, string> = Object.fromEntries(shipments.flatMap(shipment => [
+    ...(shipment.carrier && shipment.carrierLabel ? [[shipment.carrier, shipment.carrierLabel] as const] : []),
+    ...(shipment.extraTrackings ?? []).map(extra => [extra.carrier, extra.carrierLabel] as const),
+  ]));
   return <div aria-label="배송 건별 정보" role="group">{shipments.map((shipment, index) => {
     const groupName = admin ? shipment.originName : shipmentGroupLabel(carriers, index);
     const candidates = transactionShipping?.filter(group => group.originId === shipment.originId) ?? [];
@@ -72,6 +78,9 @@ export function ShipmentDetails({ shipments, items = [], admin = false, transact
       {shipment.shippedAt && shipment.delivery?.method !== 'digital' ? <div><dt>발송일시</dt><dd><time dateTime={shipment.shippedAt}>{formatOrderDateTime(shipment.shippedAt)}</time></dd></div> : null}
       {shipment.deliveredAt ? <div><dt>{shipment.delivery?.method === 'digital' ? '파일 제공 시작일시' : '배송 완료일시'}</dt><dd><time dateTime={shipment.deliveredAt}>{formatOrderDateTime(shipment.deliveredAt)}</time></dd></div> : null}
     </dl>
+    {/* 택배 추적 진행(택배사 기록). 추적이 켜져 있고 택배 배송 중·완료인 배송 건만 값이 온다. */}
+    {shipment.tracking && (shipment.delivery === undefined || shipment.delivery?.method === 'parcel')
+      ? <ShipmentTrackingTimeline timeline={shipment.tracking} admin={admin} carrierLabel={carrier => carrierLabels[carrier] ?? carrier} /> : null}
     {shipment.chargeDetails ? <ShippingChargeDetailsDisplay details={shipment.chargeDetails} names={names} admin={admin} /> : null}
     {shipment.delivery?.policy ? <div className="col" style={{ gap: 8, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
       <p style={{ margin: 0 }}><strong>인계 안내</strong><br />{shipment.delivery.policy.handoffLocation}<br />{shipment.delivery.policy.handoffInstructions}</p>

@@ -2,31 +2,65 @@
 
 [ADR-0033](../adr/0033-shipment-extra-trackings-auto-delivery.md)의 택배 추적 자동 배송완료는 **DB 스위치를 끈 채 배포**한다(`20261112230100_delivery_tracking_auto_delivery`). 꺼져 있는 동안 `/api/cron/delivery-tracking`(10분마다)은 스위치를 한 번 읽고 끝나며, 외부 추적 서비스를 부르지 않고 배송 상태·화면을 바꾸지 않는다. 배송현황의 "자동 확인·수동 처리"와 추적 진행 표시도 그리지 않는다. 배송 건 추가 운송장(QNA-019)은 스위치와 관계없이 동작한다.
 
+## 추적 서비스(2026-11-30)
+
+운영 어댑터는 `router` 하나다(`lib/fulfillment/tracking/adapter.server.ts`). 택배사마다 조회 경로를 고른다.
+
+| 택배사 | 조회 경로 | 변경 알림(웹훅) | 비용·가입 |
+|---|---|---|---|
+| 우체국택배(`epost`) | `EPOST_OPENAPI_SERVICE_KEY`가 있으면 우정사업본부 공공데이터 OpenAPI "우체국 종적 조회(통합배송조회)"(data.go.kr 15035122), 없으면 Delivery Tracker | 공식 API는 없음(주기 조회) | 무료, data.go.kr 활용신청 자동승인. 개발계정 하루 10,000회 |
+| 한진택배(`hanjin`)·그 밖 | Delivery Tracker Cloud V2(`kr.hanjin` 등) | 있음 — 운송장 id만 오고 서명이 없어 받은 뒤 다시 조회한다 | Free는 키가 21일마다 만료돼 무인 운영에 맞지 않는다. Pro 월 $49.99(월 고유 운송장 1만 건, 초당 10회) |
+
+키가 없는 택배사의 운송장은 조회 오류 `carrier_unsupported`로 기록만 남고(다른 운송장이 조회 차례를 잃지 않게) cron 503으로 세지 않는다(응답의 `unsupported`).
+Delivery Tracker의 한진·우체국 조회는 택배사 웹 화면을 읽는 방식이라 택배사 화면이 바뀌면 일시 장애가 날 수 있다 — 그때 `failed`가 늘고, 우체국은 공식 키로 돌리면 된다.
+
+### env(서버 전용, `NEXT_PUBLIC_` 금지)
+
+- `DELIVERY_TRACKING_PROVIDER=router` — DB `provider`와 같아야 쓰인다.
+- `EPOST_OPENAPI_SERVICE_KEY` — data.go.kr 마이페이지의 일반 인증키(Decoding). 우체국택배만 조회한다.
+- `DELIVERY_TRACKER_CLIENT_ID`·`DELIVERY_TRACKER_CLIENT_SECRET` — console.tracker.delivery 프로젝트의 Credentials(Secret은 발급 때 한 번만 보인다).
+- `DELIVERY_TRACKING_WEBHOOK_SECRET` — 24자 이상 임의 값(예: `openssl rand -hex 24`). `SITE_URL`(https)과 함께 있으면 cron이 배송 중 운송장을 조회할 때마다
+  `${SITE_URL}/api/webhooks/delivery-tracking/<비밀값>`으로 Delivery Tracker 변경 알림을 48시간 만료로 등록·연장한다. 비밀값을 바꾸면 옛 주소 알림은 404로 버려지고 다음 조회 때 새 주소로 다시 등록된다.
+
+### 변경 알림 처리
+
+알림 본문(`{carrierId, trackingNumber}`)은 믿지 않는다. 주소의 비밀값이 맞고, DB(`service_delivery_tracking_due`)가 "배송 중 택배의 대표·추가 운송장, 최근 30일 발송, 1분 안에 조회하지 않음"이라고 답할 때만 응답(202) 뒤에 그 운송장을 다시 조회해 기록하고 배송완료를 판정한다. 모르는 운송장·형식이 틀린 본문도 202다(2xx가 아니면 만료 때까지 재전송된다).
+
+### 화면·알림(스위치가 켜진 때만)
+
+- 고객 주문 상세: 배송 건마다 "배송 진행"(상품 인수 · 이동 중 · 배송 출발 · 배송 완료 네 단계, 최근 기록 한 줄, 펼치는 전체 기록, 택배사 기록 확인 시각). 여러 상자는 상자마다. 모든 배송 중 택배 배송 건이 배송 출발이면 머리말이 "오늘 도착 예정이에요"다. [배송조회] 링크는 그대로다.
+- 고객 앱 알림: 기준 시각 이후 '배송 출발'이 새로 기록되면 배송 건당 한 번 "오늘 도착 예정이에요"(`order_out_for_delivery`). 같은 기록에 배달완료가 함께 오거나 18시간보다 오래된 배송 출발은 보내지 않는다. 배송완료 알림("배송이 완료됐어요")은 지금처럼 주문 상태 트리거가 보낸다.
+- 운영자 주문 상세: 같은 배송 진행과 배송 중 택배 배송 건의 [택배사 기록 다시 확인](출고 권한, 1분 안에 조회한 운송장은 다시 묻지 않음 — 모두 도착했으면 그 자리에서 배송완료).
+- 배송현황 배송중 탭: 최근 기록(시각·지점·내용)과 '배송 확인 필요' 배지 — 반송 기록 / 배송 이상 기록(배달 실패·수령 대기 포함) / 택배사 기록 없음 · 운송장 확인(발송 등록 2일이 지나도록 기록 없음, 운송장 오기·미집화 의심) / 이동 기록 멈춤(마지막 이동 4일 넘게 그대로).
+- 운영 알림 요약 메일(시스템 범주): '배송 확인 필요 n건'을 새 건이 생길 때 한 번 올린다.
+- 처리 내용에 섞여 오는 수령인 이름("수령인:김*주님")·휴대폰 번호는 저장 전에 지운다.
+
 ## 켜기 전 사람 게이트
 
-1. 추적 서비스 선정과 계약, API 키(유료). 한진택배·우체국택배 지원과 조회 한도를 확인한다.
-2. 추적 서비스에 운송장번호를 넘기는 개인정보 처리위탁 검토와 처리방침 고지.
+1. 추적 서비스 가입·키. 우체국만 먼저 켤 때는 data.go.kr "우체국 종적 조회(통합배송조회)" 활용신청(무료, 자동승인)만으로 된다. 한진까지 켜려면 Delivery Tracker Pro 구독과 Credentials 발급.
+2. 개인정보 처리방침. 우체국 공식 API는 이미 적힌 수탁자(우체국택배)에게 번호를 다시 묻는 것이라 바꿀 것이 없다. Delivery Tracker를 쓰면 운송장번호를 넘기는 새 수탁자이므로 처리방침 제5조(위탁) 표에 법인명·업무("택배 배송 조회")를 더하고 시행 7일 전에 공지한다(법인명은 지어내지 않는다 — 가입 화면·약관에서 확인).
 3. 자동 판정 오류 정정 정책 승인 — 문앞 배송 분실·오배송처럼 추적이 "배달완료"인데 고객이 받지 못한 경우 배송완료(=청약철회·자동 구매확정 기산)를 언제 되돌릴지(고객 미수령 신고 기준·확인 절차·연락). 정정 도구는 2026-11-19부터 있다([ADR-0045](../adr/0045-shipment-status-revert-and-arrival-time.md)): 판매 관리 권한 운영자가 배송현황 행·주문 상세의 [배송완료 되돌리기]로 배송 중으로 되돌리고(사유·감사, 구매확정 기한 행은 지워져 다시 배송완료할 때 새로 잡힘), 되돌린 배송 건은 같은 발송 동안 자동 배송완료가 다시 완료하지 않아 사람이 실제 도착 일시로 처리한다. 구매확정·리뷰·클레임이 생긴 뒤에는 되돌리지 않고 구매확정 보류 중이면 보류를 먼저 해제해야 하므로, 그 경우의 처리(반품·교환 접수, 보류 해제·재보류 등)도 정책에 적는다.
-4. 그 서비스의 어댑터 구현(`lib/fulfillment/tracking/adapter.server.ts`의 `PROVIDERS`에 등록). 서비스 응답을 `TrackingEvent`로 정규화하고(상태: 집화 접수·이동 중·배송 출발·배달 완료·배송 이상·반송·확인 중), 수령인 이름·전화 같은 개인정보는 `raw`에 남기지 않는다. 택배사 코드는 ICONS 레지스트리 코드(`hanjin`·`epost`)를 서비스 코드로 바꾼다.
+4. (구현됨, 2026-11-30) `router` 어댑터 — 우체국 공식 OpenAPI·Delivery Tracker. 새 택배사는 `DELIVERY_TRACKER_CARRIERS`에 한 줄 더한다. 공식 OpenAPI는 키가 생기면 첫 조회 결과(우체국 운송장 하나)를 운영 화면에서 눈으로 확인한다 — 응답 칸 이름은 공개 문서 기준으로 읽었고 실제 응답으로는 아직 확인하지 않았다.
 
 ## 켜는 순서
 
 1. 어댑터가 든 변경을 main에 배포하고 `deploy-supabase`·`deploy-vercel`이 모두 성공했는지 확인한다.
-2. Vercel production env에 `DELIVERY_TRACKING_PROVIDER`(서비스 이름, 예: `sweettracker`), `DELIVERY_TRACKING_API_URL`, `DELIVERY_TRACKING_API_KEY`를 넣는다. 서버 전용 값이며 `NEXT_PUBLIC_` 접두어를 붙이지 않는다. env만으로는 아무것도 켜지지 않는다.
+2. Vercel production env에 위 "env"의 값(`DELIVERY_TRACKING_PROVIDER=router`와 쓰는 서비스의 키, 웹훅 비밀값)을 넣고 다시 배포한다. env만으로는 아무것도 켜지지 않는다.
 3. 후속 migration(별도 PR)으로 DB 스위치를 켠다. 변경은 감사 기록 `system.delivery_tracking.settings_changed`에 남는다.
 
    ```sql
    begin;
    update private.delivery_tracking_settings
-      set auto_delivery_enabled = true, provider = '<서비스 이름>', enabled_at = clock_timestamp(), updated_at = clock_timestamp()
+      set auto_delivery_enabled = true, provider = 'router', poll_interval_minutes = 60, enabled_at = clock_timestamp(), updated_at = clock_timestamp()
     where singleton and not auto_delivery_enabled;
    commit;
    ```
 
-   조회 간격(기본 120분, 10~1440)은 같은 표의 `poll_interval_minutes`다.
+   조회 간격(기본 120분, 10~1440)은 같은 표의 `poll_interval_minutes`다. 우체국 공식 API는 변경 알림이 없으므로 60분을 권한다. 한 회차(10분)에 40개까지 조회하므로 시간당 최대 240개 — 배송 중 운송장이 조회 간격 × 4개(60분이면 240개)를 넘으면 간격을 늘리거나 회차 상한(`targetLimit`)을 올린다.
 4. 켠 뒤 다음 cron 응답이 200이고 `polled`가 늘어나는지 확인한다. 503이면 응답의 칸으로 원인을 가른다(응답에는 건수와 코드만 있고 운송장번호·오류 본문은 없다).
    - `unavailable`: env 이름이 DB `provider`와 다르거나(`provider_mismatch`) 비어 있다(`provider_missing`).
-   - `failed`: 조회 실패 — 서비스 한도·키를 본다.
+   - `failed`: 조회 실패 — 서비스 한도·키를 본다(`shipment_tracking_polls.last_error_code`: `delivery_tracker_*`·`epost_openapi_key`·`epost_openapi_quota` 등).
+   - `unsupported`(200에서도 나온다): 키가 없거나 서비스가 모르는 택배사의 운송장 수. 우체국 키만 넣었다면 한진 운송장이 여기에 센다.
    - `invalid`: DB가 형식이 틀렸다고 본 운송장 결과 수 — 어댑터 정규화와 DB 기준이 어긋난 것이다. 그 운송장만 조회 오류(`shipment_tracking_polls.last_error_code = 'invalid_event'`)로 남고 같은 회차의 나머지는 기록·판정된다.
    - `failedStages`: 실패한 단계 이름(`targets` 대상 고르기, `record` 기록, `complete` 판정). 한 단계가 실패해도 다음 단계는 돈다 — 기록이 실패해도 이미 받은 이벤트의 판정은 한다. 같은 단계가 계속 실패하면 Supabase 로그에서 그 RPC 오류를 본다.
    - `skipped`(200에서도 나올 수 있다): 운영자 처리 등이 잠금을 쥐고 있어 다음 회차로 넘긴 묶음 수다. 실패가 아니다.
