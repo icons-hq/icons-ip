@@ -372,7 +372,7 @@ export function OrderDetail({
   const trackedShipping = order.shipments.filter(shipment => shipment.status === 'shipping' && shipment.tracking);
   if (order.status === 'shipping' && headerBase === orderStatusMeta(order.status) && trackedShipping.length
     && trackedShipping.length === order.shipments.filter(shipment => shipment.status === 'shipping').length
-    && trackedShipping.every(shipment => shipment.tracking && trackingArrivingToday(shipment.tracking, Date.now()))) {
+    && trackedShipping.every(shipment => shipment.tracking && trackingArrivingToday(shipment.tracking, at.getTime()))) {
     status.title = '오늘 도착 예정이에요';
     status.body = '상품이 배송 출발했어요. 오늘 중에 도착할 예정이에요.';
   }
