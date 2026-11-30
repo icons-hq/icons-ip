@@ -90,11 +90,24 @@ describe('발송관리 줄의 인계·수령 기록 — 확인창', () => {
     await submit(quick, 'quick_handoff', handoffValues);
     const alert = () => text(nodes(render(quick, 'quick_handoff')).find(node => node.props.role === 'alert')!);
     expect(alert()).toBe('저장됐는지 확인하지 못했습니다. 같은 내용으로 다시 누르면 두 번 저장되지 않습니다.');
-    mocks.record.mockResolvedValue({ ok: false, error: '담당자·시각·확인 내용을 모두 적어주세요. 수령 기록에는 고객이 보여 준 확인값 12자리도 필요합니다.' });
+    mocks.record.mockResolvedValue({ ok: false, error: '배송 업체·기사와 업체 연락처를 적어주세요. 담당자와 업체 이름은 100자, 연락처는 40자, 확인 내용은 2,000자까지입니다.' });
     await submit(quick, 'quick_handoff', handoffValues);
-    expect(alert()).toBe('담당자·시각·확인 내용을 모두 적어주세요. 수령 기록에는 고객이 보여 준 확인값 12자리도 필요합니다.');
+    expect(alert()).toBe('배송 업체·기사와 업체 연락처를 적어주세요. 담당자와 업체 이름은 100자, 연락처는 40자, 확인 내용은 2,000자까지입니다.');
     /* 같은 처리 번호로 다시 보낸다 — 앞의 것이 저장됐어도 두 번 저장되지 않는다. */
     expect(mocks.record.mock.calls.map(call => entries(call[0]).operationId)).toEqual([OPERATION_A, OPERATION_A]);
+  });
+
+  it('담당자·확인 내용을 비운 채로도 확인창을 거쳐 그대로 보낸다 — 두 칸은 필수가 아니다', async () => {
+    mocks.record.mockResolvedValue({ ok: true, message: '인계를 기록하고 배송중으로 바꿨습니다.' });
+    const blank = { ...handoffValues, operatorName: '', handoffReference: '' };
+    await submit(quick, 'quick_handoff', blank);
+    expect(confirms).toHaveLength(1);
+    expect(mocks.record).toHaveBeenCalledTimes(1);
+    expect(entries(mocks.record.mock.calls[0][0])).toMatchObject({ ...blank, operationId: OPERATION_A });
+    const tree = nodes(render(quick, 'quick_handoff'));
+    const required = (name: string) => tree.find(node => node.props.name === name)!.props.required;
+    expect([required('operatorName'), required('handoffReference')]).toEqual([undefined, undefined]);
+    expect([required('providerName'), required('providerPhone'), required('occurredAt')]).toEqual([true, true, true]);
   });
 
   it('시각 칸의 처음 값은 지금(분 단위)이고 [현재 시각 입력] 버튼은 없다', () => {

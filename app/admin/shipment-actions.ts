@@ -243,13 +243,16 @@ function dispatchRequest(input:unknown):DispatchDeliveryRequest|null{
  if(handoff!==null){
   if(typeof handoff!=='object'||!DISPATCH_HANDOFF_METHODS.includes(method as DispatchMethod))return null;
   const fields=handoff as Record<string,unknown>;const keys=['operatorName','providerName','providerPhone','handoffReference','occurredAt'] as const;
-  if(Object.keys(fields).some(key=>!(keys as readonly string[]).includes(key))||keys.some(key=>typeof fields[key]!=='string'||!(fields[key] as string).trim())||!INSTANT.test(String(fields.occurredAt)))return null;
-  evidence=Object.fromEntries(keys.map(key=>[key,(fields[key] as string).trim()])) as unknown as DispatchHandoffInput;
+  /* 인계한 담당자·인계 확인 내용은 선택이다(migration 20261128101000). 없거나 빈 글이면 싣지 않는다. 배송 업체·기사, 업체 연락처, 인계 시각은 필수다. */
+  const optional:readonly string[]=['operatorName','handoffReference'];
+  const blank=(key:string)=>fields[key]==null||(typeof fields[key]==='string'&&!(fields[key] as string).trim());
+  if(Object.keys(fields).some(key=>!(keys as readonly string[]).includes(key))||keys.some(key=>optional.includes(key)&&blank(key)?false:typeof fields[key]!=='string'||blank(key))||!INSTANT.test(String(fields.occurredAt)))return null;
+  evidence=Object.fromEntries(keys.filter(key=>!blank(key)).map(key=>[key,(fields[key] as string).trim()])) as unknown as DispatchHandoffInput;
  }
  return {targets:parsed,method:method as DispatchMethod,reason:reason.trim(),handoff:evidence,operationId:operationId.toLowerCase()};
 }
 /**
- * 고른 배송 건에 방법을 적용하고, 퀵·직접배송·화물배송이면 실제 인계 근거까지 남긴다. 배송비·결제 금액은
+ * 고른 배송 건에 방법을 적용하고, 퀵·직접배송·화물배송이면 실제 인계 기록(배송 업체·연락처·시각, 담당자·확인 내용은 선택)까지 남긴다. 배송비·결제 금액은
  * 그대로이고, 고객이 고른 방법과 다르면 사유가 필요하다. 배송 건마다 결과를 돌려준다.
  */
 export async function applyDispatchDeliveryAction(input:unknown):Promise<{ok:true;receipt:DispatchDeliveryReceipt}|{ok:false;error:string}>{

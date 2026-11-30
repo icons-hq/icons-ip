@@ -11,21 +11,14 @@ import { useClaimPreviewBusy } from '@/components/orders/claim-preview-busy';
 /* 아래 셋은 운영자 분기(operator)만 쓴다. 고객 화면의 글자와 동작은 이 값들에 닿지 않는다. */
 import { adminConfirm } from '@/lib/admin/confirm';
 import { SAVE_CHECK_LABEL, SAVE_UNKNOWN_MESSAGE } from '@/lib/admin/goods-template-save';
-import { CLAIM_FEE_ACTION_INPUT_ERROR, CLAIM_FEE_ISSUE_LABEL, CLAIM_FEE_LIST_LABEL, CLAIM_FEE_MODE_LABELS, CLAIM_FEE_PAYER_LABEL, CLAIM_FEE_PAYER_LABELS, CLAIM_FEE_SETTINGS_LABEL, CLAIM_FEES_PATH, adminClaimFeeErrorCopy, claimFeeActionConfirm, claimFeeTimeProblem } from '@/lib/admin/claim-fees';
+import { CLAIM_FEE_ACTION_INPUT_ERROR, CLAIM_FEE_ISSUE_LABEL, CLAIM_FEE_LIST_LABEL, CLAIM_FEE_MODE_LABELS, CLAIM_FEE_OPERATOR_TEXT, CLAIM_FEE_OPERATOR_TEXT_KEPT, CLAIM_FEE_OPTIONAL_REASON_ERROR, CLAIM_FEE_PAYER_LABEL, CLAIM_FEE_PAYER_LABELS, CLAIM_FEE_SETTINGS_LABEL, CLAIM_FEES_PATH, adminClaimFeeErrorCopy, claimFeeActionConfirm, claimFeeTimeProblem } from '@/lib/admin/claim-fees';
 type Props = {
  actorId: string; claimId: string; operator?: boolean;
  /** 운영 화면: 반품배송비 차감(ADR-0031) 판정·결정이 있을 때의 안내(returnFeeDeductionFeePanelNote). 없으면 '환불액에서 차감하지 않음' 문구 그대로다. */
  deductionNote?: string | null;
 };
 type Request = { invoiceId: string | null; kind: ClaimFeeKind; values: ClaimFeeValues; revision: number; claimRevision: number; operationId: string };
-/* 운영자 양식의 근거 칸(저장 함수가 2자 이상을 요구한다). 이름은 무엇을 적는지, 예시는 실제로 적을 만한 한 줄이다. 운영자의 이 칸과 처리 이력에만 보인다. */
-const OPERATOR_EVIDENCE: Record<Exclude<ClaimFeeKind, 'report_payment'>, { label: string; example: string }> = {
- issue: { label: '고객과 합의한 내용 (필수)', example: '예: 11/26 전화로 왕복 배송비 6,000원 입금에 동의' },
- confirm_payment: { label: '입금 확인 근거 (필수)', example: '예: 11/26 14:02 통장 입금 확인, 거래 일련번호 0123' },
- waive: { label: '면제 사유 (필수)', example: '예: 고객과 다시 합의해 받지 않기로 함' },
- cancel: { label: '취소 사유 (필수)', example: '예: 금액을 잘못 청구해 다시 청구함' },
- refund: { label: '반환 근거 (필수)', example: '예: 11/27 10:15 이체 완료, 이체 확인증 번호 0456' },
-};
+/* 운영자 양식의 글 칸 이름·예시·필수 여부는 CLAIM_FEE_OPERATOR_TEXT(lib/admin/claim-fees.ts)에 있다: 합의 내용·입금 확인 근거·반환 근거는 필수, 면제·취소 사유는 선택이다. */
 export function ClaimFeePanel(props: Props) {
  return <ClaimContactSession actorId={props.actorId}>{(identity, scope) => <FeePanel key={`${props.claimId}:${identity.sessionId}`} {...props} identity={identity} scope={scope} />}</ClaimContactSession>;
 }
@@ -77,7 +70,8 @@ function FeePanel({ claimId, operator = false, deductionNote = null, initial = n
    : kind === 'confirm_payment' || kind === 'refund' ? { amount: Number(amount), occurredAt: occurredAt && Number.isFinite(Date.parse(occurredAt)) ? new Date(occurredAt).toISOString() : '', evidence, confirmed: checked }
    : kind === 'report_payment' ? { confirmed } : { evidence, confirmed: checked });
   const request = dispatched.current ?? (values ? { invoiceId: selected.invoice?.id ?? null, kind, values, revision: document.revision, claimRevision: document.claimRevision, operationId: crypto.randomUUID() } : null);
-  if (!request) { setError(operator ? CLAIM_FEE_ACTION_INPUT_ERROR : '금액·근거·처리시각·확인 항목을 입력해주세요.'); return; }
+  /* 운영자의 면제·취소는 사유가 선택이라, 저장하지 못하는 이유(너무 길거나 줄을 바꿈)만 말한다. 고객 문구는 그대로다. */
+  if (!request) { setError(operator ? kind === 'waive' || kind === 'cancel' ? CLAIM_FEE_OPTIONAL_REASON_ERROR : CLAIM_FEE_ACTION_INPUT_ERROR : '금액·근거·처리시각·확인 항목을 입력해주세요.'); return; }
   /* 운영자 시각 칸이 서버 규칙 밖이면 확인창을 띄우기 전에 어느 칸이 왜 틀렸는지 말한다(서버는 한 문장으로만 거절한다). */
   if (operator && !dispatched.current && (request.kind === 'confirm_payment' || request.kind === 'refund')) {
    const problem = claimFeeTimeProblem(request.kind, request.values.occurredAt ?? '', selected.invoice, Date.now());
@@ -127,7 +121,7 @@ function FeePanel({ claimId, operator = false, deductionNote = null, initial = n
    {selected.kind === 'issue' ? <><label>{CLAIM_FEE_PAYER_LABEL}<select value={payerRole} onChange={e => setPayerRole(e.target.value as 'buyer' | 'requester')}><option value="buyer">{CLAIM_FEE_PAYER_LABELS.buyer}</option><option value="requester">{CLAIM_FEE_PAYER_LABELS.requester}</option></select></label>
     <label>고객 안내 (필수)<textarea rows={2} required minLength={2} maxLength={500} value={customerNote} onChange={e => setCustomerNote(e.target.value)} placeholder="예: 단순 변심 반품의 왕복 배송비 6,000원입니다. 아래 계좌로 입금해 주세요." /><small>고객 화면의 배송비 청구 내역에 그대로 보입니다.</small></label></> : null}
    {['confirm_payment', 'refund'].includes(selected.kind) ? <label>{selected.kind === 'refund' ? '실제 반환한 시각 (KST)' : '실제 입금된 시각 (KST)'}<input type="datetime-local" required value={occurredAt} onChange={e => setOccurredAt(e.target.value)} /></label> : null}
-   {operator && selected.kind !== 'report_payment' ? <label>{OPERATOR_EVIDENCE[selected.kind].label}<textarea rows={2} required minLength={2} maxLength={1000} value={evidence} onChange={e => setEvidence(e.target.value)} placeholder={OPERATOR_EVIDENCE[selected.kind].example} /><small>운영자에게만 보입니다. 고객의 계좌번호·연락처는 적지 마세요.</small></label> : null}
+   {operator && selected.kind !== 'report_payment' ? <label>{CLAIM_FEE_OPERATOR_TEXT[selected.kind].label}<textarea rows={2} required={CLAIM_FEE_OPERATOR_TEXT[selected.kind].required} minLength={CLAIM_FEE_OPERATOR_TEXT[selected.kind].required ? 2 : undefined} maxLength={1000} value={evidence} onChange={e => setEvidence(e.target.value)} placeholder={CLAIM_FEE_OPERATOR_TEXT[selected.kind].example} /><small>{CLAIM_FEE_OPERATOR_TEXT_KEPT}</small></label> : null}
    {/* 확인 체크는 고객의 [입금했어요]에만 있다(고객이 고를 수 있는 동작은 이것 하나다). */}
    {operator ? null : <label className="claim-fees__check"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />안내된 계좌로 표시된 금액을 입금했습니다.</label>}
   </fieldset><button className="btn btn-sm" type="submit" disabled={pending}>{uncertain ? operator ? SAVE_CHECK_LABEL : '같은 요청으로 저장 결과 확인' : `${CLAIM_FEE_ACTIONS[selected.kind]} 저장`}</button></form> : null}

@@ -30,8 +30,9 @@ export type ShipmentDeliverySummary = {
   /** 마지막 방식 변경의 출처. 변경 기록이 없거나 알 수 없으면 없다(QA 라운드 1 m4). */
   changedBy?: DeliveryChangeSource;
 };
+/** 인계·수령 기록으로 보내는 값. 담당자(operatorName)·인계 확인 내용·수령 확인 내용은 선택이라 적지 않으면 키가 없다. */
 export type DeliveryEvidence = {
-  occurredAt: string; operatorName: string; providerName?: string; providerPhone?: string;
+  occurredAt: string; operatorName?: string; providerName?: string; providerPhone?: string;
   handoffReference?: string; receiptReference?: string; recipientKind?: 'self' | 'delegate';
 };
 export type DeliveryHistory = {
@@ -131,6 +132,7 @@ export function parseShipmentDeliverySummary(value: unknown): ShipmentDeliverySu
       feeRule: policy.feeRule, confirmationRule: 'recipient_code' } as DeliveryPolicySnapshot, ...deliveryChange(value) };
 }
 
+const DELIVERY_EVIDENCE_OPTIONAL_FIELDS: readonly string[] = ['operatorName', 'handoffReference', 'receiptReference'];
 export function parseDeliveryEvidence(kind: unknown, value: unknown): DeliveryEvidence | null {
   if (!deliveryObject(value) || !DELIVERY_OPERATIONS.includes(kind as DeliveryOperation)) return null;
   const keys = deliveryIsHandoff(kind) ? ['operatorName', 'providerName', 'providerPhone', 'handoffReference', 'occurredAt']
@@ -146,7 +148,10 @@ export function parseDeliveryEvidence(kind: unknown, value: unknown): DeliveryEv
   const fields: Record<string, string> = {};
   for (const key of keys.filter((key) => !['occurredAt', 'recipientKind'].includes(key))) {
     const parsed = text(value[key], ['operatorName', 'providerName'].includes(key) ? 100 : key === 'providerPhone' ? 40 : 2000);
-    if (!parsed) return null; fields[key] = parsed;
+    if (parsed === false) return null;
+    /* 담당자·확인 내용은 선택이다(migration 20261128101000). 비었으면 키를 싣지 않는다 — 이력은 있는 키만 보인다. 배송 업체·기사와 업체 연락처는 필수다. */
+    if (parsed === null) { if (DELIVERY_EVIDENCE_OPTIONAL_FIELDS.includes(key)) continue; return null; }
+    fields[key] = parsed;
   }
   if (!deliveryIsHandoff(kind) && !['self', 'delegate'].includes(String(value.recipientKind))) return null;
   return { ...fields, occurredAt, ...(!deliveryIsHandoff(kind) ? { recipientKind: value.recipientKind } : {}) } as DeliveryEvidence;

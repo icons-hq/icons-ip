@@ -54,7 +54,17 @@ describe('dispatch non-parcel handoff actions (1014-084)', () => {
     const form = handoff(); form.set('kind', 'quick_receive'); form.delete('providerName'); form.delete('providerPhone'); form.delete('handoffReference');
     form.set('recipientKind', 'self'); form.set('receiptReference', '수령 기록');
     /* 오류 문구가 가리키는 칸 이름('고객이 보여 준 확인값')이 이 창의 칸 이름과 같다. */
-    expect(await recordDispatchShipmentDeliveryAction(form)).toEqual({ ok: false, error: '담당자·시각·확인 내용을 모두 적어주세요. 수령 기록에는 고객이 보여 준 확인값 12자리도 필요합니다.' });
+    expect(await recordDispatchShipmentDeliveryAction(form)).toEqual({ ok: false, error: '인계 기록에는 배송 업체·기사와 업체 연락처가, 수령 기록에는 수령인 구분과 고객이 보여 준 확인값 12자리가 필요합니다. 시각도 확인해주세요.' });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+  it('담당자·확인 내용 없이도 인계를 기록하고 비운 칸은 키를 싣지 않는다. 배송 업체·기사가 없으면 DB에 가지 않는다', async () => {
+    mocks.rpc.mockResolvedValue({ data: { ok: true, replayed: false }, error: null });
+    const form = handoff(); form.set('operatorName', ''); form.delete('handoffReference');
+    expect(await recordDispatchShipmentDeliveryAction(form)).toEqual({ ok: true, message: '인계를 기록하고 배송중으로 바꿨습니다.' });
+    expect(mocks.rpc.mock.calls[0][1].p_evidence).toEqual({ providerName: '퀵 업체', providerPhone: '010-0000-0000', occurredAt: '2026-11-11T09:30:00.000Z' });
+    mocks.rpc.mockClear();
+    form.set('providerName', ' ');
+    expect(await recordDispatchShipmentDeliveryAction(form)).toMatchObject({ ok: false, error: expect.stringContaining('배송 업체·기사와 업체 연락처') });
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
   it('reads handoff conditions without returning the shipping fee, method policies or method-change availability', async () => {
@@ -99,7 +109,7 @@ describe('dispatch non-parcel handoff actions (1014-084)', () => {
   it('칸이 비었거나 길이를 넘어 거절되면 시각이 아니라 그 칸들을 말한다', async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { code: '22023', message: 'invalid_delivery_evidence' } });
     expect(await recordDispatchShipmentDeliveryAction(handoff())).toEqual({ ok: false,
-      error: '인계한 담당자·배송 업체·기사·업체 연락처·인계 확인 내용을 모두 적어주세요. 담당자와 업체 이름은 100자, 연락처는 40자, 확인 내용은 2,000자까지입니다.' });
+      error: '배송 업체·기사와 업체 연락처를 적어주세요. 담당자와 업체 이름은 100자, 연락처는 40자, 확인 내용은 2,000자까지입니다.' });
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
   });
 });

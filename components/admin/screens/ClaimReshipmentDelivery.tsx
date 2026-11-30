@@ -23,8 +23,8 @@ import { useClaimPreviewBusy } from './ClaimPreviewDialog';
  * 재출고는 배송 건(출고지)마다 기록하고, 배송완료도 송장마다 확인한다. 배송 건 기록이 없는 교환은 이 기능
  * 전의 클레임 단위 기록(택배사·운송장 한 쌍)이라 예전 모양 그대로 확인한다. 재출고 등록 자체는 최종 주소
  * 확인(ClaimContactOperations의 '재출고 등록')에서 한다 — 여기서는 기록과 도착 확인만 다룬다.
- * 배송완료 확인은 되돌릴 수 없고(다른 근거로 다시 적으면 거절된다) 마지막 운송장이면 주문이 배송완료가 되므로 확인창으로 한 번 묻는다.
- * 근거 글은 DB가 요구해 필수로 남긴다 — 배송완료 기록에 남아 이 칸에 다시 보이고, 고객에게는 배송완료 시각만 보인다. */
+ * 배송완료 확인은 되돌릴 수 없고(다른 메모로 다시 적으면 거절된다) 마지막 운송장이면 주문이 배송완료가 되므로 확인창으로 한 번 묻는다.
+ * 메모는 선택이다(2026-11-27 — 저장 = 적용). 적으면 배송완료 기록에 남아 이 칸에 다시 보이고, 고객에게는 배송완료 시각만 보인다. */
 
 type Claim = AdminClaimDetail['claim'];
 
@@ -48,11 +48,11 @@ function DeliveryForm({ claimId, shipmentKey, label, target, tracking }: { claim
     <input type="hidden" name="claimId" value={claimId} />
     {shipmentKey !== null ? <input type="hidden" name="reshipmentShipment" value={shipmentKey} /> : null}
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={fieldId}>{label} (필수)</Label>
-      <Textarea id={fieldId} name="evidence" required maxLength={500} rows={3}
+      <Label htmlFor={fieldId}>{label} (선택)</Label>
+      <Textarea id={fieldId} name="evidence" maxLength={500} rows={2}
         defaultValue={restored?.evidence ?? ''} disabled={pending}
         placeholder="예: 11/26 택배사 배송 조회에서 배송완료 확인" />
-      <p className="text-xs text-muted-foreground">이 운송장의 배송완료 기록에 남습니다. 고객에게는 도착을 확인한 시각만 보입니다.</p>
+      <p className="text-xs text-muted-foreground">적으면 이 운송장의 배송완료 기록에 남습니다. 고객에게는 도착을 확인한 시각만 보입니다.</p>
     </div>
     <Button className="w-fit" size="sm" type="submit" disabled={pending}>교환품 배송완료 확인</Button>
     {state.error ? <p className="text-destructive" role="alert">{adminClaimCopy(state.error)}</p> : null}
@@ -136,8 +136,8 @@ function ShipmentReshipments({ claim, carriers }: { claim: Claim; carriers?: Shi
               {item.name} · {item.variantName} · {item.variantCode} · {item.qty}개</li>)}</ul> : null}
             {row.collectionWaived ? <WaiverRecord caption="회수 생략 사유 · 회수 상품 재고는 복원하지 않았습니다" evidence={row.waiverEvidence} reason={row.waiverReason} /> : null}
             {row.deliveredAt ? <p className="text-muted-foreground"><time dateTime={row.deliveredAt}>{formatOrderDateTime(row.deliveredAt)}</time>
-              {row.deliveredByName ? ` · ${row.deliveredByName}` : ''} · <span className="break-words whitespace-pre-wrap text-foreground">{row.deliveryEvidence}</span></p>
-              : <DeliveryForm claimId={claim.id} label={`${name} 배송완료 확인 근거`} shipmentKey={key} target={name} tracking={`${row.carrierLabel ?? row.carrier} ${row.trackingNumber}`} />}
+              {row.deliveredByName ? ` · ${row.deliveredByName}` : ''}{row.deliveryEvidence ? <> · <span className="break-words whitespace-pre-wrap text-foreground">{row.deliveryEvidence}</span></> : null}</p>
+              : <DeliveryForm claimId={claim.id} label={`${name} 배송완료 확인 메모`} shipmentKey={key} target={name} tracking={`${row.carrierLabel ?? row.carrier} ${row.trackingNumber}`} />}
           </> : target ? <PendingTarget claim={claim} decide={decisions.has(target.shipmentId)} name={name} target={target} /> : null}
         </li>;
       })}
@@ -153,10 +153,10 @@ function LegacyReshipmentDelivery({ claim }: { claim: Claim }) {
     {claim.reshipDeliveredAt ? <>
       <p><time dateTime={claim.reshipDeliveredAt}>{formatOrderDateTime(claim.reshipDeliveredAt)}</time>
         {claim.reshipDeliveredByName ? ` · ${claim.reshipDeliveredByName}` : ''}</p>
-      <p className="break-words whitespace-pre-wrap">{claim.reshipDeliveryEvidence}</p>
+      {claim.reshipDeliveryEvidence ? <p className="break-words whitespace-pre-wrap">{claim.reshipDeliveryEvidence}</p> : null}
     </> : canConfirm ? <>
       <p className="text-muted-foreground">모든 교환품이 실제로 도착했는지 확인해주세요. 확인 전에는 새 반품·교환 신청이 열리지 않습니다.</p>
-      <DeliveryForm claimId={claim.id} label="배송완료 확인 근거" shipmentKey={null} target={null} tracking={claim.reshipTrackingNumber} />
+      <DeliveryForm claimId={claim.id} label="배송완료 확인 메모" shipmentKey={null} target={null} tracking={claim.reshipTrackingNumber} />
     </> : <p className="text-muted-foreground">재출고 이력을 확인한 뒤 배송완료를 기록해주세요.</p>}
   </section>;
 }

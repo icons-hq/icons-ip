@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { adminGiftRow } from '../../test/fixtures/admin-gifts';
+import { adminGiftRow, giftConsoleId } from '../../test/fixtures/admin-gifts';
 import { adminGiftsHref, adminGiftsQuery, normalizeAdminGiftFilters, parseAdminGiftData, parseAdminGiftRow, giftExportRows } from './gifts';
 it('기본 수락 대기·100개와 전체 상태 및 50/200개 조건을 페이지 링크에 보존한다', () => {
   expect(normalizeAdminGiftFilters({})).toEqual({ state: 'awaiting_acceptance', query: '', page: 1, pageSize: 100 });
@@ -24,4 +24,28 @@ it('다른 페이지/표시 개수 응답과 불완전한 행은 전체 목록�
   expect(parseAdminGiftData({ ...data, page: 1 }, filters)).toBeNull();
   expect(parseAdminGiftData({ ...data, pageSize: 100 }, filters)).toBeNull();
   expect(parseAdminGiftData({ ...data, rows: [{ ...adminGiftRow, id: 'wrong' }] }, filters)).toBeNull();
+});
+/* 연결 주문의 주문번호(고객에게 보이는 번호). 번호가 있는 줄은 주문이 있는 줄뿐이고, 엑셀의 연결 주문 열도 이 번호다(내부 번호가 아니다). */
+const ORDER_NUMBER = '20261014100010000042';
+const orderedRow = { ...adminGiftRow, state: 'ordered' as const, recipientName: 'TEST 받는 사람', orderId: giftConsoleId(20), orderNumber: ORDER_NUMBER };
+it('주문이 연결된 선물은 주문번호를 싣고, 주문이 없으면 null이다', () => {
+  expect(parseAdminGiftRow(orderedRow)?.orderNumber).toBe(ORDER_NUMBER);
+  expect(parseAdminGiftRow(adminGiftRow)?.orderNumber).toBeNull();
+  /* 16자리 옛 형식 주문번호도 주문번호다. */
+  expect(parseAdminGiftRow({ ...orderedRow, orderNumber: '2026101410000042' })?.orderNumber).toBe('2026101410000042');
+});
+it('주문번호 키가 없는 응답도 줄은 읽고 번호만 비운다 — 화면은 링크 글자를 돌려 말한다', () => {
+  const { orderNumber: _removed, ...withoutKey } = orderedRow; void _removed;
+  expect(parseAdminGiftRow(withoutKey)).toEqual({ ...orderedRow, orderNumber: null });
+});
+it('주문번호 모양이 아니거나 주문이 없는 줄에 번호가 있으면 줄을 거절한다', () => {
+  for (const orderNumber of ['', 'ABC', '1234567', ORDER_NUMBER + '0', `${ORDER_NUMBER.slice(0, 12)}2${ORDER_NUMBER.slice(13)}`, 20261014100010000042, {}]) {
+    expect(parseAdminGiftRow({ ...orderedRow, orderNumber }), String(orderNumber)).toBeNull();
+  }
+  expect(parseAdminGiftRow({ ...adminGiftRow, orderNumber: ORDER_NUMBER })).toBeNull();
+});
+it('엑셀의 연결 주문 열은 주문번호이고, 주문이 없으면 비어 있다', () => {
+  const [ordered, waiting] = giftExportRows([orderedRow, adminGiftRow]);
+  expect(ordered[9]).toBe(ORDER_NUMBER); expect(waiting[9]).toBeNull();
+  expect(JSON.stringify(giftExportRows([orderedRow]))).not.toContain(giftConsoleId(20));
 });

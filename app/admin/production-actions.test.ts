@@ -57,6 +57,21 @@ it('저장 오류를 고칠 방법과 함께 알리고, 결과를 모르면 [저
  expect(await save()).toEqual(unsure);
  expect(m.revalidate).not.toHaveBeenCalled();
 });
+/* migration 20261128101000: 제작 확인 내용은 선택이다. 비우면 빈 글로 보내고(DB가 기록의 evidence를 ''로 남긴다), 길이·줄바꿈 검사는 그대로다. */
+it('제작 확인 내용 없이도 기록하고, 적은 글은 앞뒤 공백을 떼어 보낸다. 1,000자를 넘거나 줄바꿈이 있으면 DB에 가지 않는다', async () => {
+ const document = { orderId: id(4), cancelReviewRequired: false, canCancel: false, jobs: [] };
+ const record = (evidence: unknown) => changeOrderProductionAction(id(4), id(5), 'start', 1, id(3), evidence, identity);
+ m.rpc.mockResolvedValueOnce({ data: { orderId: id(4), jobId: id(5) } }).mockResolvedValueOnce({ data: document });
+ expect(await record('')).toEqual({ document });
+ expect(m.rpc).toHaveBeenNthCalledWith(1, 'admin_change_order_production', expect.objectContaining({ p_kind: 'start', p_evidence: '' }));
+ m.rpc.mockReset().mockResolvedValueOnce({ data: { orderId: id(4), jobId: id(5) } }).mockResolvedValueOnce({ data: document });
+ expect(await record('  공방 확인 ')).toEqual({ document });
+ expect(m.rpc).toHaveBeenNthCalledWith(1, 'admin_change_order_production', expect.objectContaining({ p_evidence: '공방 확인' }));
+ m.rpc.mockReset();
+ for (const bad of ['가'.repeat(1001), '첫 줄\n둘째 줄']) expect(await record(bad)).toEqual({ error: '제작 확인 내용은 줄바꿈 없이 1,000자까지 적을 수 있습니다.', uncertain: false });
+ expect(await record(null)).toMatchObject({ uncertain: false });
+ expect(m.rpc).not.toHaveBeenCalled();
+});
 it('제작 영수증의 주문 연결이 다르면 결과 확인 필요로 남긴다', async () => {
  m.rpc.mockResolvedValue({ data: { orderId: id(8), jobId: id(5) } });
  expect(await change()).toMatchObject({ uncertain: true }); expect(m.revalidate).not.toHaveBeenCalled();

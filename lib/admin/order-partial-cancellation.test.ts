@@ -61,6 +61,13 @@ describe('부분 취소 운영 문구', () => {
       .toBe('송금 담당 권한이 필요합니다. 송금 권한이 있는 관리자 계정으로 로그인했는지 확인해주세요.');
   });
 
+  /* 송금 완료 기록 화면에는 송금 근거 칸만 있다(확인 메모는 2026-11-27에 뺐다). 거절 안내는 화면에 있는 칸만 말한다. */
+  it('송금 완료 기록 거절 문구는 송금 근거만 말한다', () => {
+    const message = orderPartialCancellationErrorMessage('partial_cancel_transfer_evidence_required');
+    expect(message).toBe('송금 근거를 2~300자로 적어주세요.');
+    expect(message).not.toContain('메모');
+  });
+
   it('모든 상태에 라벨이 있다', () => {
     expect(Object.keys(ORDER_PARTIAL_CANCELLATION_STATE_LABELS).sort()).toEqual([...ORDER_PARTIAL_CANCELLATION_STATES].sort());
   });

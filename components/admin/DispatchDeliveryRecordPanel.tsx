@@ -77,20 +77,22 @@ export function DispatchDeliveryRecordForm({ shipment, kind, reference, onSaved 
     <input type="hidden" name="shipmentId" value={shipment.shipmentId} /><input type="hidden" name="updatedAt" value={shipment.updatedAt} /><input type="hidden" name="kind" value={kind} />
     <fieldset disabled={pending || !shipment.preorderReady} className={FIELDSET_CLASS}>
       <legend className="sr-only">{copy.legend}</legend>
-      <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{copy.operator}</span><Input name="operatorName" maxLength={100} placeholder={copy.operatorPlaceholder} required /></label>
+      <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{copy.operator}</span><Input name="operatorName" maxLength={100} placeholder={copy.operatorPlaceholder} /></label>
       <div className={FIELD_CLASS}><Label htmlFor={`${fieldId}-occurred`}>{copy.occurredAt}</Label>
         <Input className="w-auto self-start" id={`${fieldId}-occurred`} type="datetime-local" name="occurredAt" value={occurredAt} onChange={(event) => setOccurredAt(event.target.value)} required /></div>
       {handoff ? <>
         <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.providerName}</span><Input name="providerName" maxLength={100} placeholder={RECORD_COPY.providerNamePlaceholder} required /></label>
         <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.providerPhone}</span><Input name="providerPhone" type="tel" maxLength={40} required /></label>
-        <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.handoffReference}</span><Textarea name="handoffReference" rows={2} maxLength={2000} placeholder={RECORD_COPY.handoffReferencePlaceholder} required /></label>
+        <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.handoffReference}</span><Textarea name="handoffReference" rows={2} maxLength={2000} placeholder={RECORD_COPY.handoffReferencePlaceholder} />
+          <span className={NOTE_CLASS}>{RECORD_COPY.optionalNote}</span></label>
       </> : <>
         <div className={FIELD_CLASS}><Label htmlFor={`${fieldId}-recipient`}>{RECORD_COPY.recipientKind}</Label>
           <NativeSelect className="w-full" id={`${fieldId}-recipient`} name="recipientKind" defaultValue={delegateAllowed ? '' : 'self'} required>
             {delegateAllowed ? <option value="" disabled>{RECORD_COPY.recipientUnchosen}</option> : null}
             <option value="self">{RECORD_COPY.recipientSelf}</option>{delegateAllowed ? <option value="delegate">{RECORD_COPY.recipientDelegate}</option> : null}
           </NativeSelect></div>
-        <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.receiptReference}</span><Textarea name="receiptReference" rows={2} maxLength={2000} placeholder={RECORD_COPY.receiptReferencePlaceholder} required /></label>
+        <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.receiptReference}</span><Textarea name="receiptReference" rows={2} maxLength={2000} placeholder={RECORD_COPY.receiptReferencePlaceholder} />
+          <span className={NOTE_CLASS}>{RECORD_COPY.optionalNote}</span></label>
         <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.receiptCode}</span><Input name="receiptCode" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={20} required />
           <span className={NOTE_CLASS}>{RECORD_COPY.receiptCodeNote}</span></label>
       </>}

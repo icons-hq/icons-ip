@@ -10,6 +10,8 @@ import {
  * 최종 판정은 서버가 한다(admin_read_shipment_delivery·admin_select_shipment_delivery_method·admin_record_shipment_delivery).
  * 여기는 화면이 누르기 전에 못 하는 것을 이유와 함께 잠그고, 고를 수 있는 것만 보이고, 확인창에 고객 쪽 결과를 말하는 데만 쓴다.
  * 말은 발송관리의 [방식 바꾸기]·[택배 외 발송처리](ShipmentConsoleDeliveryDialog)와 같다: '배송 방식', 인계한 담당자·배송 업체·기사·업체 연락처·인계 시각·인계 확인 내용.
+ * 담당자와 확인 내용은 선택이다(migration 20261128101000) — 누가 언제 기록했는지는 자동으로 남고, 적으면 이력에 보인다. 배송 업체·기사와 업체 연락처는
+ * 고객 주문 화면에 보여 필수다.
  */
 
 /** 주문 뒤에 택배에서 바꿀 수 있는 택배 외 방식. 배송없음·디지털은 주문 때 정한 대로 둔다. */
@@ -81,9 +83,11 @@ export function deliveryPanelIsCompact(shipment: Pick<AdminShipmentDelivery, 'ca
 export const DELIVERY_RECORD_FORM_COPY = {
   providerName: '배송 업체·기사', providerNamePlaceholder: '고객 주문 화면에 보입니다',
   providerPhone: '업체 연락처',
-  handoffReference: '인계 확인 내용', handoffReferencePlaceholder: '예: 퀵 접수번호 12345, 기사에게 직접 전달',
+  handoffReference: '인계 확인 내용 (선택)', handoffReferencePlaceholder: '예: 퀵 접수번호 12345, 기사에게 직접 전달',
   recipientKind: '수령인 구분', recipientUnchosen: '수령인을 확인해주세요', recipientSelf: '구매자 본인', recipientDelegate: '허용된 대리수령인',
-  receiptReference: '수령 확인 내용', receiptReferencePlaceholder: '예: 방문한 고객 본인에게 현장에서 전달',
+  receiptReference: '수령 확인 내용 (선택)', receiptReferencePlaceholder: '예: 방문한 고객 본인에게 현장에서 전달',
+  /** 선택 칸(담당자·확인 내용)에 적은 글이 어디에 다시 보이는지. */
+  optionalNote: '담당자와 확인 내용은 적으면 이 배송 건의 인계·수령 이력에 보입니다.',
   receiptCode: '고객이 보여 준 확인값',
   receiptCodeNote: '고객이 주문 화면에서 발급한 값입니다(10분 동안 유효). 5번 틀리거나 다시 발급하면 이전 값은 쓸 수 없습니다.',
   preorderBlocked: '예약 품목의 입고 확인이 아직 끝나지 않았습니다. 상품 편집의 예약판매에서 이 주문을 골라 [선택한 예약 주문 입고 확인]을 먼저 눌러주세요.',
@@ -93,7 +97,7 @@ export const DELIVERY_RECORD_FORM_COPY = {
 
 /** 인계·수령 기록 서버 액션의 결과 문구. 주문 상세(shipment-delivery-actions)와 발송관리 창(dispatch-delivery-actions)이 같은 말을 돌려준다. */
 export const DELIVERY_RECORD_RESULT_COPY = {
-  invalid: '담당자·시각·확인 내용을 모두 적어주세요. 수령 기록에는 고객이 보여 준 확인값 12자리도 필요합니다.',
+  invalid: '인계 기록에는 배송 업체·기사와 업체 연락처가, 수령 기록에는 수령인 구분과 고객이 보여 준 확인값 12자리가 필요합니다. 시각도 확인해주세요.',
   replayed: '이미 저장된 인계·수령 기록입니다.',
   handoff: '인계를 기록하고 배송중으로 바꿨습니다.',
   receive: '수령을 기록하고 배송완료로 바꿨습니다.',
@@ -125,10 +129,10 @@ export function deliveryRecordErrorMessage(kind: unknown, error: DeliveryRecordE
       ? '수령 시각이 발주확인보다 앞이거나 지금보다 뒤입니다. 발주확인 뒤부터 지금까지의 시각으로 고쳐 주세요.'
       : '수령 시각이 인계 시각보다 앞이거나 지금보다 뒤입니다. 인계 뒤부터 지금까지의 시각으로 고쳐 주세요.';
   }
-  /* 값·형식 거절: 빈 칸이거나 길이를 넘었다(담당자·업체 이름 100자, 연락처 40자, 확인 내용 2,000자). 수령은 확인값 12자리도 본다. */
+  /* 값·형식 거절: 필수 칸(배송 업체·기사, 업체 연락처 / 수령인 구분, 확인값 12자리)이 비었거나 길이를 넘었다(담당자·업체 이름 100자, 연락처 40자, 확인 내용 2,000자). */
   return handoff
-    ? `인계한 담당자·${DELIVERY_RECORD_FORM_COPY.providerName}·${DELIVERY_RECORD_FORM_COPY.providerPhone}·${DELIVERY_RECORD_FORM_COPY.handoffReference}을 모두 적어주세요. 담당자와 업체 이름은 100자, 연락처는 40자, 확인 내용은 2,000자까지입니다.`
-    : `수령을 확인한 담당자·${DELIVERY_RECORD_FORM_COPY.recipientKind}·${DELIVERY_RECORD_FORM_COPY.receiptReference}을 모두 적고, ${DELIVERY_RECORD_FORM_COPY.receiptCode} 12자리를 넣어주세요. 담당자 이름은 100자, 확인 내용은 2,000자까지입니다.`;
+    ? `${DELIVERY_RECORD_FORM_COPY.providerName}와 ${DELIVERY_RECORD_FORM_COPY.providerPhone}를 적어주세요. 담당자와 업체 이름은 100자, 연락처는 40자, 확인 내용은 2,000자까지입니다.`
+    : `${DELIVERY_RECORD_FORM_COPY.recipientKind}을 고르고 ${DELIVERY_RECORD_FORM_COPY.receiptCode} 12자리를 넣어주세요. 담당자 이름은 100자, 확인 내용은 2,000자까지입니다.`;
 }
 
 /**
@@ -149,7 +153,7 @@ export function deliveryRecordFormCopy(kind: DeliveryOperation) {
   return {
     heading: `${DELIVERY_RECORD_LABELS[kind]} 기록`,
     legend: handoff ? '인계 기록' : '수령 기록',
-    operator: handoff ? '인계한 담당자' : '수령을 확인한 담당자',
+    operator: handoff ? '인계한 담당자 (선택)' : '수령을 확인한 담당자 (선택)',
     operatorPlaceholder: handoff ? '물건을 넘긴 우리 담당자' : '수령을 확인한 우리 담당자',
     occurredAt: `${handoff ? '인계' : '수령'} 시각 (KST)`,
     submit: handoff ? '인계 기록 · 발송처리' : '수령 기록 · 배송완료',
@@ -193,7 +197,8 @@ export function deliveryHistoryRows(kind: DeliveryHistory['kind'], evidence: Rec
     ['dispatchReason', '바꾼 이유'], ['reason', '강제 배송완료 사유'],
   ];
   const rows: { label: string; value: string; time?: boolean }[] = [];
-  for (const [key, label] of fields) if (typeof evidence[key] === 'string') rows.push({ label, value: evidence[key] as string });
+  /* 비워 둔 글은 줄을 만들지 않는다. 배송 방식 변경의 두 글은 비어도 키가 ''로 남는다('고객 요청' 판정이 키가 있는지로 가른다). */
+  for (const [key, label] of fields) if (typeof evidence[key] === 'string' && (evidence[key] as string).trim()) rows.push({ label, value: evidence[key] as string });
   if (typeof evidence.occurredAt === 'string') rows.push({ label: kind === 'forced_delivered' ? '강제 배송완료 시각' : deliveryIsHandoff(kind) ? '인계 시각' : '수령 시각', value: evidence.occurredAt, time: true });
   return rows;
 }

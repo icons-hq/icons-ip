@@ -3,7 +3,9 @@
  *
  * 이 화면의 일은 "돈이 들어왔는지"를 사람이 판단하고 그 판단에 근거를 붙이는
  * 것이다. 확정 자체는 DB finalizer가 하므로 여기서는 근거를 강제하는 규칙만
- * 갖는다 — 메모 없는 확정, 사유 없는 연장·취소를 폼 단계에서 막는다.
+ * 갖는다 — 근거 없는 직접 입금 확인, 사유 없는 취소·입금 보류를 폼 단계에서 막는다.
+ * 기한 연장 사유와 입금 내역을 연결해 확정할 때의 메모는 적지 않아도 된다(2026-11-27):
+ * 연장은 전후 기한이, 입금 내역 연결은 그 입금 줄(입금자명·금액·시각)이 기록으로 남는다.
  */
 
 import type { BankDepositConfidence } from '@/lib/payments/bank-deposit-feed';
@@ -155,6 +157,20 @@ export function normalizeAdminUnpaidReason(
     return { ok: false, error: invalidMessage };
   }
   return { ok: true, value: reason };
+}
+
+/**
+ * 적지 않아도 되는 글(기한 연장 사유, 입금 내역 연결 메모). 비어 있으면 빈 글로 보내고, 적었으면 앞뒤 공백을 다듬어
+ * 길이 상한만 본다 — DB도 같은 상한만 본다(admin_extend_bank_transfer_deadline·admin_confirm_bank_deposit).
+ * 화면에는 이 칸이 없다(다시 볼 곳이 없는 글이라 뺐다). 글이 함께 오면 받을 뿐이다.
+ */
+export function normalizeAdminUnpaidOptionalNote(
+  value: FormDataEntryValue | null,
+  tooLongMessage: string,
+): AdminUnpaidFormResult<string> {
+  const note = typeof value === 'string' ? value.trim() : '';
+  if (note.length > ADMIN_UNPAID_MEMO_MAX) return { ok: false, error: tooLongMessage };
+  return { ok: true, value: note };
 }
 
 export function normalizeAdminUnpaidReasonForm(

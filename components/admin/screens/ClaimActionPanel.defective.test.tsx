@@ -185,15 +185,17 @@ describe('일괄 환불 확인창 — 품목별 재고 처리', () => {
     expect(withoutHandler).not.toContain('data-claim-bulk-stock');
   });
 
-  /* R-N4: 부분 반품 행은 돌려받는 수량을 이 창이 읽지 않으므로 주문 수량(틀린 값)을 적지 않는다. */
-  it('부분 반품 행은 품목 이름만 보이고 주문 수량을 적지 않는다 — 선택 칸은 그대로다', () => {
-    const partial = [{ ...rows[0], partialReturn: true as const }];
+  /* R-N4: 부분 반품의 품목과 수량은 DB(admin_claim_defective_items)가 요청에 담긴 품목만, 요청한 수량으로 준다.
+     이 창은 받은 수량을 그대로 보인다(전에는 주문 수량이 와서 부분 반품 행의 수량을 숨겼다). */
+  it('부분 반품 행도 조회가 준 품목과 수량을 그대로 보인다 — 선택 칸은 그대로다', () => {
+    /* 2개 중 1개만 반품한 요청: 목록에는 요청한 품목 하나가 요청한 수량 1개로 온다. */
+    const partial = [{ ...rows[0], partialReturn: true as const, items: [{ ...stock().items[0], qty: 1 }] }];
     const html = renderToStaticMarkup(<RefundStep defective={{}} onDefective={() => undefined} onRun={() => undefined}
       preview={{ step: 'refund', rows: partial, totals: adminClaimBulkRefundTotals(partial) }} progress={0} running={false} />);
-    expect(html).toContain('아크릴 키링 · 파랑</label>');
+    expect(html).toContain('아크릴 키링 · 파랑 · 1개</label>');
     expect(html).not.toContain('아크릴 키링 · 파랑 · 2개');
     expect(html).toContain(`id="bulk-stock-${ITEM_A}"`);
-    expect(html).toContain('엽서</label>');
+    expect(html).not.toContain('엽서');
   });
 
   it('저장된 불량 선택은 화면에 보이는 값 그대로 실행 입력이 된다(표시값=전송값)', () => {

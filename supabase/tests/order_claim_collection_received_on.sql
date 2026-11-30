@@ -191,6 +191,9 @@ select pg_temp.ro_assert(:'legacy_collecting'='claim_collections_incomplete','le
 -- 레거시 회수: 입고일을 받아 클레임 회수 완료일에 남기고, 근거 열이 없어 받은 근거는 감사 기록에 남긴다.
 select pg_temp.ro_error(format('select public.admin_record_order_claim_collection(%L,''collected'',%L::date,null)',pg_temp.ro_id('claim',2),pg_temp.ro_today()+1),'invalid_collection_received_on');
 select pg_temp.ro_error(format('select public.admin_record_order_claim_collection(%L,''collected'',null,%L)',pg_temp.ro_id('claim',2),' 앞뒤 공백 근거 '),'invalid_collection_evidence');
+-- 출고지별 회수 확인의 근거는 비워도 되지만(migration 20261128103000) 앞뒤 공백과 500자 초과는 전과 같이 거절한다.
+select pg_temp.ro_error(format('select public.admin_record_order_claim_origin_collection(%L,%L,%L)',pg_temp.ro_id('claim',1),pg_temp.ro_id('shipment',1),' 앞뒤 공백 근거 '),'invalid_collection_evidence');
+select pg_temp.ro_error(format('select public.admin_record_order_claim_origin_collection(%L,%L,%L)',pg_temp.ro_id('claim',1),pg_temp.ro_id('shipment',1),repeat('가',501)),'invalid_collection_evidence');
 select public.admin_record_order_claim_collection(pg_temp.ro_id('claim',2),'collected',pg_temp.ro_today()-3,'TEST 레거시 창고 회신 대조') as legacy \gset
 select pg_temp.ro_assert(:'legacy'='collected'
  and (select stage='collected' and collection_received_on=pg_temp.ro_today()-3 and collected_at is not null from public.order_cancellation_requests where id=pg_temp.ro_id('claim',2))
@@ -275,11 +278,12 @@ select pg_temp.ro_assert(:'reopen_converted'::boolean
  and public.admin_order_claim_detail(pg_temp.ro_id('claim',9))#>'{claim,collectionReceivedOn}'='null'::jsonb,
  'an ineffective waiver reopens the collection and clears the received date');
 -- 되돌림 뒤 실제 입고는 회수 완료 2회차다. 중복 방지 키에 회차가 들어가(claim:collected:2:<id>:<updated_at>) 같은
--- 트랜잭션(같은 updated_at)이어도 앞 회차 안내에 막히지 않는다.
-select public.admin_record_order_claim_origin_collection(pg_temp.ro_id('claim',9),pg_temp.ro_id('shipment',8),'TEST 남양주 실제 입고',pg_temp.ro_today()) as reopen_again \gset
+-- 트랜잭션(같은 updated_at)이어도 앞 회차 안내에 막히지 않는다. 이 입고는 근거 없이 확인한다 — 빈 글('')로 남고 완료·환불 가능 판정은 그대로다.
+select public.admin_record_order_claim_origin_collection(pg_temp.ro_id('claim',9),pg_temp.ro_id('shipment',8),null,pg_temp.ro_today()) as reopen_again \gset
 select public.admin_order_claim_bulk_context(array[pg_temp.ro_id('claim',9)])->0 as recollected \gset
 select pg_temp.ro_assert(:'reopen_again'='collected'
  and (select stage='collected' and collected_at is not null and collection_received_on=pg_temp.ro_today() from public.order_cancellation_requests where id=pg_temp.ro_id('claim',9))
+ and (select evidence='' and collected_at is not null from public.order_claim_collections where claim_id=pg_temp.ro_id('claim',9) and shipment_id=pg_temp.ro_id('shipment',8))
  and public.admin_order_claim_detail(pg_temp.ro_id('claim',9))#>>'{claim,collectionReceivedOn}'=pg_temp.ro_today()::text
  and (:'recollected'::jsonb)->'refundBlocker'='null'::jsonb and (:'recollected'::jsonb)->>'collectionReceivedOn'=pg_temp.ro_today()::text
  and (select count(*)=2 from jsonb_array_elements(public.admin_order_claim_detail(pg_temp.ro_id('claim',9))#>'{claim,collections}') x

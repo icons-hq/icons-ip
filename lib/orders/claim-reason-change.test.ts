@@ -44,6 +44,13 @@ it('반품 문맥의 반품배송비 정보와 영수증의 차감 전후를 좁
   expect(parseClaimReasonContext({ ...context, returnFee: returnReasonContext.returnFee })).toBeNull();
   expect(parseClaimReasonContext({ ...returnReasonContext, returnFee: { ...returnReasonContext.returnFee, deductionAmount: -1 } })).toBeNull();
   expect(parseClaimReasonContext({ ...returnReasonContext, returnFee: { ...returnReasonContext.returnFee, deductionAmount: null } })).not.toBeNull();
+  /* 빼지 않는 이유(skipReason): 문자열이나 null을 받고, 키가 없는 옛 응답은 null로 읽는다. 그 밖의 모양은 거절한다. */
+  expect(parseClaimReasonContext({ ...returnReasonContext, returnFee: { ...returnReasonContext.returnFee, deductionAmount: 0, skipReason: 'gift_order' } })?.returnFee)
+    .toEqual({ ...returnReasonContext.returnFee, deductionAmount: 0, skipReason: 'gift_order' });
+  const withoutSkipReason = Object.fromEntries(Object.entries(returnReasonContext.returnFee!).filter(([key]) => key !== 'skipReason'));
+  expect(withoutSkipReason).not.toHaveProperty('skipReason');
+  expect(parseClaimReasonContext({ ...returnReasonContext, returnFee: withoutSkipReason })).toEqual(returnReasonContext);
+  for (const bad of [1, true, '', {}, 'x'.repeat(61)]) expect(parseClaimReasonContext({ ...returnReasonContext, returnFee: { ...returnReasonContext.returnFee, skipReason: bad } })).toBeNull();
   expect(parseClaimReasonReceipt(returnReasonReceipt)).toEqual(returnReasonReceipt);
   const legacy: Record<string, unknown> = { ...receipt }; delete legacy.claimType; delete legacy.fromReturnFeeDeduction; delete legacy.toReturnFeeDeduction;
   expect(parseClaimReasonReceipt(legacy)).toEqual({ ...receipt, claimType: null, fromReturnFeeDeduction: null, toReturnFeeDeduction: null });
@@ -84,6 +91,43 @@ it('반품배송비 안내와 저장 결과 문장', () => {
   expect(claimReasonError(undefined, 'claim_reason_finance_started')).toContain('환불 접수');
   expect(claimReasonError(undefined, 'claim_reason_stage_unavailable')).toContain('[환불 접수] 전까지');
 });
+/* 사유 정정 문맥(admin_order_claim_reason_context)의 returnFee.skipReason: 단순 변심인데 빼지 않는 반품은 왜 빼지 않는지까지 말한다. */
+it('단순 변심인데 반품배송비를 빼지 않는 반품은 이유를 말하고, 따로 받을 수 있으면 배송비 청구를 알린다', () => {
+  const note = (skipReason: string | null) => claimReasonReturnFeeNote({ ...returnReasonContext, reasonType: 'change_of_mind', returnFee: { ...returnReasonContext.returnFee!, deductionAmount: 0, skipReason } })!;
+  expect(note('gift_order')).toBe('단순 변심이지만 선물 주문이라 반품배송비를 환불 금액에서 빼지 않습니다. 하자·오배송으로 정정해도 달라지지 않습니다. 필요하면 배송비 청구로 따로 받으세요.');
+  expect(note('partial_cancel_unsupported')).toContain('결제사 부분 취소를 쓸 수 없는 결제라 반품배송비를 환불 금액에서 빼지 않습니다.');
+  expect(note('fee_exceeds_payment')).toContain('반품배송비가 남은 결제 금액 이상이라');
+  expect(note('payment_unavailable')).toContain('결제 내역을 하나로 확인할 수 없어');
+  for (const reason of ['gift_order', 'partial_cancel_unsupported', 'fee_exceeds_payment', 'payment_unavailable']) expect(note(reason), reason).toContain('필요하면 배송비 청구로 따로 받으세요.');
+  /* 이미 청구가 있는 요청은 다시 받으라고 하지 않는다. 차감을 켜기 전 접수·배송 분실도 청구를 권하지 않는다. */
+  expect(note('claim_fee_invoiced')).toBe('단순 변심이지만 이 요청에 배송비 청구가 이미 있어 반품배송비를 환불 금액에서 빼지 않습니다. 하자·오배송으로 정정해도 달라지지 않습니다.');
+  expect(note('requested_before_enabled')).toBe('단순 변심이지만 반품배송비 차감을 켜기 전에 접수된 요청이라 반품배송비를 환불 금액에서 빼지 않습니다. 하자·오배송으로 정정해도 달라지지 않습니다.');
+  expect(note('carrier_loss')).toBe('단순 변심이지만 배송 중 분실로 회수 없이 환불하는 반품이라 반품배송비를 환불 금액에서 빼지 않습니다. 하자·오배송으로 정정해도 달라지지 않습니다.');
+  /* 이유를 모르면(부분 반품·옛 응답·처음 보는 값) 지금까지의 문장 그대로다. 내부 값은 화면에 나오지 않는다. */
+  for (const unknown of [null, 'new_reason_code', 'constructor']) {
+    expect(note(unknown), String(unknown)).toBe('지금 사유로는 반품배송비를 빼지 않습니다. 단순 변심이지만 환불 금액에서 빼지 않는 반품이라, 하자·오배송으로 정정해도 반품배송비는 달라지지 않습니다.');
+  }
+  for (const reason of ['gift_order', 'partial_cancel_unsupported', 'claim_fee_invoiced', 'fee_exceeds_payment', 'payment_unavailable', 'requested_before_enabled', 'carrier_loss', 'new_reason_code']) {
+    expect(note(reason), reason).not.toMatch(/[a-z]+_[a-z]+/);
+  }
+  /* 빼는 반품·하자 반품·설정 꺼짐은 이유와 상관없이 지금 문장이다. */
+  expect(claimReasonReturnFeeNote({ ...returnReasonContext, returnFee: { ...returnReasonContext.returnFee!, skipReason: 'gift_order' } })).toContain('지금 사유로는 환불 금액에서 반품배송비 3,000원을 뺍니다.');
+  expect(claimReasonReturnFeeNote({ ...returnReasonContext, reasonType: 'defect', returnFee: { ...returnReasonContext.returnFee!, deductionAmount: 0, skipReason: 'gift_order' } })).toContain('단순 변심으로 정정하면');
+  expect(claimReasonReturnFeeNote({ ...returnReasonContext, returnFee: { ...returnReasonContext.returnFee!, enabled: false, deductionAmount: 0, skipReason: 'gift_order' } })).toContain('설정이 꺼져 있어');
+});
+
+/* 운영 확인액의 비용 메모는 선택이다(DB에는 빈 글). 문맥은 빈 메모를 받고, 확인창은 빈 괄호를 남기지 않는다. */
+it('메모 없이 적은 운영 확인액도 문맥으로 읽고, 확인창은 금액만 말한다', () => {
+  const fee = { kind: 'return_shipping' as const, amount: 6000, note: '', confirmedAt: context.requestedAt };
+  expect(parseClaimReasonContext({ ...context, fee })?.fee).toEqual(fee);
+  expect(parseClaimReasonContext({ ...context, fee: { ...fee, note: '가'.repeat(500) } })).not.toBeNull();
+  for (const bad of [null, 1, '가'.repeat(501)]) expect(parseClaimReasonContext({ ...context, fee: { ...fee, note: bad } })).toBeNull();
+  const bare = claimReasonConfirmMessage({ ...context, fee }, { reasonType: 'defect', reason: '하자' });
+  expect(bare).toContain('기존 운영 확인액 6,000원은 바뀌지 않습니다.');
+  expect(bare).not.toContain('()');
+  expect(claimReasonConfirmMessage({ ...context, fee: { ...fee, note: '왕복 택배비' } }, { reasonType: 'defect', reason: '하자' })).toContain('기존 운영 확인액 6,000원(왕복 택배비)은 바뀌지 않습니다.');
+});
+
 it('반품이 환불 접수 뒤라 막히면 다음 할 일(결제 담당 요청)을 말하고, 그 밖의 막힘은 원래 이유를 말한다', () => {
   for (const blocked of [{ stage: 'processing', blocker: 'claim_reason_stage_unavailable' }, { stage: 'needs_review', blocker: 'claim_reason_stage_unavailable' },
     { stage: 'completed', blocker: 'claim_reason_stage_unavailable' }, { stage: 'on_hold', blocker: 'claim_reason_stage_unavailable' },

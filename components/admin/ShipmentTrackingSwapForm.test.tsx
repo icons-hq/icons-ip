@@ -17,8 +17,8 @@ describe('뒤바뀐 운송장 맞바꾸기 양식 (SHP-031)', () => {
     expect(html).not.toContain('상대 배송건번호');
     expect(html).not.toContain('상대 배송 건의 지금 운송장번호');
     expect(html).not.toContain('16자리 배송건번호');
-    /* DB가 사유를 요구해(tracking_swap_reason_required) 필수로 남기되, 이름이 필수라는 것과 사유가 가는 곳을 말한다. */
-    expect(html).toContain('>맞바꾸는 사유 (필수 · 감사 기록에 남습니다)</label>');
+    /* 사유 칸을 없앴다(2026-11-27): 그 글은 감사 기록에만 남아 다시 볼 수 없었다. 두 주문의 배송조회가 바뀌므로 누르면 확인창이 뜬다. */
+    expect(html).not.toContain('사유'); expect(html).not.toContain('<textarea');
     /* 고르기 전에는 숨은 값이 비어 있고, 선택창은 누를 때만 연다. */
     expect(html).toMatch(/<input[^>]*type="hidden"[^>]*name="otherShipment"[^>]*value=""|<input[^>]*name="otherShipment"[^>]*type="hidden"[^>]*value=""/);
     expect(html).not.toContain('<dialog');

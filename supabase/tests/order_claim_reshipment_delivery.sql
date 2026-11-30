@@ -94,7 +94,8 @@ end $$;
 select set_config('request.jwt.claim.sub','45a10000-0000-4000-8000-000000000001',true);
 do $$ declare claim_key uuid; value text; begin
   select id into claim_key from public.order_cancellation_requests where order_id='45a10000-0000-4000-8000-000000000010';
-  foreach value in array array[null::text,'',repeat('가',501),E'앞\x01뒤'] loop
+  -- 근거는 비워도 된다(migration 20261128103000). 500자 초과·앞뒤 공백·제어 문자는 전과 같이 거절한다.
+  foreach value in array array[repeat('가',501),' 앞뒤 공백 ','   ',E'앞\x01뒤'] loop
     begin perform public.admin_record_order_claim_reshipment_delivery(claim_key,value);
       raise exception 'invalid delivery evidence accepted';
     exception when check_violation then if sqlerrm<>'invalid_reshipment_delivery_evidence' then raise; end if; end;
@@ -167,7 +168,16 @@ select public.admin_record_order_claim_origin_collection(:'second_exchange_id','
 select public.admin_plan_claim_exchange_defective_stock(:'second_exchange_id','45a10000-0000-4000-8000-000000000051','{}'::uuid[])->>'decided' as second_exchange_stock_decided;
 select pg_temp.record_order_claim_reshipment_physical(:'second_exchange_id','hanjin','EX45A1000002','[]');
 select 1/case when (public.order_claim_eligibility('45a10000-0000-4000-8000-000000000010')->>'return')::boolean=false then 1 else 0 end as assert_second_exchange_needs_new_delivery_confirmation;
-select public.admin_record_order_claim_reshipment_delivery(:'second_exchange_id','두 번째 교환품 전체 수령 확인');
+-- 두 번째 교환은 근거 없이 확인한다. 빈 글('')로 남아 배송완료 대기가 풀리고, 같은 빈 근거 재전송은 멱등이며 다른 근거는 충돌이다.
+select 1/case when public.admin_record_order_claim_reshipment_delivery(:'second_exchange_id',null)='delivered' then 1 else 0 end as assert_delivery_recorded_without_evidence;
+select 1/case when public.admin_record_order_claim_reshipment_delivery(:'second_exchange_id','')='delivered' then 1 else 0 end as assert_empty_evidence_replay;
+do $$ declare claim_key uuid; begin
+  select id into claim_key from public.order_cancellation_requests where order_id='45a10000-0000-4000-8000-000000000010' and claim_type='exchange' order by requested_at desc,reference desc limit 1;
+  begin perform public.admin_record_order_claim_reshipment_delivery(claim_key,'빈 근거 뒤의 다른 근거');raise exception 'empty delivery evidence overwritten';
+  exception when unique_violation then if sqlerrm<>'reshipment_delivery_conflict' then raise; end if; end;
+end $$;
+select 1/case when public.admin_order_claim_detail(:'second_exchange_id')#>>'{claim,reshipDeliveryEvidence}'=''
+  and public.admin_order_claim_detail(:'second_exchange_id')#>>'{claim,reshipDeliveredAt}' is not null then 1 else 0 end as assert_empty_evidence_is_a_recorded_receipt;
 select 1/case when (public.order_claim_eligibility('45a10000-0000-4000-8000-000000000010')->>'return')::boolean then 1 else 0 end as assert_all_exchange_receipts_reopen_intake;
 reset role;
 update public.order_shipment_items set qty=1 where order_item_id='45a10000-0000-4000-8000-000000000011';

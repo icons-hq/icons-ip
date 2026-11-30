@@ -10,11 +10,15 @@ export type ClaimFeeInvoice = { id: string; amount: number; state: ClaimFeeState
 export type ClaimFeeDocument = { claimId: string; orderId: string; claimRevision: number; revision: number; claimType: string; policy: ClaimFeePolicy | null; canIssue: boolean; invoices: ClaimFeeInvoice[]; history: { id: string; invoiceId: string; kind: keyof typeof CLAIM_FEE_ACTIONS; at: string; evidence: string }[] };
 export type ClaimFeeValues = { confirmed: true; amount?: number; payerRole?: 'buyer' | 'requester'; customerNote?: string; evidence?: string; occurredAt?: string };
 const instant = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v));
-const note = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim().length >= 2 && v.length <= max && !/[\u0000-\u001f\u007f]/u.test(v);
+const note = (v: unknown, max: number, min = 2): v is string => typeof v === 'string' && v.trim().length >= min && v.length <= max && !/[\u0000-\u001f\u007f]/u.test(v);
+/*
+ * 고객이 보내는 값은 입금 알림(report_payment)의 { confirmed: true } 하나뿐이고 이 함수에서 그 길은 그대로다.
+ * 운영자 종류의 근거 글(evidence): 청구·입금 확인·반환은 2자 이상, 면제·취소는 비워도 된다(DB 20261128104000). 키는 늘 있어야 하고 비우면 ''로 보낸다.
+ */
 export function normalizeClaimFeeValues(kind: unknown, v: unknown): ClaimFeeValues | null {
  if (typeof kind !== 'string' || !Object.hasOwn(CLAIM_FEE_ACTIONS, kind) || kind === 'basis_changed' || !record(v) || v.confirmed !== true) return null;
  const expected = kind === 'issue' ? ['amount', 'payerRole', 'customerNote', 'evidence', 'confirmed'] : ['confirm_payment', 'refund'].includes(kind) ? ['amount', 'occurredAt', 'evidence', 'confirmed'] : kind === 'report_payment' ? ['confirmed'] : ['evidence', 'confirmed'];
- if (!keys(v, expected) || kind !== 'report_payment' && !note(v.evidence, 1000)) return null;
+ if (!keys(v, expected) || kind !== 'report_payment' && !note(v.evidence, 1000, kind === 'waive' || kind === 'cancel' ? 0 : 2)) return null;
  if (['issue', 'confirm_payment', 'refund'].includes(kind) && !integer(v.amount, 1, 1000000)) return null;
  if (kind === 'issue' && (!['buyer', 'requester'].includes(v.payerRole as string) || !note(v.customerNote, 500))) return null;
  if (['confirm_payment', 'refund'].includes(kind) && !instant(v.occurredAt)) return null;

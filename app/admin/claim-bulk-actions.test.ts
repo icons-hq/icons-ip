@@ -593,7 +593,7 @@ describe('일괄 환불 완료 확정(runOrderClaimBulkRefundsAction)', () => {
 });
 
 describe('일괄 회수 확인(runOrderClaimBulkCollectionsAction)', () => {
-  it('확인창에서 고른 출고지만 공통 입고일·근거로 하나씩 확인하고, 그 사이 확인된 출고지는 건너뛴다', async () => {
+  it('확인창에서 고른 출고지만 공통 입고일·메모로 하나씩 확인하고, 그 사이 확인된 출고지는 건너뛴다', async () => {
     stepRpc(new Map([
       [ID(1), fact(1, { stage: 'collecting', collections: [collection(1), collection(2, { collectedAt: '2026-11-11T00:00:00Z' }), collection(3)] })],
       [ID(2), fact(2, { stage: 'collecting', collectionPolicy: 'legacy' })],
@@ -604,7 +604,7 @@ describe('일괄 회수 확인(runOrderClaimBulkCollectionsAction)', () => {
     });
     expect(mocks.rpc.mock.calls.filter(([name]) => name !== 'admin_order_claim_bulk_context')).toEqual([
       ['admin_record_order_claim_origin_collection', { p_claim_id: ID(1), p_shipment_id: SHIP(1), p_evidence: '창고 회신 R-1 대조', p_received_on: '2026-11-10' }],
-      /* 레거시 회수에는 근거 열이 없어 공통 근거를 감사 기록으로 넘긴다(T11b 리뷰 minor 4). */
+      /* 레거시 회수에는 메모를 남길 열이 없어 적은 메모를 감사 기록으로 넘긴다(T11b 리뷰 minor 4). */
       ['admin_record_order_claim_collection', { p_claim_id: ID(2), p_stage: 'collected', p_received_on: '2026-11-10', p_evidence: '창고 회신 R-1 대조' }],
     ]);
     expect(state.results?.map((result) => [result.reference, result.outcome, result.message])).toEqual([
@@ -633,11 +633,28 @@ describe('일괄 회수 확인(runOrderClaimBulkCollectionsAction)', () => {
     expect(state.results?.[0]).toMatchObject({ outcome: 'done', message: 'TEST 김포 · 서울 반품지 회수를 확인했습니다(실제 입고일 2026. 11. 10.). 남은 출고지 1곳은 따로 확인해주세요.' });
   });
 
-  it('미래 입고일·빈 근거·취소 목록은 RPC 전에 거절한다', async () => {
+  /* 메모는 선택이다(일괄 [회수 확인]도 근거 없이). 출고지별 회수는 빈 글로, 옛 방식 회수는 감사 기록에 남길 글이 없으니 null로 부른다. */
+  it('메모 없이도 고른 출고지를 확인한다 — 출고지별 회수에는 빈 글을, 옛 방식 회수에는 null을 보낸다', async () => {
+    stepRpc(new Map([
+      [ID(1), fact(1, { stage: 'collecting', collections: [collection(1)] })],
+      [ID(2), fact(2, { stage: 'collecting', collectionPolicy: 'legacy' })],
+    ]), (name) => (name === 'admin_record_order_claim_origin_collection' ? 'collected' : name === 'admin_record_order_claim_collection' ? 'collected' : null));
+    const state = await runOrderClaimBulkCollectionsAction({
+      claimType: 'return', receivedOn: '2026-11-10', evidence: '  ',
+      items: [{ claimId: ID(1), shipmentIds: [SHIP(1)] }, { claimId: ID(2), shipmentIds: [] }],
+    });
+    expect(mocks.rpc.mock.calls.filter(([name]) => name !== 'admin_order_claim_bulk_context')).toEqual([
+      ['admin_record_order_claim_origin_collection', { p_claim_id: ID(1), p_shipment_id: SHIP(1), p_evidence: '', p_received_on: '2026-11-10' }],
+      ['admin_record_order_claim_collection', { p_claim_id: ID(2), p_stage: 'collected', p_received_on: '2026-11-10', p_evidence: null }],
+    ]);
+    expect(state.results?.map((result) => result.outcome)).toEqual(['done', 'done']);
+  });
+
+  it('미래 입고일·500자를 넘는 메모·취소 목록은 RPC 전에 거절한다', async () => {
     expect(await runOrderClaimBulkCollectionsAction({ claimType: 'return', receivedOn: '2999-01-01', evidence: '대조', items: [{ claimId: ID(1), shipmentIds: [] }] }))
       .toEqual({ error: '실제 입고일은 오늘이나 그 이전 날짜로 입력해주세요.' });
-    expect(await runOrderClaimBulkCollectionsAction({ claimType: 'return', receivedOn: '2026-11-10', evidence: '  ', items: [{ claimId: ID(1), shipmentIds: [] }] }))
-      .toEqual({ error: '회수 확인 근거를 500자 이내로 입력해주세요.' });
+    expect(await runOrderClaimBulkCollectionsAction({ claimType: 'return', receivedOn: '2026-11-10', evidence: '가'.repeat(501), items: [{ claimId: ID(1), shipmentIds: [] }] }))
+      .toEqual({ error: '메모는 500자 안으로 적어주세요.' });
     expect(await runOrderClaimBulkCollectionsAction({ claimType: 'cancel', receivedOn: '2026-11-10', evidence: '대조', items: [{ claimId: ID(1), shipmentIds: [] }] }))
       .toEqual({ error: '반품과 교환 요청만 회수를 확인합니다.' });
     expect(mocks.rpc).not.toHaveBeenCalled();

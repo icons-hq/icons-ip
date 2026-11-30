@@ -14,7 +14,7 @@ import { adminDeliveryStatusLabel } from '@/lib/admin/shipment-status-labels';
 import { statusTone } from '@/lib/admin/status-tone';
 import { DELIVERY_METHOD_LABELS, deliveryIsHandoff, type AdminShipmentDelivery, type DeliveryMethod, type DeliveryOperation } from '@/lib/shipment-delivery';
 import { formatOrderDateTime } from '@/lib/orders';
-import { krw, krwAmountWords } from '@/lib/format';
+import { krw } from '@/lib/format';
 import { commerceReferenceLabel } from '@/lib/commerce-number';
 import { Button } from '@/components/admin/kit/ui/button';
 import { Input } from '@/components/admin/kit/ui/input';
@@ -26,8 +26,8 @@ import { useClaimPreviewBusy } from '@/components/orders/claim-preview-busy';
 /*
  * 주문 상세의 배송 방식·인계 확인(템플릿 룩, ADR-0028). 택배이고 바꾼 이력도 기록할 일도 없으면 접힌 한 줄이고(D-01),
  * 퀵·방문수령·직접배송·화물배송이거나 이력·기록할 일이 있으면 펼친 카드다. 방식을 바꾸는 길은 둘이다 —
- *  · 고객이 요청했습니다: 이 화면의 양식. 서버(admin_select_shipment_delivery_method)가 고객이 요청한 내용과 배송비 유지 동의 내용을 글로 요구하고,
- *    그 글이 있으면 고객 주문 화면에 '고객 요청으로 배송 방식을 변경했으며…'라고 보인다. 배송비 유지 확인 체크는 화면이 대신 보낸다.
+ *  · 고객이 요청했습니다: 이 화면의 양식. 이 길로 바꾸면 고객 주문 화면에 '고객 요청으로 배송 방식을 변경했으며…'라고 보인다.
+ *    '고객이 요청한 내용'은 선택이고 적으면 이력에 보인다. 배송비 유지 동의 글과 확인 체크는 없다 — 배송비는 서버가 그대로 둔다(migration 20261128101000).
  *  · 판매자가 정했습니다: 발송관리의 [방식 바꾸기]와 같은 창(ShipmentConsoleDeliveryDialog). 고객 화면에는 '판매자가 배송 방식을 변경했으며…'라고 보인다.
  */
 const FORM_CLASS = 'flex w-full flex-col items-start gap-2.5';
@@ -44,12 +44,12 @@ export function MethodSelection({ shipment, onSaved }: { shipment: AdminShipment
   const { methods, excluded } = deliveryMethodChoices(shipment);
   const others = methods.filter((candidate) => candidate !== shipment.summary.method);
   const [method, setMethod] = useState<DeliveryMethod>(others[0] ?? 'parcel');
-  const [requestText, setRequestText] = useState(''); const [consentText, setConsentText] = useState('');
+  const [requestText, setRequestText] = useState('');
   const [pending, startTransition] = useTransition(); const [error, setError] = useState<string | null>(null); const [uncertain, setUncertain] = useState(false);
   useClaimPreviewBusy(pending); /* 목록 위 주문 상세 팝업(S36-075)에서 기다리는 동안 팝업이 닫히지 않게 알린다. 팝업 밖에서는 아무 일도 하지 않는다. */
   const operation = useRef<string | null>(null); const sent = useRef<FormData | null>(null); const busy = useRef(false); const fieldId = useId();
   const policy = method === 'parcel' ? null : activeDeliveryPolicy(shipment, method);
-  const ready = Boolean(requestText.trim() && consentText.trim()) && (method === 'parcel' || Boolean(policy));
+  const ready = method === 'parcel' || Boolean(policy);
   const note = deliveryExcludedNote(excluded);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (busy.current) return;
@@ -59,7 +59,7 @@ export function MethodSelection({ shipment, onSaved }: { shipment: AdminShipment
       operation.current ??= crypto.randomUUID();
       const form = new FormData();
       for (const [key, value] of Object.entries({ orderId: shipment.orderId, shipmentId: shipment.shipmentId, updatedAt: shipment.updatedAt, method, policyId: policy?.id ?? '',
-        customerRequestReference: requestText.trim(), feeConsentReference: consentText.trim(), feeUnchanged: 'on', operationId: operation.current })) form.set(key, value);
+        customerRequestReference: requestText.trim(), operationId: operation.current })) form.set(key, value);
       sent.current = form;
     }
     const form = sent.current; if (!form) return;
@@ -81,11 +81,9 @@ export function MethodSelection({ shipment, onSaved }: { shipment: AdminShipment
         <span className={NOTE_CLASS}>배송비·결제 금액은 바뀌지 않습니다.</span>
         {note ? <span className={NOTE_CLASS}>{note}</span> : null}
       </div>
-      <label className={FIELD_CLASS}><span className={LABEL_TEXT}>고객이 요청한 내용 (필수)</span>
-        <Textarea rows={2} maxLength={2000} placeholder="예: 11/26 고객이 전화로 퀵 배송을 요청함" value={requestText} onChange={(event) => setRequestText(event.target.value)} required />
-        <span className={NOTE_CLASS}>이 주문의 방식 변경 이력에 남습니다.</span></label>
-      <label className={FIELD_CLASS}><span className={LABEL_TEXT}>배송비 유지 동의 내용 (필수)</span>
-        <Textarea rows={2} maxLength={2000} placeholder={`예: 배송비 ${krwAmountWords(shipment.shippingFee)}은 그대로라고 안내하고 동의받음`} value={consentText} onChange={(event) => setConsentText(event.target.value)} required /></label>
+      <label className={FIELD_CLASS}><span className={LABEL_TEXT}>고객이 요청한 내용 (선택)</span>
+        <Textarea rows={2} maxLength={2000} placeholder="예: 11/26 고객이 전화로 퀵 배송을 요청함" value={requestText} onChange={(event) => setRequestText(event.target.value)} />
+        <span className={NOTE_CLASS}>적으면 이 주문의 방식 변경 이력에 보입니다.</span></label>
     </fieldset>
     {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
     <Button variant="outline" type="submit" disabled={pending || (!uncertain && !ready)}>{pending ? '바꾸는 중…' : uncertain ? '저장됐는지 확인' : '배송 방식 바꾸기'}</Button>
@@ -154,7 +152,7 @@ export function HandoffForm({ shipment, reference, originName, onSaved }: { ship
     <fieldset disabled={pending || !shipment.preorderReady} className={FIELDSET_CLASS}>
       <legend className="sr-only">{copy.legend}</legend>
       <div className="grid min-w-0 gap-2.5 sm:grid-cols-2">
-        <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{copy.operator}</span><Input name="operatorName" maxLength={100} placeholder={copy.operatorPlaceholder} required /></label>
+        <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{copy.operator}</span><Input name="operatorName" maxLength={100} placeholder={copy.operatorPlaceholder} /></label>
         <div className={FIELD_CLASS}><Label htmlFor={`${fieldId}-occurred`}>{copy.occurredAt}</Label>
           <Input className="w-auto self-start" id={`${fieldId}-occurred`} type="datetime-local" name="occurredAt" value={occurredAt} onChange={(event) => setOccurredAt(event.target.value)} required /></div>
         {handoff ? <>
@@ -167,9 +165,11 @@ export function HandoffForm({ shipment, reference, originName, onSaved }: { ship
           </NativeSelect></div>}
       </div>
       {handoff
-        ? <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.handoffReference}</span><Textarea name="handoffReference" rows={2} maxLength={2000} placeholder={RECORD_COPY.handoffReferencePlaceholder} required /></label>
+        ? <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.handoffReference}</span><Textarea name="handoffReference" rows={2} maxLength={2000} placeholder={RECORD_COPY.handoffReferencePlaceholder} />
+          <span className={NOTE_CLASS}>{RECORD_COPY.optionalNote}</span></label>
         : <>
-          <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.receiptReference}</span><Textarea name="receiptReference" rows={2} maxLength={2000} placeholder={RECORD_COPY.receiptReferencePlaceholder} required /></label>
+          <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.receiptReference}</span><Textarea name="receiptReference" rows={2} maxLength={2000} placeholder={RECORD_COPY.receiptReferencePlaceholder} />
+            <span className={NOTE_CLASS}>{RECORD_COPY.optionalNote}</span></label>
           <label className={FIELD_CLASS}><span className={LABEL_TEXT}>{RECORD_COPY.receiptCode}</span><Input name="receiptCode" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={20} required />
             <span className={NOTE_CLASS}>{RECORD_COPY.receiptCodeNote}</span></label>
         </>}

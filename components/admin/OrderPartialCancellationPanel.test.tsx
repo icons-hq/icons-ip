@@ -124,13 +124,14 @@ describe('재고 부족 부분 취소 패널', () => {
     expect(html).not.toContain('확인 코드:');
   });
 
-  it('송금 대기 양식의 두 칸은 필수라고 적고 각각 어디에 남는지 말한다', () => {
+  it('송금 대기 양식은 송금 근거 한 칸이 필수라고 적고 어디에 남는지 말한다. 확인 메모 칸은 없다', () => {
     const html = view(context({ history: [record({ state: 'awaiting_transfer', provider: 'bank_transfer', completedAt: null,
       staff: { ...record().staff!, refundAccount: { maskedAccount: '합성은행 ****1234', maskedHolder: '홍*동', purged: false } } })] }));
     expect(html).toContain('송금 근거 (필수)');
     expect(html).toContain('이 부분 취소 기록에 남습니다.');
-    expect(html).toContain('확인 메모 (필수)');
-    expect(html).toContain('감사 기록에 남고 이 화면에는 다시 보이지 않습니다.');
+    /* 확인 메모는 적어도 다시 볼 곳이 없던 글이라 칸을 없앴다(2026-11-27). */
+    expect(html).not.toContain('확인 메모');
+    expect(html).not.toContain('감사 기록에 남고 이 화면에는 다시 보이지 않습니다.');
   });
 
   it('조회 권한(sales.read)만 있으면 기록만 읽는다 — 시작·다시 확인·해소·송금 양식이 없다', () => {

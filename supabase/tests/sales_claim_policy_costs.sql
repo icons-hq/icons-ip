@@ -58,6 +58,30 @@ select 1 / case when (:'saved_fee'::jsonb->>'amount') = '0'
   then 1 else 0 end as assert_operational_fee_audited;
 set local role authenticated;
 
+-- 비용 메모와 확인 근거는 비워도 된다(migration 20261128103000). 금액과 비용 유형만으로 저장되고, 비운 글은 NULL이 아니라 빈 글이다.
+select updated_at as claim_updated_at from public.order_cancellation_requests
+ where id = '00000000-0000-4000-8000-000000049113' \gset
+select public.admin_record_order_claim_operational_fee(
+  '00000000-0000-4000-8000-000000049113', 'return_shipping', 3000, null, null, :'claim_updated_at'::timestamptz
+) as bare_fee \gset
+reset role;
+select 1 / case when (:'bare_fee'::jsonb->>'amount') = '3000' and (:'bare_fee'::jsonb->>'note') = '' and (:'bare_fee'::jsonb->>'evidence') = ''
+  and exists(select 1 from public.order_cancellation_requests where id = '00000000-0000-4000-8000-000000049113'
+    and operational_fee_amount = 3000 and operational_fee_note = '' and operational_fee_evidence = ''
+    and operational_fee_confirmed_by = '00000000-0000-4000-8000-000000049111')
+  then 1 else 0 end as assert_operational_fee_saved_without_note_or_evidence;
+set local role authenticated;
+-- 금액 없이 메모만, 비용 유형 없이 금액만, 500자를 넘는 메모는 전과 같이 거절한다.
+select pg_temp.expect_error(format('select public.admin_record_order_claim_operational_fee(%L, null, null, %L, null, %L::timestamptz)',
+  '00000000-0000-4000-8000-000000049113', '메모만', (select updated_at from public.order_cancellation_requests where id = '00000000-0000-4000-8000-000000049113')),
+  'invalid_claim_operational_fee', '22023');
+select pg_temp.expect_error(format('select public.admin_record_order_claim_operational_fee(%L, null, 3000, null, null, %L::timestamptz)',
+  '00000000-0000-4000-8000-000000049113', (select updated_at from public.order_cancellation_requests where id = '00000000-0000-4000-8000-000000049113')),
+  'invalid_claim_operational_fee', '22023');
+select pg_temp.expect_error(format('select public.admin_record_order_claim_operational_fee(%L, %L, 3000, %L, null, %L::timestamptz)',
+  '00000000-0000-4000-8000-000000049113', 'return_shipping', repeat('가', 501), (select updated_at from public.order_cancellation_requests where id = '00000000-0000-4000-8000-000000049113')),
+  'invalid_claim_operational_fee', '22023');
+
 do $$ begin
   begin
     perform public.admin_record_order_claim_operational_fee(

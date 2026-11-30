@@ -46,6 +46,16 @@ function findForms(node: ReactNode, found: Node[] = []): Node[] {
   return found;
 }
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** 양식 안의 입력 칸 이름(hidden 포함). 렌더 전 요소 트리를 그대로 걷는다. */
+function fieldNames(node: ReactNode, found: string[] = []): string[] {
+  if (Array.isArray(node)) { node.forEach((child) => fieldNames(child, found)); return found; }
+  if (node && typeof node === 'object' && 'props' in node) {
+    const props = (node as ReactElement<{ name?: unknown; children?: ReactNode }>).props;
+    if (typeof props.name === 'string') found.push(props.name);
+    fieldNames(props.children, found);
+  }
+  return found;
+}
 async function submit(form: Node) {
   const target = { isConnected: true }, preventDefault = vi.fn();
   form.props.onSubmit?.({ currentTarget: target, preventDefault });
@@ -73,6 +83,13 @@ describe('입금 내역 카드의 양식', () => {
     const forms = findForms(DepositCard({ deposit: DEPOSIT }));
     expect(forms).toHaveLength(2);
     for (const form of forms) expect(form.props.action).toBe(ignoreUnconfirmedUnpaidSubmit);
+  });
+
+  /* 확정에는 메모를 받지 않는다(2026-11-27) — 이 입금 줄이 증빙이다. 내리기의 보류 사유는 반환 근거라 그대로 받는다. */
+  it('확정 양식에는 메모 칸이 없고 내리기 양식의 보류 사유 칸은 그대로다', () => {
+    const [confirmForm, ignoreForm] = findForms(DepositCard({ deposit: DEPOSIT }));
+    expect(fieldNames(confirmForm!)).toEqual(['depositId', 'orderId']);
+    expect(fieldNames(ignoreForm!)).toEqual(['depositId', 'reason']);
   });
 
   it('제안이 없으면 내리기 양식만 있다', () => {

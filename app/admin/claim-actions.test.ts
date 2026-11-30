@@ -180,10 +180,10 @@ describe.each(receiptActions)('$name', (contract) => {
     expect(JSON.stringify(state)).not.toContain('private-');
   });
 
+  /* 메모는 선택이다. 남은 조건(500자 안, 보이지 않는 문자 없음)만 RPC 전에 거르고, 안내도 남은 조건만 말한다. */
   it.each([
-    ['공백뿐인 근거', '  \n\t  ', '확인 근거를 500자 이내로 입력해주세요.'],
-    ['500자를 초과한 근거', `  ${'가'.repeat(501)}\n`, '확인 근거를 500자 이내로 입력해주세요.'],
-    ['금지된 제어문자', '  확인\u0001근거\n ', '확인 근거에 눈에 보이지 않는 특수 문자가 섞여 있습니다. 다른 곳에서 복사해 붙였다면 지우고 직접 다시 입력해주세요.'],
+    ['500자를 초과한 메모', `  ${'가'.repeat(501)}\n`, '메모는 500자 안으로 적어주세요.'],
+    ['금지된 제어문자', '  확인\u0001근거\n ', '메모에 눈에 보이지 않는 특수 문자가 섞여 있습니다. 다른 곳에서 복사해 붙였다면 지우고 직접 다시 입력해주세요.'],
   ])('%s는 RPC 전에 거절하고 원문을 보존한다', async (_name, evidence, error) => {
     const form = receiptForm(contract.claimType, evidence);
 
@@ -192,6 +192,28 @@ describe.each(receiptActions)('$name', (contract) => {
     expectPreservedFailure(state, form, error);
     expect(mocks.createClient).not.toHaveBeenCalled();
     expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  /* 비운 메모는 null이 아니라 빈 글로 보낸다 — DB가 빈 글로 남겨야 회수 완료·교환품 배송완료 판정이 이어진다. */
+  it.each([['칸을 비움', ''], ['공백뿐', '  \n\t  ']])('메모 없이(%s) 보내면 빈 글로 RPC를 부르고 처리한다', async (_name, evidence) => {
+    mocks.rpc.mockResolvedValue({ data: contract.claimType === 'return' ? 'collected' : 'delivered', error: null });
+    const form = receiptForm(contract.claimType, evidence);
+
+    const state = await contract.action({ attempt: 3 }, form);
+
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc).toHaveBeenCalledWith(contract.rpcName, expect.objectContaining({ p_claim_id: CLAIM_ID, p_evidence: '' }));
+    expect(state.error).toBeUndefined();
+    expect(state.message).toEqual(expect.any(String));
+  });
+
+  it('DB가 메모를 거절하면 남은 조건만 말한다', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: contract.claimType === 'return' ? 'invalid_collection_evidence' : 'invalid_reshipment_delivery_evidence' } });
+    const form = receiptForm(contract.claimType);
+
+    const state = await contract.action({ attempt: 3 }, form);
+
+    expectPreservedFailure(state, form, contract.claimType === 'return' ? '회수 확인 메모는 500자 안으로 적어주세요.' : '교환품 배송완료 메모는 500자 안으로 적어주세요.');
   });
 
   it('유효하지 않은 클레임 식별자도 원문 그대로 복구할 수 있다', async () => {

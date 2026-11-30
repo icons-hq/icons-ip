@@ -14,6 +14,18 @@ it('주문·배송건·actor·revision·증빙을 그대로 묶어 저장하고 
     p_expected_revision: 1, p_operation_id: request.operationId, p_event: 'collected', p_amount: 2250, p_occurred_at: request.occurredAt,
     p_party: request.party, p_reverses_operation_id: null, p_reference: request.reference, p_note: request.note, p_expected_actor_id: request.expectedActorId });
 });
+it("'확인한 내용' 없이도 저장한다 — DB에는 null로 보내고 null로 돌아온 영수증과 대조한다. 증빙 번호가 없으면 DB에 가지 않는다", async () => {
+  const blank = { ...request, note: null };
+  const receipt = shippingCollectReceipt(); receipt.obligation.events[0].note = null;
+  mocks.rpc.mockResolvedValue({ data: receipt, error: null });
+  expect(await saveShippingCollectEventAction(blank)).toEqual({ ok: true, value: receipt });
+  expect(mocks.rpc.mock.calls[0][1]).toMatchObject({ p_note: null, p_party: request.party, p_reference: request.reference });
+  mocks.rpc.mockClear();
+  for (const patch of [{ reference: '' }, { party: '' }, { note: '' }]) {
+    expect(await saveShippingCollectEventAction({ ...blank, ...patch } as typeof blank)).toEqual({ ok: false, error: '기록 종류·금액·발생 시각·수납·반환한 곳·증빙 번호를 모두 적어주세요. 확인한 내용은 1,000자까지 적을 수 있습니다.' });
+  }
+  expect(mocks.rpc).not.toHaveBeenCalled();
+});
 it.each([null, { user: { id: request.orderId } }])('거절된권한/교체된계정으로읽기·쓰기·이전결과조회를실행하지않는다', async auth => {
   mocks.access.mockResolvedValue(auth);
   expect((await saveShippingCollectEventAction(request)).ok).toBe(false);expect((await readShippingCollectEventsAction(request)).ok).toBe(false);

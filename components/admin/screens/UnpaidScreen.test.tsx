@@ -348,10 +348,13 @@ describe('UnpaidScreen 처리 패널 머리', () => {
     expect(text(render({ expiresAt: null }))).toContain('입금 기한 (KST) 기한 정보 없음');
   });
 
-  it('근거·사유 칸은 필수이고 5자 이상이라고 알리며, 글 안내는 한 줄이다', () => {
+  it('입금 근거·취소 사유 칸은 필수이고 5자 이상이라고 알리며, 기한 연장은 사유 칸 없이 주문당 한 번이라고만 말한다', () => {
     const panel = render();
-    for (const label of ['입금 근거 (필수)', '기한 연장 사유 (필수)', '취소 사유 (필수)']) expect(panel).toContain(label);
-    expect(panel.match(/minLength="5"/g)).toHaveLength(3);
+    for (const label of ['입금 근거 (필수)', '취소 사유 (필수)']) expect(panel).toContain(label);
+    /* 기한 연장 사유는 다시 볼 화면이 없어 뺐다(2026-11-27). */
+    expect(panel).not.toContain('기한 연장 사유');
+    expect(text(panel)).toContain('주문당 한 번만 바꿀 수 있습니다.');
+    expect(panel.match(/minLength="5"/g)).toHaveLength(2);
     expect(text(panel)).toContain('근거·사유는 5자 이상 적어야 하고 감사 기록에 남습니다.');
     /* 취소·환불 안내는 확인창으로 옮겼다 — 패널에 같은 말을 되풀이하지 않는다. */
     expect(panel).not.toContain('미입금 취소는 환불이 없습니다');

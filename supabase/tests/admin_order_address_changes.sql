@@ -57,7 +57,10 @@ select 1/case when :'receipt'::jsonb->>'currentMatches'='true' and :'receipt'::j
  then 1 else 0 end as exact_replay_and_readback;
 select pg_temp.address_error(format('select public.admin_change_order_address(%L,%L,%L,%L,%L,true)',pg_temp.address_id('op',1),pg_temp.address_id('order',1),:'ctx'::jsonb->>'revision',pg_temp.new_address(),'다른 이유'),'23505');
 select pg_temp.address_error(format('select public.admin_change_order_address(%L,%L,%L,%L,%L,true)',pg_temp.address_id('op',2),pg_temp.address_id('order',1),:'ctx'::jsonb->>'revision',pg_temp.original_address(),'낡은 화면'),'PT409');
-select pg_temp.address_error(format('select public.admin_change_order_address(%L,%L,%L,%L,%L,false)',pg_temp.address_id('op',2),pg_temp.address_id('order',1),:'ctx'::jsonb->>'revision',pg_temp.original_address(),'미합의'),'22023');
+-- 고객 동의 값(p_customer_agreed)과 사유는 받기만 하고 필수로 보지 않는다(migration 20261128102000). false·빈 사유로 보내도
+-- 그 값 때문에 거절되지 않고 낡은 화면(PT409)으로 떨어진다. 500자를 넘는 사유는 여전히 거절한다.
+select pg_temp.address_error(format('select public.admin_change_order_address(%L,%L,%L,%L,%L,false)',pg_temp.address_id('op',2),pg_temp.address_id('order',1),:'ctx'::jsonb->>'revision',pg_temp.original_address(),''),'PT409');
+select pg_temp.address_error(format('select public.admin_change_order_address(%L,%L,%L,%L,%L,true)',pg_temp.address_id('op',2),pg_temp.address_id('order',1),:'ctx'::jsonb->>'revision',pg_temp.original_address(),repeat('가',501)),'22023');
 select set_config('request.jwt.claim.sub',pg_temp.address_id('user',2)::text,true);
 select 1/case when public.admin_get_order_address_change(pg_temp.address_id('op',1)) is null
  and public.admin_order_address_context(pg_temp.address_id('order',1))#>>'{history,0,before,phone}'='01000000000' then 1 else 0 end as actor_bound_receipt_and_manager_history;

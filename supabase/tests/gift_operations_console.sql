@@ -57,6 +57,8 @@ insert into private.gift_link_tokens(token_hash,gift_id,generation,expires_at)
 values(repeat('f',64),pg_temp.gift_console_id('gift',1),1,clock_timestamp()+interval '1 day');
 insert into private.gift_claim_sessions(session_hash,token_hash,expires_at)
 values(repeat('e',64),repeat('f',64),clock_timestamp()+interval '10 minutes');
+-- 선물 줄이 싣는 연결 주문번호(orderNumber)를 되읽을 기준값. 주문번호는 주문 목록에서 같은 권한(sales.read)으로 이미 보는 값이다.
+insert into gift_console_values select 'order1Number',to_jsonb(order_number) from public.orders where id=pg_temp.gift_console_id('order',1);
 
 -- Four-role ACLs include PUBLIC (grantee=0); no raw private row is exposed.
 do $$declare signature regprocedure;role_name text;begin
@@ -132,9 +134,16 @@ select pg_temp.gift_console_assert(public.admin_list_gifts(pg_temp.gift_console_
  and (select bool_and(value::text !~ '(GCONSOLE-PRIVATE|01099887766|981237654|inputValues|address1|phone|token|message|senderId|recipientId)') from gift_console_values),
  'private fields and private search excluded') as projection_and_search_have_no_private_leaks;
 select pg_temp.gift_console_assert(not exists(select 1 from gift_console_values v cross join lateral jsonb_array_elements(v.value->'rows') row
- where row-array['id','state','senderName','recipientName','goodsLabel','quantity','createdAt','expiresAt','acceptedAt','orderId']<>'{}'::jsonb)
+ where row-array['id','state','senderName','recipientName','goodsLabel','quantity','createdAt','expiresAt','acceptedAt','orderId','orderNumber']<>'{}'::jsonb)
  and public.admin_list_gifts(pg_temp.gift_console_id('actor',1),'accepted','GCONSOLE-BASE')#>>'{rows,0,recipientName}'='GCONSOLE SAFE 수신 닉네임',
  'closed projection and nickname-only recipient') as closed_row_dto;
+-- 연결 주문이 있는 줄(주문 생성)만 주문번호 값이 있고, 나머지는 키는 있되 null이다. 번호는 그 주문의 주문번호와 같다.
+select pg_temp.gift_console_assert(not exists(select 1 from gift_console_values v cross join lateral jsonb_array_elements(v.value->'rows') row
+ where not (row ? 'orderNumber') or (row->>'orderId' is not null) is distinct from (row->>'orderNumber' is not null)
+  or row->>'orderNumber' is not null and row->'orderNumber'<>(select value from gift_console_values where key='order1Number'))
+ and public.admin_list_gifts(pg_temp.gift_console_id('actor',1),'ordered','GCONSOLE-BASE')#>'{rows,0,orderNumber}'=(select value from gift_console_values where key='order1Number')
+ and public.admin_list_gifts(pg_temp.gift_console_id('actor',1),'accepted','GCONSOLE-BASE')#>'{rows,0,orderNumber}'='null'::jsonb,
+ 'rows carry the linked order number, null without an order') as order_number_in_rows;
 select pg_temp.gift_console_error('select public.admin_list_gifts(pg_temp.gift_console_id(''actor'',1),''paid'')','22023') as invalid_state_denied;
 select pg_temp.gift_console_error('select public.admin_list_gifts(pg_temp.gift_console_id(''actor'',1),null,null)','22023') as null_search_denied;
 select pg_temp.gift_console_error('select public.admin_list_gifts(pg_temp.gift_console_id(''actor'',1),null,'' x '')','22023') as untrimmed_search_denied;

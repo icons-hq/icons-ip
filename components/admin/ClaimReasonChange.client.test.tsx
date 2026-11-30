@@ -19,6 +19,8 @@ import { NativeSelectOption } from '@/components/admin/kit/ui/native-select';
 import { stubAdminConfirm } from '@/lib/admin/confirm.test-support';
 import { setAdminConfirmHandler, type AdminConfirmRequest } from '@/lib/admin/confirm';
 import { claimReasonError } from '@/lib/orders/claim-reason-change';
+import { formatOrderDateTime } from '@/lib/orders';
+import { krw } from '@/lib/format';
 import { reasonContext, reasonReceipt as receipt, reasonRequest, returnReasonContext, returnReasonReceipt } from '@/lib/orders/claim-reason-change.fixture';
 let context = structuredClone(reasonContext);
 let confirm = stubAdminConfirm(true);
@@ -89,6 +91,26 @@ it('무변경 저장은 알림 없이 완료되며 오래된 기한 분류는 �
     fromReason: context.reason, toReason: context.reason, resultRevision: context.revision, changed: false } }));
   await submit(); expect(text(render())).toContain('고객 알림을 추가하지 않았습니다'); expect(mocks.refresh).not.toHaveBeenCalled();
 });
+/* 운영 확인액의 비용 메모는 선택이다. 메모 없이 적은 비용은 금액과 시각만 보이고(빈 가운뎃점 없음), 확인창도 빈 괄호를 남기지 않는다. */
+it('메모 없는 기존 비용은 금액과 시각만 보이고, 메모가 있으면 함께 보인다', async () => {
+  context.fee = { kind: 'exchange_shipping', amount: 3000, note: '', confirmedAt: context.requestedAt };
+  const bare = text(render());
+  expect(bare).toContain(`기존 비용: ${krw(3000)} · ${formatOrderDateTime(context.requestedAt)}`);
+  expect(bare).not.toContain(' ·  · ');
+  fill(); await submit();
+  expect(confirm.mock.calls[0][0]).toContain('기존 운영 확인액 3,000원은 바뀌지 않습니다');
+  expect(confirm.mock.calls[0][0]).not.toContain('()');
+  hooks.state = []; hooks.refs = [];
+  context.fee = { kind: 'exchange_shipping', amount: 3000, note: '기존 합성 비용 기록', confirmedAt: context.requestedAt };
+  expect(text(render())).toContain(`기존 비용: ${krw(3000)} · 기존 합성 비용 기록 · ${formatOrderDateTime(context.requestedAt)}`);
+});
+
+/* 단순 변심인데 반품배송비를 빼지 않는 반품은 이유까지 말한다(사유 정정 문맥의 returnFee.skipReason). */
+it('빼지 않는 단순 변심 반품은 이유를 함께 보인다', () => {
+  context = structuredClone({ ...returnReasonContext, returnFee: { ...returnReasonContext.returnFee!, deductionAmount: 0, skipReason: 'gift_order' } });
+  expect(text(render())).toContain('단순 변심이지만 선물 주문이라 반품배송비를 환불 금액에서 빼지 않습니다.');
+});
+
 /* CLM-029: 반품도 같은 패널이다. 지금 사유의 반품배송비 차감을 보이고, 저장 결과가 차감 전후를 말한다. */
 it('반품 사유 정정은 반품배송비 차감을 보이고 저장 결과에 차감 전후를 남긴다', async () => {
   context = structuredClone(returnReasonContext);

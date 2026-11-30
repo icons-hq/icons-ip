@@ -103,7 +103,7 @@ export function ShipmentConsoleDeliveryDialog({ shipmentIds, mode, onClose, onDo
     if (needsReason && !trimmedReason) { setError('고객이 고른 방식과 다르게 바꾸는 이유를 적어주세요.'); return; }
     if (trimmedReason.length > DISPATCH_REASON_MAX_LENGTH) { setError(`이유는 ${DISPATCH_REASON_MAX_LENGTH.toLocaleString('ko-KR')}자까지 적을 수 있습니다.`); return; }
     const handoffInput = withHandoff ? dispatchHandoffFromForm(evidence) : null;
-    if (withHandoff && !handoffInput) { setError('인계한 담당자·배송 업체·업체 연락처·인계 확인 내용을 모두 적고 인계 시각을 넣어주세요.'); return; }
+    if (withHandoff && !handoffInput) { setError('배송 업체·기사와 업체 연락처를 적고 인계 시각을 넣어주세요.'); return; }
     const targets = applying.map((step) => ({ shipmentId: step.shipment.id, updatedAt: step.shipment.updatedAt }));
     const fingerprint = JSON.stringify({ targets, method, reason: trimmedReason, handoff: handoffInput });
     if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, id: crypto.randomUUID() };
@@ -129,6 +129,7 @@ export function ShipmentConsoleDeliveryDialog({ shipmentIds, mode, onClose, onDo
 
   /*
    * 적은 내용이 있으면 닫기 전에 묻는다(화면 규칙 7). 인계 칸 다섯(담당자·업체·연락처·확인 내용·시각)과 바꾸는 이유는 닫으면 다시 적어야 한다.
+   * 담당자와 확인 내용은 선택 칸이지만(migration 20261128101000) 적어 둔 글이 있으면 똑같이 묻는다.
    * 화면에 보이는 칸에 적은 글만 본다 — 시각은 처음 값(지금)이 있어 세지 않는다. 처리가 끝나 결과를 보이는 중이면 묻지 않는다.
    */
   const dirty = !receipt && ((needsReason && reason.trim() !== '')
@@ -187,14 +188,14 @@ export function ShipmentConsoleDeliveryDialog({ shipmentIds, mode, onClose, onDo
           {withHandoff ? <fieldset className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0" disabled={pending}>
             <legend className="mb-1 font-medium">인계 기록</legend>
             <div className="grid min-w-0 gap-2.5 sm:grid-cols-2">
-              <label className={FIELD}><span>{HANDOFF_COPY.operator}</span><Input maxLength={100} onChange={(event) => setEvidence({ ...evidence, operatorName: event.target.value })} placeholder={HANDOFF_COPY.operatorPlaceholder} required value={evidence.operatorName} /></label>
+              <label className={FIELD}><span>{HANDOFF_COPY.operator}</span><Input maxLength={100} onChange={(event) => setEvidence({ ...evidence, operatorName: event.target.value })} placeholder={HANDOFF_COPY.operatorPlaceholder} value={evidence.operatorName} /></label>
               <label className={FIELD}><span>{RECORD_COPY.providerName}</span><Input maxLength={100} onChange={(event) => setEvidence({ ...evidence, providerName: event.target.value })} placeholder={RECORD_COPY.providerNamePlaceholder} required value={evidence.providerName} /></label>
               <label className={FIELD}><span>{RECORD_COPY.providerPhone}</span><Input maxLength={40} onChange={(event) => setEvidence({ ...evidence, providerPhone: event.target.value })} required type="tel" value={evidence.providerPhone} /></label>
               <div className={FIELD}><Label htmlFor={`${fieldId}-occurred`}>{HANDOFF_COPY.occurredAt}</Label>
                 <Input className="w-auto self-start" id={`${fieldId}-occurred`} onChange={(event) => setEvidence({ ...evidence, occurredAt: event.target.value })} required type="datetime-local" value={evidence.occurredAt} /></div>
             </div>
-            <label className={FIELD}><span>{RECORD_COPY.handoffReference}</span><Textarea maxLength={2000} onChange={(event) => setEvidence({ ...evidence, handoffReference: event.target.value })} placeholder={RECORD_COPY.handoffReferencePlaceholder} required rows={2} value={evidence.handoffReference} /></label>
-            <span className={NOTE}>고른 배송 건 모두에 같은 내용으로 남습니다. 업체나 시각이 다른 건은 따로 처리해주세요.</span>
+            <label className={FIELD}><span>{RECORD_COPY.handoffReference}</span><Textarea maxLength={2000} onChange={(event) => setEvidence({ ...evidence, handoffReference: event.target.value })} placeholder={RECORD_COPY.handoffReferencePlaceholder} rows={2} value={evidence.handoffReference} /></label>
+            <span className={NOTE}>고른 배송 건 모두에 같은 내용으로 남습니다. 업체나 시각이 다른 건은 따로 처리해주세요. {RECORD_COPY.optionalNote}</span>
           </fieldset> : null}
           </>}
         </> : null}

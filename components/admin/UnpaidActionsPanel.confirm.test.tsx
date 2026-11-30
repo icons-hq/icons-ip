@@ -53,6 +53,21 @@ function findForms(node: ReactNode, found: Node[] = []): Node[] {
   return found;
 }
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** 양식 안의 입력 칸 이름(hidden 포함)과 글자. 렌더 전 요소 트리를 그대로 걷는다. */
+function fieldNames(node: ReactNode, found: string[] = []): string[] {
+  if (Array.isArray(node)) { node.forEach((child) => fieldNames(child, found)); return found; }
+  if (node && typeof node === 'object' && 'props' in node) {
+    const props = (node as ReactElement<{ name?: unknown; children?: ReactNode }>).props;
+    if (typeof props.name === 'string') found.push(props.name);
+    fieldNames(props.children, found);
+  }
+  return found;
+}
+function plainText(node: ReactNode): string {
+  if (Array.isArray(node)) return node.map(plainText).join('');
+  if (node && typeof node === 'object' && 'props' in node) return plainText((node as Node).props.children);
+  return typeof node === 'string' || typeof node === 'number' ? String(node) : '';
+}
 
 const dispatch = { confirm: vi.fn(), extend: vi.fn(), cancel: vi.fn() };
 let confirm: ReturnType<typeof stubAdminConfirm> | null = null;
@@ -147,6 +162,21 @@ describe('미결제 처리 패널의 세 양식', () => {
     expect(dispatch.extend).toHaveBeenCalledWith(expect.objectContaining({ form: target }));
     expect(dispatch.confirm).not.toHaveBeenCalled();
     expect(dispatch.cancel).not.toHaveBeenCalled();
+  });
+
+  /* 기한 연장 사유는 적어도 다시 볼 화면이 없어 뺐다(2026-11-27). 주문당 한 번이라는 것은 버튼 아래 한 줄과 확인창이 말한다. */
+  it('기한 연장 양식에는 사유 칸이 없고, 입금 근거·취소 사유 칸은 그대로다', () => {
+    const forms = panelForms();
+    expect(fieldNames(forms.extend)).toEqual(['orderId']);
+    expect(plainText(forms.extend)).toContain('주문당 한 번만 바꿀 수 있습니다.');
+    expect(plainText(forms.extend)).not.toContain('사유');
+    expect(fieldNames(forms.confirm)).toEqual(['orderId', 'memo']);
+    expect(fieldNames(forms.cancel)).toEqual(['orderId', 'reason']);
+    expect(unpaidExtendDeadlineRequest(ORDER, Date.parse('2026-11-26T20:00:00.000Z')).message).toContain('주문당 한 번만 할 수 있습니다.');
+    /* 이미 연장한 주문은 버튼이 잠기고 그 한 줄도 없다. */
+    const extended = panelForms({ ...ORDER, extendedAt: '2026-11-26T06:00:00.000Z' }).extend;
+    expect(plainText(extended)).toContain('이미 한 번 연장함');
+    expect(plainText(extended)).not.toContain('주문당 한 번만 바꿀 수 있습니다.');
   });
 
   it('기한 연장: 확인창에서 돌아가면 보내지 않는다', async () => {

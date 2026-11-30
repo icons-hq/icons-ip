@@ -53,20 +53,20 @@ function Panel({ initial, identity, scope, canManage }: Props & { identity: Clai
   finally { busy.current = false; if (alive.current) setPending(false); }
  }
  if (!document) return <AdminNotice role="status" tone="danger">주문제작 현황을 읽지 못했습니다. 화면을 새로고침해주세요.</AdminNotice>;
- /* 누를 수 없는 버튼이 고장처럼 보이지 않게 무엇을 하면 눌리는지 말한다. */
- const ready = Boolean(selected && kind) && evidence.trim().length >= 2;
- const lockNote = pending || uncertain || ready ? null : !selected || !kind ? '대상 상품을 고르면 누를 수 있습니다.' : '제작 확인 내용을 적으면 누를 수 있습니다.';
+ /* 누를 수 없는 버튼이 고장처럼 보이지 않게 무엇을 하면 눌리는지 말한다. 제작 확인 내용은 선택이라 상품만 고르면 된다. */
+ const ready = Boolean(selected && kind);
+ const lockNote = pending || uncertain || ready ? null : '대상 상품을 고르면 누를 수 있습니다.';
  return <section className="flex min-w-0 flex-col items-start gap-3 rounded-xl border bg-card p-4 text-sm leading-relaxed text-card-foreground sm:p-5" aria-label="주문제작 처리"><h2 className="text-base font-medium text-foreground">주문제작 처리</h2>
   <ul className="flex w-full flex-col gap-2.5">{document.jobs.map(job => { const lock = canManage ? productionLockReason(job) : null; return <li className="flex flex-col gap-1 rounded-lg border p-3 wrap-anywhere" key={job.id}><strong className="font-medium">{job.goodName} · {job.quantity}개{job.claimId ? ' · 교환 제작' : ''}</strong><p className="flex flex-wrap items-center gap-2"><AdminStatusBadge tone={statusTone('production', job.state)}>{PRODUCTION_STATE_LABELS[job.state]}</AdminStatusBadge> {productionLeadLabel(job.terms)} 내 발송 예정</p>
    <p className="text-muted-foreground">{job.basisAt ? `기준 시각 ${time(job.basisAt)}` : '결제 확인 대기'}{job.dueAt ? ` · 발송 예정 기한 ${time(job.dueAt)}` : ''}</p>
    {job.startedAt ? <p className="text-muted-foreground">제작 시작 {time(job.startedAt)}</p> : null}{job.completedAt ? <p className="text-muted-foreground">제작 완료 {time(job.completedAt)}</p> : null}
    {lock ? <p className="text-xs text-muted-foreground" data-production-lock="">{lock}</p> : null}
-   {job.history.length ? <details className="mt-1"><summary className="cursor-pointer font-medium">제작 처리 이력 {job.history.length}건</summary><ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-muted-foreground">{job.history.map(event => <li key={event.id}>{event.kind === 'start' ? '시작' : '완료'} · {time(event.at)} · {event.evidence}</li>)}</ul></details> : null}
+   {job.history.length ? <details className="mt-1"><summary className="cursor-pointer font-medium">제작 처리 이력 {job.history.length}건</summary><ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-muted-foreground">{job.history.map(event => <li key={event.id}>{event.kind === 'start' ? '시작' : '완료'} · {time(event.at)}{event.evidence.trim() ? ` · ${event.evidence}` : ''}</li>)}</ul></details> : null}
   </li>; })}</ul>
   {canManage && (uncertain || document.jobs.some(productionActionable)) ? <form className="flex w-full flex-col items-start gap-3" onSubmit={e => { e.preventDefault(); void save(); }}><fieldset className="m-0 flex w-full min-w-0 flex-col gap-3 rounded-lg border p-3.5" disabled={pending || uncertain}><legend className="float-left w-full p-0 font-medium">제작 상태 기록</legend>
    <Label htmlFor={`${fieldId}-job`}>대상 상품</Label><NativeSelect className="w-full" id={`${fieldId}-job`} value={jobId} onChange={e => { setJobId(e.target.value); setEvidence(''); }} required><option value="">선택해주세요</option>{document.jobs.filter(j => productionActionable(j) || j.id === jobId).map(j => <option key={j.id} value={j.id}>{j.goodName}{j.claimId ? ' (교환 제작)' : ''} · {PRODUCTION_STATE_LABELS[j.state]}</option>)}</NativeSelect>
-   <Label htmlFor={`${fieldId}-evidence`}>제작 확인 내용 (필수)</Label><Input id={`${fieldId}-evidence`} value={evidence} onChange={e => setEvidence(e.target.value)} placeholder={kind === 'complete' ? '예: 공방에서 제작 완료를 확인함' : '예: 공방에서 제작 시작을 확인함'} required minLength={2} maxLength={1000} />
-   <small className="text-xs text-muted-foreground">제작 처리 이력에 남습니다.</small>
+   <Label htmlFor={`${fieldId}-evidence`}>제작 확인 내용 (선택)</Label><Input id={`${fieldId}-evidence`} value={evidence} onChange={e => setEvidence(e.target.value)} placeholder={kind === 'complete' ? '예: 공방에서 제작 완료를 확인함' : '예: 공방에서 제작 시작을 확인함'} maxLength={1000} />
+   <small className="text-xs text-muted-foreground">적으면 제작 처리 이력에 보입니다.</small>
   </fieldset>
   <div className="flex flex-wrap items-center gap-2"><Button type="submit" disabled={pending || (!uncertain && !ready)}>{uncertain ? '저장됐는지 확인' : kind === 'complete' ? '제작 완료로 기록' : kind === 'start' ? '제작 시작으로 기록' : '제작 기록'}</Button>
    {lockNote ? <small className="text-xs text-muted-foreground" data-production-form-lock="">{lockNote}</small> : null}</div></form> : null}

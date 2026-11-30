@@ -25,7 +25,7 @@ describe('PromiseChangeHeadline', () => {
   });
 });
 
-/* D-19: 예정일을 바꾸면 고객 주문 화면에 바로 보이므로 확인창이 이전 → 새 날짜와 그 결과를 말한다. 같은 날짜·빈 이유는 누르기 전에 막는다. */
+/* D-19: 예정일을 바꾸면 고객 주문 화면에 바로 보이므로 확인창이 이전 → 새 날짜와 그 결과를 말한다. 같은 날짜는 누르기 전에 막는다. 바꾸는 이유는 선택이다(migration 20261128101000). */
 import { PromiseEditor, preorderDateConfirmRequest } from './ShipmentPreorderPromisePanel';
 import type { ShipmentPreorderPromise } from '@/app/admin/preorder-shipment-actions';
 
@@ -46,11 +46,14 @@ describe('예약 발송 예정일 바꾸기', () => {
     expect(html).toContain('다른 날짜를 고르면 누를 수 있습니다.');
     for (const retired of ['발송 예정일 변경 기록', '변경 사유', '고객에게 따로 알림은 가지 않습니다']) expect(html, retired).not.toContain(retired);
   });
-  it('이유 칸은 필수라고 이름에 적고 어디에 보이는지 한 줄로 말한다. 지난 날짜는 고를 수 없다', () => {
+  it('이유 칸은 선택이라고 이름에 적고 어디에 보이는지 한 줄로 말한다. 지난 날짜는 고를 수 없다', () => {
     const html = renderToStaticMarkup(<PromiseEditor promise={promise} onSaved={() => {}} />);
-    expect(html).toContain('바꾸는 이유 (필수)');
+    expect(html).toContain('바꾸는 이유 (선택)');
     expect(html).toContain('placeholder="예: 공장 입고가 늦어져 일정을 미룸"');
-    expect(html).toContain('변경 이력과 발송관리의 지연 메모에 보입니다.');
+    expect(html).toContain('적으면 변경 이력과 발송관리의 지연 메모에 보입니다.');
     expect(html).toMatch(/type="date"[^>]*min="\d{4}-\d{2}-\d{2}"|min="\d{4}-\d{2}-\d{2}"[^>]*type="date"/);
+    /* 이유 칸은 필수가 아니고, 잠금 이유도 날짜만 말한다. */
+    expect(html).not.toMatch(/<textarea[^>]*required/);
+    for (const retired of ['바꾸는 이유 (필수)', '바꾸는 이유를 적으면 누를 수 있습니다.']) expect(html, retired).not.toContain(retired);
   });
 });

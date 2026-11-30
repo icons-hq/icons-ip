@@ -41,7 +41,7 @@ describe('택배이고 이력도 기록할 일도 없는 배송 건(D-01)', () =
     expect(html).toContain('발송관리의 [방식 바꾸기]와 같은 창입니다.');
     expect(html).toContain('‘판매자가 배송 방식을 변경했으며…’');
   });
-  it('고객 요청 양식은 고를 수 있는 방식만 보이고, DB가 요구하는 두 글을 사실대로 부른다', () => {
+  it('고객 요청 양식은 고를 수 있는 방식만 보이고, 고객이 요청한 내용은 선택이며 배송비 유지 동의 칸은 없다', () => {
     const html = view(deliveryPanelShipment({ policies: [deliveryPolicyFixture('quick'), deliveryPolicyFixture('freight', { state: 'draft' })] }));
     expect(html).toContain('<option value="quick" selected="">퀵</option>');
     expect(html).not.toContain('<option value="parcel"');
@@ -49,12 +49,14 @@ describe('택배이고 이력도 기록할 일도 없는 배송 건(D-01)', () =
     expect(html).toContain('담당 합성 인계 담당 · 인계 장소 합성 인계 장소');
     expect(html).toContain('배송비·결제 금액은 바뀌지 않습니다.');
     expect(html).toContain('방문수령·직접배송·화물배송은 이 출고지에서 켜져 있지 않아 목록에서 뺐습니다. 배송정보 관리에서 켤 수 있습니다.');
-    expect(html).toContain('고객이 요청한 내용 (필수)');
+    /* migration 20261128101000: 글 없이도 바꾼다. 배송비가 그대로라는 사실은 방식 칸 아래 한 줄이 말하고, 동의 글은 받지 않는다. */
+    expect(html).toContain('고객이 요청한 내용 (선택)');
     expect(html).toContain('placeholder="예: 11/26 고객이 전화로 퀵 배송을 요청함"');
-    expect(html).toContain('배송비 유지 동의 내용 (필수)');
-    expect(html).toContain('placeholder="예: 배송비 3,000원은 그대로라고 안내하고 동의받음"');
-    expect(html).toContain('이 주문의 방식 변경 이력에 남습니다.');
+    expect(html).toContain('적으면 이 주문의 방식 변경 이력에 보입니다.');
+    expect(html).not.toMatch(/<textarea[^>]*required/);
+    for (const text of ['고객이 요청한 내용 (필수)', '배송비 유지 동의 내용', '그대로라고 안내하고 동의받음']) expect(html, text).not.toContain(text);
     expect(html).toContain('>배송 방식 바꾸기</button>');
+    expect(html).not.toMatch(/<button[^>]* disabled=""[^>]*>배송 방식 바꾸기<\/button>/);
     for (const text of RETIRED) expect(html, text).not.toContain(text);
   });
   it('바꿀 다른 방식이 없으면 양식 대신 그 사실을 한 줄로 말한다', () => {
@@ -83,13 +85,19 @@ describe('퀵·방문수령·직접배송·화물배송이거나 이력·기록�
     expect(html).toContain('퀵 발송 대기');
     expect(html).toContain('배송비 ₩3,000');
     expect(html).toContain('퀵 인계 기록');
-    for (const text of ['인계한 담당자', '배송 업체·기사', '업체 연락처', '인계 시각 (KST)', '인계 확인 내용', 'placeholder="예: 퀵 접수번호 12345, 기사에게 직접 전달"', '인계 기록 · 발송처리', '새로고침']) expect(html, text).toContain(text);
+    for (const text of ['인계한 담당자 (선택)', '배송 업체·기사', '업체 연락처', '인계 시각 (KST)', '인계 확인 내용 (선택)', 'placeholder="예: 퀵 접수번호 12345, 기사에게 직접 전달"', '인계 기록 · 발송처리', '새로고침']) expect(html, text).toContain(text);
     expect(html).toMatch(/name="occurredAt"[^>]*value="\d{4}-\d{2}-\d{2}T\d{2}:\d{2}"/);
+    /* 담당자·확인 내용은 선택이고 적으면 어디에 보이는지 한 줄로 말한다. 고객 화면에 보이는 배송 업체·기사와 업체 연락처는 필수다. */
+    expect(html).toContain('담당자와 확인 내용은 적으면 이 배송 건의 인계·수령 이력에 보입니다.');
+    expect(html).not.toMatch(/name="(operatorName|handoffReference)"[^>]*required/);
+    for (const name of ['providerName', 'providerPhone', 'occurredAt']) expect(html, name).toMatch(new RegExp(`name="${name}"[^>]*required|required[^>]*name="${name}"`));
     for (const text of RETIRED) expect(html, text).not.toContain(text);
   });
   it('방문수령은 수령 기록 칸이고 대리수령이 안 되면 구매자 본인이 처음부터 골라져 있다', () => {
     const html = view(deliveryPanelShipment({ canTransition: true, summary: summary('pickup') }));
-    for (const text of ['방문수령 완료 기록', '수령을 확인한 담당자', '수령 시각 (KST)', '수령인 구분', '수령 확인 내용', '고객이 보여 준 확인값', '수령 기록 · 배송완료']) expect(html, text).toContain(text);
+    for (const text of ['방문수령 완료 기록', '수령을 확인한 담당자 (선택)', '수령 시각 (KST)', '수령인 구분', '수령 확인 내용 (선택)', '고객이 보여 준 확인값', '수령 기록 · 배송완료']) expect(html, text).toContain(text);
+    expect(html).not.toMatch(/name="(operatorName|receiptReference)"[^>]*required/);
+    for (const name of ['recipientKind', 'receiptCode']) expect(html, name).toMatch(new RegExp(`name="${name}"[^>]*required|required[^>]*name="${name}"`));
     expect(html).toContain('<option value="self" selected="">구매자 본인</option>');
     expect(html).not.toContain('수령인을 확인해주세요');
     expect(html).not.toContain('허용된 대리수령인');
@@ -121,6 +129,15 @@ describe('퀵·방문수령·직접배송·화물배송이거나 이력·기록�
     expect(html).toContain('택배 → 퀵 · 고객 요청');
     for (const text of ['고객이 요청한 내용', '배송비 유지 동의 내용', '인계한 담당자', '배송 업체·기사', '업체 연락처', '인계 확인 내용', '인계 시각', '접수 12345']) expect(html, text).toContain(text);
     for (const text of ['고객 요청 근거', '기존 배송비 유지 동의', '인계 참조', '실제 인계·확인 담당자']) expect(html, text).not.toContain(text);
+  });
+  it("글 없이 남긴 기록은 이력에 빈 줄을 만들지 않고, '고객 요청' 꼬리표는 그대로 보인다", () => {
+    const html = view(deliveryPanelShipment({ summary: summary('quick'), history: [
+      deliveryHistoryFixture('method_selected', { fromMethod: 'parcel', toMethod: 'quick', customerRequestReference: '', feeConsentReference: '' }),
+      deliveryHistoryFixture('quick_handoff', { providerName: '라인퀵', providerPhone: '010-0000-0000', occurredAt: '2026-11-26T01:00:00Z' }),
+    ] }));
+    expect(html).toContain('택배 → 퀵 · 고객 요청');
+    for (const text of ['배송 업체·기사', '라인퀵', '업체 연락처', '인계 시각']) expect(html, text).toContain(text);
+    for (const text of ['고객이 요청한 내용</dt>', '배송비 유지 동의 내용', '인계한 담당자</dt>', '인계 확인 내용</dt>']) expect(html, text).not.toContain(text);
   });
   it('방식 변경은 퀵 카드 안에서도 같은 선택 화면이다', () => {
     const html = view(deliveryPanelShipment({ summary: summary('quick'), policies: [deliveryPolicyFixture('quick')] }));

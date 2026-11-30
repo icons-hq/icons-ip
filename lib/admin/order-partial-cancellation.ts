@@ -84,7 +84,8 @@ const START_ERRORS: Record<string, string> = {
   partial_cancel_item_not_found: '이 주문의 상품이 아닙니다. 새로고침해주세요.',
   invalid_partial_cancel_items: '취소할 상품을 고르고 수량을 남은 수량 안에서 입력해주세요.',
   partial_cancel_operation_conflict: '이 처리는 다른 주문이나 다른 계정에서 이미 쓰였습니다. 화면을 새로고침한 뒤 다시 시도해주세요.',
-  partial_cancel_transfer_evidence_required: '송금 근거와 확인 메모를 각각 2~300자로 입력해주세요.',
+  /* DB는 송금 근거(2~300자)가 없거나, 함께 온 확인 메모가 300자를 넘을 때 이 값으로 거절한다. 화면에는 송금 근거 칸만 있다. */
+  partial_cancel_transfer_evidence_required: '송금 근거를 2~300자로 적어주세요.',
   partial_cancel_transfer_already_recorded: '이미 다른 송금 완료가 기록됐습니다.',
   partial_cancel_not_awaiting_transfer: '송금 대기 상태가 아닙니다. 새로고침해주세요.',
   partial_cancel_not_bank_transfer: '무통장 주문의 부분 취소가 아닙니다.',

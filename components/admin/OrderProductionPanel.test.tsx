@@ -25,11 +25,17 @@ describe('주문제작 처리', () => {
   it('기록할 상품이 하나뿐이면 처음부터 골라져 있고, 확인 체크 없이 [제작 시작으로 기록]이다', () => {
     const html = render(document([job({})]));
     expect(html).toContain('<option value="c3a00000-0000-4002-8000-000000000061" selected="">각인 키링 · 제작 대기</option>');
-    expect(html).toContain('제작 확인 내용 (필수)');
+    /* 제작 확인 내용은 선택이다(migration 20261128101000). 상품이 골라져 있으면 글 없이도 누를 수 있다. */
+    expect(html).toContain('제작 확인 내용 (선택)');
     expect(html).toContain('placeholder="예: 공방에서 제작 시작을 확인함"');
-    expect(html).toContain('제작 처리 이력에 남습니다.');
+    expect(html).toContain('적으면 제작 처리 이력에 보입니다.');
     expect(html).toContain('제작 시작으로 기록</button>');
+    /* kit 버튼의 class에도 'disabled:'가 있어 속성(disabled="")으로 본다. */
+    expect(html).not.toMatch(/<button[^>]* disabled=""[^>]*>제작 시작으로 기록<\/button>/);
+    expect(html).not.toMatch(/<input[^>]*id="[^"]*-evidence"[^>]*(required|minLength)/i);
+    expect(html).not.toContain('data-production-form-lock');
     expect(html).not.toContain('type="checkbox"');
+    for (const text of ['제작 확인 내용 (필수)', '제작 확인 내용을 적으면 누를 수 있습니다.']) expect(html, text).not.toContain(text);
     for (const text of RETIRED) expect(html, text).not.toContain(text);
   });
   it('제작 중인 상품은 [제작 완료로 기록]이고 예시 글도 완료에 맞춘다', () => {
@@ -51,6 +57,15 @@ describe('주문제작 처리', () => {
     expect(html).not.toContain('제작 상태 기록');
     const exchange = render(document([job({ canStart: false, claimId: 'c3a00000-0000-4002-8000-000000000067' })]));
     expect(exchange).toContain('교환 제작은 회수 확인(하자·오배송은 회수 생략 기록)을 마친 뒤에 할 수 있습니다.');
+  });
+  it('제작 처리 이력은 적은 글만 꼬리에 붙인다 — 글 없이 남긴 기록에 빈 가운뎃점이 남지 않는다', () => {
+    const html = render(document([job({ state: 'completed', canStart: false, startedAt: '2026-11-26T02:00:00Z', completedAt: '2026-11-27T02:00:00Z', history: [
+      { id: 'c3a00000-0000-4002-8000-000000000068', kind: 'start', at: '2026-11-26T02:00:00Z', evidence: '' },
+      { id: 'c3a00000-0000-4002-8000-000000000069', kind: 'complete', at: '2026-11-27T02:00:00Z', evidence: '공방에서 제작 완료를 확인함' },
+    ] })]));
+    expect(html).toContain('제작 처리 이력 2건');
+    expect(html).toMatch(/<li>시작 · [^<·]+<\/li>/);
+    expect(html).toMatch(/<li>완료 · [^<·]+ · 공방에서 제작 완료를 확인함<\/li>/);
   });
   it('조회 권한만 있으면 이유도 양식도 그리지 않는다', () => {
     const html = render(document([job({ canStart: false, basisAt: null, dueAt: null })]), false);

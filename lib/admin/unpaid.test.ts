@@ -4,6 +4,7 @@ import {
   adminUnpaidHref,
   adminUnpaidStateFilterOptions,
   normalizeAdminUnpaidFilters,
+  normalizeAdminUnpaidOptionalNote,
   normalizeAdminUnpaidReasonForm,
 } from './unpaid';
 
@@ -69,6 +70,22 @@ describe('normalizeAdminUnpaidReasonForm', () => {
   it('주문이 없으면 근거를 보기 전에 멈춘다', () => {
     expect(normalizeAdminUnpaidReasonForm(form({ memo: '충분히 긴 메모' }), 'memo', '메모 필요'))
       .toEqual({ ok: false, error: '주문을 찾을 수 없습니다.' });
+  });
+});
+
+/* 기한 연장 사유·입금 내역 연결 메모는 적지 않아도 된다(2026-11-27). 남은 조건은 길이 상한뿐이고 DB도 같은 상한만 본다. */
+describe('normalizeAdminUnpaidOptionalNote', () => {
+  it('비어 있거나 칸이 없으면 빈 글로 받는다', () => {
+    for (const value of [null, '', '    ']) expect(normalizeAdminUnpaidOptionalNote(value, '길다')).toEqual({ ok: true, value: '' });
+  });
+
+  it('적은 글은 앞뒤 공백만 다듬고 길이 하한 없이 받는다', () => {
+    expect(normalizeAdminUnpaidOptionalNote('  일치 ', '길다')).toEqual({ ok: true, value: '일치' });
+    expect(normalizeAdminUnpaidOptionalNote('가'.repeat(200), '길다')).toEqual({ ok: true, value: '가'.repeat(200) });
+  });
+
+  it('200자를 넘으면 받은 안내 문구로 거절한다', () => {
+    expect(normalizeAdminUnpaidOptionalNote('가'.repeat(201), '메모는 200자 안으로 적어주세요.')).toEqual({ ok: false, error: '메모는 200자 안으로 적어주세요.' });
   });
 });
 

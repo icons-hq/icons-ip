@@ -43,6 +43,9 @@ function ActionResult({ state }: { state: AdminUnpaidActionState }) {
  *
  * 확정은 주문을 결제완료로 바꾸고 고객 메일이 나가며, 내리기는 목록에서 다시 올릴 길이 없다. 둘 다 확인창을 거친다 —
  * 제출 방식은 `unpaid-submit.ts` 참고.
+ *
+ * 확정에는 메모를 받지 않는다(2026-11-27). 이 입금 줄(입금자명·금액·입금 시각)이 증빙이고, DB가 그 줄로 확인 메모를 만들어 남긴다.
+ * 적은 메모를 다시 볼 화면이 없었다. 내리기의 보류 사유는 돈을 돌려줄 때의 근거라 그대로 필수다.
  */
 export function DepositCard({ deposit }: { deposit: AdminBankDepositRow }) {
   const [confirmState, confirmAction, confirmPending] = useActionState(
@@ -78,16 +81,6 @@ export function DepositCard({ deposit }: { deposit: AdminBankDepositRow }) {
             {bankDepositNeedsSecondLook(deposit.suggestedConfidence)
               && <span>금액이 다릅니다. 부분 입금인지 먼저 확인해주세요.</span>}
           </p>
-          <label className={LABEL_CLASS}>
-            <span>입금 근거 (필수)</span>
-            <Input
-              name="memo"
-              minLength={ADMIN_UNPAID_MEMO_MIN}
-              maxLength={ADMIN_UNPAID_MEMO_MAX}
-              placeholder="예: 입금자명 주문코드 일치, 금액 동일"
-              required
-            />
-          </label>
           <Button disabled={confirmPending} type="submit">
             {confirmPending ? '확정하는 중' : '이 주문으로 확정'}
           </Button>

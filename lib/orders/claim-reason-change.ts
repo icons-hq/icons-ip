@@ -15,15 +15,18 @@ export interface ClaimReasonStaffHistory extends ClaimReasonHistory { actorId: s
 /**
  * 반품의 반품배송비 차감(ADR-0031·0047, CLM-029). 차감은 지금 사유로 다시 계산된다 — 하자·오배송이면 0원이다.
  * deductionAmount: 지금 사유로 정한 차감액(환불 접수 전). 정정할 수 없거나 부분 반품 계산이 막히면 null.
+ * skipReason: 단순 변심인 주문 전체 반품인데 빼지 않는 이유(운영자 문맥만). 빼거나, 이유를 가릴 수 없으면(부분 반품·하자·옛 응답) null.
  */
 export interface ClaimReasonReturnFee {
   enabled: boolean; oneWayAmount: number | null; partialReturn: boolean; deductionAmount: number | null; feeInvoiceOpen: boolean;
+  skipReason: string | null;
 }
 export interface ClaimReasonContext {
   actorId: string; claimId: string; orderId: string; claimType: OrderClaimType; stage: OrderClaimStage; revision: number;
   reasonType: OrderWithdrawalReasonType; reason: string; originalReasonType: OrderWithdrawalReasonType; originalReason: string;
   requestedAt: string; deliveredAt: string | null; allowed: boolean; blocker: string | null;
   canUseChangeOfMind: boolean; canUseDefect: boolean;
+  /** 운영 확인액. 비용 메모(note)는 선택이라 빈 글일 수 있다. */
   fee: { kind: 'return_shipping' | 'exchange_shipping' | 'other'; amount: number; note: string; confirmedAt: string } | null;
   /** 반품만. 교환·이 기능 전 응답은 null. */
   returnFee: ClaimReasonReturnFee | null;
@@ -84,7 +87,7 @@ export function parseClaimReasonContext(value: unknown): ClaimReasonContext | nu
   if (value.fee !== null) {
     const raw = value.fee;
     if (!object(raw) || !['return_shipping', 'exchange_shipping', 'other'].includes(String(raw.kind))
-      || !integer(raw.amount) || raw.amount > 1_000_000 || !text(raw.note, 500) || !date(raw.confirmedAt)) return null;
+      || !integer(raw.amount) || raw.amount > 1_000_000 || typeof raw.note !== 'string' || [...raw.note].length > 500 || !date(raw.confirmedAt)) return null;
     fee = { kind: raw.kind as NonNullable<ClaimReasonContext['fee']>['kind'], amount: raw.amount, note: raw.note, confirmedAt: raw.confirmedAt };
   }
   let returnFee: ClaimReasonReturnFee | null = null;
@@ -92,9 +95,10 @@ export function parseClaimReasonContext(value: unknown): ClaimReasonContext | nu
     const raw = value.returnFee;
     if (!object(raw) || typeof raw.enabled !== 'boolean' || typeof raw.partialReturn !== 'boolean' || typeof raw.feeInvoiceOpen !== 'boolean'
       || raw.oneWayAmount !== null && !integer(raw.oneWayAmount) || raw.deductionAmount !== null && !integer(raw.deductionAmount)
+      || raw.skipReason !== undefined && raw.skipReason !== null && !text(raw.skipReason, 60)
       || value.claimType !== 'return') return null;
     returnFee = { enabled: raw.enabled, oneWayAmount: raw.oneWayAmount as number | null, partialReturn: raw.partialReturn,
-      deductionAmount: raw.deductionAmount as number | null, feeInvoiceOpen: raw.feeInvoiceOpen };
+      deductionAmount: raw.deductionAmount as number | null, feeInvoiceOpen: raw.feeInvoiceOpen, skipReason: (raw.skipReason as string | null | undefined) ?? null };
   }
   return { actorId: value.actorId, claimId: value.claimId, orderId: value.orderId, claimType: value.claimType, stage: value.stage,
     revision: value.revision, reasonType: value.reasonType, reason: value.reason, originalReasonType: value.originalReasonType, originalReason: value.originalReason,
@@ -163,8 +167,25 @@ export function claimReasonBlockedMessage(context: Pick<ClaimReasonContext, 'cla
 const REASON_LABELS: Record<OrderWithdrawalReasonType, string> = { change_of_mind: '단순 변심', defect: '상품 하자·오배송' };
 
 /**
+ * 단순 변심인데 반품배송비를 빼지 않는 이유(DB admin_order_claim_reason_context의 returnFee.skipReason). why는 문장 가운데 '~라/~어' 꼴로 들어간다.
+ * 낱말은 환불 단계의 안내(lib/claims/return-fee-deduction.ts의 차감하지 않는 이유)와 맞춘다. invoice는 못 뺀 반품배송비를 배송비 청구로
+ * 따로 받을 수 있는 경우다(환불 단계 안내와 같다 — 이미 청구가 있는 요청은 다시 받지 않는다).
+ * 표에 없는 값(새로 생긴 이유)이나 null이면 이유 없이 지금까지의 문장을 쓴다.
+ */
+const RETURN_FEE_SKIP_REASONS: Record<string, { why: string; invoice: boolean }> = {
+  requested_before_enabled: { why: '반품배송비 차감을 켜기 전에 접수된 요청이라', invoice: false },
+  carrier_loss: { why: '배송 중 분실로 회수 없이 환불하는 반품이라', invoice: false },
+  gift_order: { why: '선물 주문이라', invoice: true },
+  partial_cancel_unsupported: { why: '결제사 부분 취소를 쓸 수 없는 결제라', invoice: true },
+  claim_fee_invoiced: { why: '이 요청에 배송비 청구가 이미 있어', invoice: false },
+  fee_exceeds_payment: { why: '반품배송비가 남은 결제 금액 이상이라', invoice: true },
+  payment_unavailable: { why: '결제 내역을 하나로 확인할 수 없어', invoice: true },
+};
+
+/**
  * 반품배송비 안내 한 줄(반품만). 지금 사유로 정한 차감과, 정정하면 어떻게 바뀌는지를 말한다. 교환·정보 없음은 null.
  * 하자·오배송은 언제나 차감하지 않는다. 단순 변심의 금액은 정책(편도, 최초 무료배송 주문은 왕복)·결제 수단에 달려 있어 저장 뒤 다시 계산된다.
+ * 단순 변심인데 빼지 않는 반품은 DB가 준 이유를 함께 말한다(선물 주문, 부분 취소가 안 되는 결제, 이미 있는 배송비 청구 등).
  */
 export function claimReasonReturnFeeNote(context: Pick<ClaimReasonContext, 'reasonType' | 'returnFee'>): string | null {
   const fee = context.returnFee;
@@ -177,7 +198,11 @@ export function claimReasonReturnFeeNote(context: Pick<ClaimReasonContext, 'reas
   const recalculated = '금액은 저장하면 다시 계산되어 환불 단계에 보입니다.';
   /* 지금 사유로 정정하라는 말은 되풀이하지 않는다. 이미 단순 변심인데 빼지 않는 반품(결제 수단·이미 한 청구 때문일 수 있다)은 '정정하면 뺄 수 있다'와 어긋나 보이므로 정정해도 같다고 말한다. */
   if (context.reasonType === 'defect') return `${current} 단순 변심으로 정정하면 반품배송비(${policy})를 뺄 수 있습니다. ${recalculated}`;
-  if (fee.deductionAmount === 0) return `${current} 단순 변심이지만 환불 금액에서 빼지 않는 반품이라, 하자·오배송으로 정정해도 반품배송비는 달라지지 않습니다.`;
+  if (fee.deductionAmount === 0) {
+    const skip = fee.skipReason && Object.hasOwn(RETURN_FEE_SKIP_REASONS, fee.skipReason) ? RETURN_FEE_SKIP_REASONS[fee.skipReason] : undefined;
+    if (!skip) return `${current} 단순 변심이지만 환불 금액에서 빼지 않는 반품이라, 하자·오배송으로 정정해도 반품배송비는 달라지지 않습니다.`;
+    return `단순 변심이지만 ${skip.why} 반품배송비를 환불 금액에서 빼지 않습니다. 하자·오배송으로 정정해도 달라지지 않습니다.${skip.invoice ? ' 필요하면 배송비 청구로 따로 받으세요.' : ''}`;
+  }
   return `${current} 하자·오배송으로 정정하면 빼지 않습니다. 단순 변심의 반품배송비는 ${policy}입니다. ${recalculated}`;
 }
 
@@ -191,7 +216,8 @@ export function claimReasonConfirmMessage(context: ClaimReasonContext, input: { 
       : '단순 변심 반품배송비를 환불 금액에서 뺄 수 있습니다. 금액은 저장하면 다시 계산되어 환불 단계와 고객 알림에 보입니다.');
   }
   if (context.returnFee?.feeInvoiceOpen) lines.push('이 요청의 배송비 청구는 사유를 바꾸면 취소됩니다(입금 확인된 청구는 돌려줄 금액으로 바뀝니다). 필요하면 배송비 청구에서 다시 발행합니다.');
-  if (context.fee) lines.push(`기존 운영 확인액 ${krwAmountWords(context.fee.amount)}(${context.fee.note})은 바뀌지 않습니다. 새 사유와 맞지 않으면 운영 확인액에서 따로 고칩니다.`);
+  /* 비용 메모는 선택이라 비어 있을 수 있다 — 빈 괄호를 남기지 않는다. */
+  if (context.fee) lines.push(`기존 운영 확인액 ${krwAmountWords(context.fee.amount)}${context.fee.note ? `(${context.fee.note})` : ''}은 바뀌지 않습니다. 새 사유와 맞지 않으면 운영 확인액에서 따로 고칩니다.`);
   lines.push('고객과 확인한 내용으로 저장하고 고객에게 앱 알림을 보냅니다.');
   return lines.join('\n');
 }

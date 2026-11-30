@@ -62,7 +62,6 @@ function HistoryEntry({ orderId, orderNumber, record, canManage, onChanged }: { 
   const [message, setMessage] = useState<string | null>(null);
   const [account, setAccount] = useState<{ bankName: string; accountNumber: string; accountHolder: string } | null>(null);
   const [evidence, setEvidence] = useState('');
-  const [note, setNote] = useState('');
   const operationId = useRef<string | null>(null);
   useClaimPreviewBusy(pending);
   const staff = record.staff;
@@ -104,7 +103,7 @@ function HistoryEntry({ orderId, orderNumber, record, canManage, onChanged }: { 
     operationId.current ??= crypto.randomUUID();
     setPending(true); setMessage(null);
     try {
-      const result = await recordOrderPartialCancellationTransferAction({ orderId, partialCancellationId: record.id, evidence: evidence.trim(), note: note.trim(), operationId: operationId.current });
+      const result = await recordOrderPartialCancellationTransferAction({ orderId, partialCancellationId: record.id, evidence: evidence.trim(), operationId: operationId.current });
       if (result.ok) { operationId.current = null; onChanged(result.value); } else setMessage(result.error);
     } catch { setMessage('송금이 기록됐는지 확인하지 못했습니다. 새로고침해 기록을 확인한 뒤 다시 시도해주세요.'); }
     finally { setPending(false); }
@@ -166,11 +165,8 @@ function HistoryEntry({ orderId, orderNumber, record, canManage, onChanged }: { 
         <input className="w-full" maxLength={300} onChange={event => setEvidence(event.target.value)} placeholder="예: 11/25 14:10 이체 완료 (이체 확인번호 12345)" required value={evidence} />
         <small className={HINT}>2자 이상. 이체 확인 번호·시각 등을 적고 계좌번호는 적지 마세요. 이 부분 취소 기록에 남습니다.</small>
       </label>
-      <label className={FIELD}><span className="font-medium">확인 메모 (필수)</span>
-        <input className="w-full" maxLength={300} onChange={event => setNote(event.target.value)} placeholder="예: 은행 앱의 이체 내역으로 금액을 확인함" required value={note} />
-        <small className={HINT}>2자 이상. 감사 기록에 남고 이 화면에는 다시 보이지 않습니다.</small>
-      </label>
-      <Button className="w-fit" disabled={pending || evidence.trim().length < 2 || note.trim().length < 2} type="submit">{pending ? '기록 중…' : '송금 완료 기록'}</Button>
+      {/* 확인 메모 칸은 없앴다(2026-11-27): 적어도 이 화면에 다시 보이지 않던 글이다. 송금 근거 한 칸이 이 기록의 증빙이다. */}
+      <Button className="w-fit" disabled={pending || evidence.trim().length < 2} type="submit">{pending ? '기록 중…' : '송금 완료 기록'}</Button>
     </form> : null}
     {record.state === 'completed' && record.provider === 'bank_transfer' && staff?.transferEvidence ? <p className={HINT}>송금 완료 {record.transferredAt ? formatOrderDateTime(record.transferredAt) : ''} · {staff.transferEvidence}</p> : null}
     {message ? <p className="text-destructive" role="alert">{message}</p> : null}

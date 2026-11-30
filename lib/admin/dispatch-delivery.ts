@@ -33,7 +33,8 @@ export interface DispatchDeliveryPolicy {
   id: string; originId: string; method: Exclude<DispatchMethod, 'parcel'>; revision: number; contactName: string; handoffLocation: string;
 }
 export interface DispatchDeliveryOptions { shipments: DispatchDeliveryShipment[]; policies: DispatchDeliveryPolicy[] }
-export interface DispatchHandoffInput { operatorName: string; providerName: string; providerPhone: string; handoffReference: string; occurredAt: string }
+/** 인계 기록으로 보내는 값. 인계한 담당자·인계 확인 내용은 선택이라 적지 않으면 키가 없다(migration 20261128101000). */
+export interface DispatchHandoffInput { operatorName?: string; providerName: string; providerPhone: string; handoffReference?: string; occurredAt: string }
 export interface DispatchDeliveryRowResult { shipmentId: string; ok: boolean; methodChanged?: boolean; handedOff?: boolean; error?: string }
 export interface DispatchDeliveryReceipt {
   operationId: string; method: DispatchMethod; results: DispatchDeliveryRowResult[]; changed: number; handedOff: number; failed: number; replayed: boolean;
@@ -129,11 +130,12 @@ export function dispatchMethodLabel(value: FulfillmentMethod): string {
 export function dispatchHandoffFromForm(form: Record<string, string>): DispatchHandoffInput | null {
   const operatorName = form.operatorName?.trim() ?? '', providerName = form.providerName?.trim() ?? '', providerPhone = form.providerPhone?.trim() ?? '';
   const handoffReference = form.handoffReference?.trim() ?? '', local = form.occurredAt?.trim() ?? '';
-  if (!operatorName || operatorName.length > 100 || !providerName || providerName.length > 100 || !providerPhone || providerPhone.length > 40
-    || !handoffReference || handoffReference.length > 2000 || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(local)) return null;
+  if (operatorName.length > 100 || !providerName || providerName.length > 100 || !providerPhone || providerPhone.length > 40
+    || handoffReference.length > 2000 || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(local)) return null;
   const instant = new Date(`${local}${local.length === 16 ? ':00' : ''}+09:00`);
   if (!Number.isFinite(instant.valueOf())) return null;
-  return { operatorName, providerName, providerPhone, handoffReference, occurredAt: instant.toISOString() };
+  /* 비워 둔 담당자·확인 내용은 키를 싣지 않는다 — 같은 내용을 다시 보낼 때 요청 지문이 같아야 한다. */
+  return { ...(operatorName ? { operatorName } : {}), providerName, providerPhone, ...(handoffReference ? { handoffReference } : {}), occurredAt: instant.toISOString() };
 }
 
 export function dispatchDeliveryError(code?: string): string {
@@ -150,7 +152,7 @@ export function dispatchDeliveryError(code?: string): string {
     delivery_policy_unavailable: "이 출고지에서 운영 조건이 켜지지 않은 방식입니다. 배송정보 관리에서 운영 조건을 '사용'으로 켜주세요.",
     delivery_method_evidence_required: '발주확인이 끝난 발송 대기 건만 인계(발송)를 기록할 수 있습니다.',
     preorder_allocation_required: '예약 품목의 입고 확인이 아직 끝나지 않았습니다. 상품 편집의 예약판매에서 이 주문을 골라 [선택한 예약 주문 입고 확인]을 먼저 눌러주세요.',
-    invalid_delivery_evidence: '인계한 담당자·배송 업체·업체 연락처·인계 확인 내용을 모두 적고, 인계 시각은 발주확인 뒤부터 지금까지로 넣어주세요.',
+    invalid_delivery_evidence: '배송 업체·기사와 업체 연락처를 적고, 인계 시각은 발주확인 뒤부터 지금까지로 넣어주세요. 담당자와 업체 이름은 100자, 연락처는 40자, 확인 내용은 2,000자까지입니다.',
     dispatch_delivery_unchanged: '이미 같은 방식이라 바꿀 내용이 없습니다.',
     invalid_dispatch_delivery_request: '배송 방식·대상 배송 건·이유를 다시 확인해주세요. 목록을 새로고침한 뒤 다시 해주세요.',
     operation_conflict: '같은 처리에 다른 내용이 이미 저장돼 있습니다. 새로고침한 뒤 다시 처리해주세요.',

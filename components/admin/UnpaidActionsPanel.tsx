@@ -37,7 +37,7 @@ import { ignoreUnconfirmedUnpaidSubmit, reportUnpaidProcessed, submitUnpaidAfter
 
 const initialState: AdminUnpaidActionState = {};
 
-/* 처리 패널(템플릿 룩, ADR-0028). 세 양식은 근거 입력 아래에 버튼과 결과를 둔다. */
+/* 처리 패널(템플릿 룩, ADR-0028). 입금 확인·즉시 취소 양식은 근거 입력 아래에 버튼과 결과를 두고, 기한 연장 양식은 버튼과 결과만 둔다. */
 const FORM_CLASS = 'flex flex-col items-start gap-2 rounded-lg border p-3';
 const LABEL_CLASS = 'flex w-full min-w-0 flex-col gap-1.5 [&>span]:text-sm [&>span]:font-medium';
 
@@ -74,9 +74,9 @@ function DeadlineFact({ order, now }: { order: AdminUnpaidOrderRow; now?: number
 /**
  * 선택한 미입금 주문의 처리 패널.
  *
- * 세 액션이 모두 근거를 요구한다. 확정은 돈이 들어왔다는 사람의 판단이고,
- * 연장은 재고를 지금부터 하루 동안 더 묶는 판단이며, 취소는 구매자의 주문을 없애는 판단이다 —
- * 셋 다 나중에 "왜 그랬나"를 물을 수 있어야 한다.
+ * 입금 확인과 즉시 취소는 근거를 요구한다. 확정은 돈이 들어왔다는 사람의 판단이고 취소는 구매자의 주문을 없애는 판단이라,
+ * 나중에 "왜 그랬나"를 물을 수 있어야 한다. 기한 연장은 사유를 받지 않는다(2026-11-27) — 재고를 지금부터 하루 더 묶을 뿐이고
+ * 전후 기한·처리자·시각이 기록으로 남으며, 적은 사유를 다시 볼 화면이 없었다. 주문당 한 번이라는 것은 버튼 아래 한 줄과 확인창이 말한다.
  *
  * 패널은 표·페이지 아래에 있어 고른 줄과 떨어져 있다. 그래서 머리에 어느 주문인지(주문번호·구매자·입금자명·금액·기한)를
  * 통장과 맞춰 볼 값 그대로 보이고, 세 버튼은 누르면 같은 값과 결과를 확인창에서 한 번 더 말한다(`lib/admin/unpaid-copy.ts`).
@@ -163,20 +163,10 @@ export function UnpaidActionsPanel({ order, now, detailHref, onProcessed }: {
 
         <form action={ignoreUnconfirmedUnpaidSubmit} className={FORM_CLASS} onSubmit={submitExtend}>
           <input name="orderId" type="hidden" value={order.id} />
-          <label className={LABEL_CLASS}>
-            <span>기한 연장 사유 (필수)</span>
-            <Input
-              name="reason"
-              minLength={ADMIN_UNPAID_MEMO_MIN}
-              maxLength={ADMIN_UNPAID_MEMO_MAX}
-              placeholder="예: 구매자가 은행 점검으로 밤에 입금 예정이라 연락"
-              required
-              disabled={extended}
-            />
-          </label>
           <Button disabled={extendPending || extended} type="submit" variant="outline">
             {extended ? '이미 한 번 연장함' : extendPending ? '연장하는 중' : UNPAID_EXTEND_BUTTON_LABEL}
           </Button>
+          {extended ? null : <p className="text-muted-foreground">주문당 한 번만 바꿀 수 있습니다.</p>}
           <ActionResult state={extendState} />
         </form>
 

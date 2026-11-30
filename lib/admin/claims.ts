@@ -157,17 +157,13 @@ export const ADMIN_CLAIM_SEARCH_FIELDS = [
 ] as const;
 export type AdminClaimSearchField = (typeof ADMIN_CLAIM_SEARCH_FIELDS)[number]['value'];
 /**
- * 검색어가 화면에 보이는 요청번호('C00021')이면 DB가 받는 값('21')으로 바꾼다. 요청번호를 보여 주는 표시 형식(orderClaimReferenceLabel: 'C' + 5자리 0 채움)의 역이다.
- * DB는 요청번호를 숫자 글자(reference::text)로 비교해서 'C00021'을 그대로 보내면 0건이고 '21'만 찾아진다(F-10).
- * 요청번호는 '전체'와 '주문·요청번호' 검색에서만 찾으므로 그 둘에서만 바꾸고, 구매자·이메일·수령인·상품주문번호 검색어는 건드리지 않는다.
- * 'C' 다음이 숫자뿐이고 0이 아닌 수일 때만 요청번호 모양으로 본다 — 앞의 0은 몇 개든 뗀다. 목록·URL·검색칸에는 운영자가 적은 그대로 남고, DB에 보내는 값만 바뀐다.
- * DB는 같은 숫자를 부분 일치로 찾으므로 주문번호에 그 숫자가 든 다른 건이 함께 나올 수 있다(DB 검색 함수는 이번에 고치지 않는다).
+ * DB에 보내는 검색어. 앞뒤 공백만 떼고 운영자가 적은 그대로 보낸다 — 화면에 보이는 요청번호('C00021')도 바꾸지 않는다.
+ * DB(private.admin_sales_claim_matches)가 'C' + 숫자 꼴(대소문자·앞의 0 무관)을 '전체'·'주문·요청번호' 검색에서 그 요청번호 하나로 읽는다.
+ * 예전에는 여기서 숫자('21')로 바꿔 보냈고, DB가 그 숫자를 주문번호에서도 부분 일치로 찾아 21이 든 다른 요청이 함께 나왔다(F-10).
+ * 숫자만 적은 검색어('21')는 지금처럼 주문번호·요청번호의 부분 일치로 찾는다.
  */
-export function adminClaimSearchQuery(query: string, field?: AdminClaimFilters['field']): string {
-  const text = query.trim();
-  if (field !== undefined && field !== 'order') return text;
-  const reference = /^[Cc]0*([1-9][0-9]*)$/.exec(text);
-  return reference ? reference[1] : text;
+export function adminClaimSearchQuery(query: string): string {
+  return query.trim();
 }
 
 /**
@@ -543,17 +539,25 @@ export function normalizeAdminClaimCollectionForm(
   return { ok: true, value: { claimId, stage, receivedOn: stage === 'collected' ? receivedOn.value : null, evidence: stage === 'collected' && evidence ? evidence : null } };
 }
 
+/** 출고지별 회수 확인·교환품 배송완료 확인의 메모가 넘칠 때의 안내. 화면 칸과 일괄 회수 확인이 같은 문장을 쓴다. */
+export const ADMIN_CLAIM_MEMO_TOO_LONG = '메모는 500자 안으로 적어주세요.';
+export const ADMIN_CLAIM_MEMO_UNREADABLE = '메모에 눈에 보이지 않는 특수 문자가 섞여 있습니다. 다른 곳에서 복사해 붙였다면 지우고 직접 다시 입력해주세요.';
+
+/**
+ * 출고지별 회수 확인과 교환품 배송완료 확인의 메모(DB 인자 이름은 evidence). 선택이다 — 비우면 빈 글('')로 보내고 DB도 빈 글로 남긴다
+ * (그 열이 NULL이면 회수 완료·배송완료 판정이 멈추므로 NULL로 바꾸지 않는다). 적었으면 500자 안이고 줄바꿈·탭 밖의 제어 문자는 받지 않는다.
+ */
 export function normalizeAdminClaimEvidenceForm(
   formData: FormData,
 ): AdminClaimFormResult<{ claimId: string; evidence: string }> {
   const claimId = readString(formData, 'claimId').toLowerCase();
   const evidence = readString(formData, 'evidence');
   if (!isUuid(claimId)) return { ok: false, error: '클레임을 찾을 수 없습니다.' };
-  if (!evidence || evidence.length > 500) return { ok: false, error: '확인 근거를 500자 이내로 입력해주세요.' };
+  if (evidence.length > 500) return { ok: false, error: ADMIN_CLAIM_MEMO_TOO_LONG };
   if (Array.from(evidence).some((character) => {
     const code = character.charCodeAt(0);
     return (code < 32 && ![9, 10, 13].includes(code)) || code === 127;
-  })) return { ok: false, error: '확인 근거에 눈에 보이지 않는 특수 문자가 섞여 있습니다. 다른 곳에서 복사해 붙였다면 지우고 직접 다시 입력해주세요.' };
+  })) return { ok: false, error: ADMIN_CLAIM_MEMO_UNREADABLE };
   return { ok: true, value: { claimId, evidence } };
 }
 
@@ -585,8 +589,9 @@ export function normalizeAdminClaimOperationalFeeForm(
   if (!/^(0|[1-9][0-9]*)$/.test(amountText)) return { ok: false, error: '운영 확인액은 0~1,000,000원 사이로, 소수점 없이 입력해주세요.' };
   const amount = Number(amountText);
   if (!Number.isSafeInteger(amount) || amount < 0 || amount > 1000000) return { ok: false, error: '운영 확인액은 0~1,000,000원 사이로, 소수점 없이 입력해주세요.' };
-  if (!note || note.length > 500) return { ok: false, error: '비용 메모는 1~500자로 입력해주세요.' };
-  if (!evidence || evidence.length > 1000) return { ok: false, error: '확인 근거는 1~1,000자로 입력해주세요.' };
+  /* 비용 메모와 확인 근거는 선택이다. 비우면 빈 글로 저장된다(금액이 있으면 DB가 두 열을 NULL로 두지 않는다). */
+  if (note.length > 500) return { ok: false, error: '비용 메모는 500자 안으로 적어주세요.' };
+  if (evidence.length > 1000) return { ok: false, error: '확인 근거는 1,000자 안으로 적어주세요.' };
   if ([note, evidence].some((value) => Array.from(value).some((character) => {
     const code = character.charCodeAt(0);
     return (code < 32 && ![9, 10, 13].includes(code)) || code === 127;

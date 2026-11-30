@@ -47,6 +47,27 @@ describe('운영 확인액 기록 액션', () => {
     expect(mocks.rpc).toHaveBeenLastCalledWith('admin_record_order_claim_operational_fee', expect.objectContaining({ p_amount: null, p_fee_kind: null }));
   });
 
+  /* 비용 메모와 확인 근거는 선택이다. 금액과 비용 유형만 적어도 RPC를 부르고, 비운 글은 빈 글로 넘긴다(DB가 빈 글로 남긴다). */
+  it('메모·근거 없이 금액과 비용 유형만으로 기록한다', async () => {
+    const saved = await recordOrderClaimOperationalFeeAction({}, form({ amount: '3000', note: '', evidence: '  ' }));
+    expect(saved.error).toBeUndefined();
+    expect(saved.message).toBe('운영 확인액을 기록했습니다.');
+    expect(mocks.rpc).toHaveBeenCalledWith('admin_record_order_claim_operational_fee', {
+      p_claim_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', p_fee_kind: 'return_shipping', p_amount: 3000, p_note: '', p_evidence: '',
+      p_expected_updated_at: '2026-09-10T00:00:00Z',
+    });
+  });
+  it('남은 조건만 거른다 — 비용 유형이 없거나 글이 넘치면 RPC 없이 안내하고, DB 거절도 남은 조건만 말한다', async () => {
+    expect((await recordOrderClaimOperationalFeeAction({}, form({ amount: '3000', feeKind: '', note: '', evidence: '' }))).error).toBe('운영 확인액의 비용 유형을 선택해주세요.');
+    expect((await recordOrderClaimOperationalFeeAction({}, form({ amount: '3000', note: '가'.repeat(501) }))).error).toBe('비용 메모는 500자 안으로 적어주세요.');
+    expect((await recordOrderClaimOperationalFeeAction({}, form({ amount: '3000', evidence: '가'.repeat(1001) }))).error).toBe('확인 근거는 1,000자 안으로 적어주세요.');
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    mocks.rpc.mockResolvedValue({ error: { message: 'invalid_claim_operational_fee' } });
+    const rejected = await recordOrderClaimOperationalFeeAction({}, form({ amount: '3000' }));
+    expect(rejected.error).toBe('운영 확인액(0~1,000,000원)과 비용 유형을 확인해주세요. 비용 메모는 500자, 확인 근거는 1,000자 안으로 적습니다.');
+    expect(rejected.error).not.toMatch(/1~500자|1~1,000자/);
+  });
+
   it('충돌과 권한 오류는 입력을 보존하고 외부 원문을 숨긴다', async () => {
     mocks.rpc.mockResolvedValue({ error: { message: 'claim_operational_fee_conflict private_detail' } });
     const result = await recordOrderClaimOperationalFeeAction({}, form({ amount: '1200' }));

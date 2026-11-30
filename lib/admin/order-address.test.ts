@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { normalizeOrderAddressRequest, orderAddressBlockerMessage, orderAddressChangeLines, orderAddressConfirmMessage, orderAddressError, orderAddressReceiptMatches, parseOrderAddressContext, parseOrderAddressReceipt } from './order-address';
 import { orderAddressContextFixture as context, orderAddressReceiptFixture as receipt, orderAddressRequestFixture as request } from './order-address.fixture';
 describe('배송지 수정 계약', () => {
-  it('Postgres UUID·주소·연락처를 정규화하되 고객 동의와 변경 근거를 요구한다', () => {
+  it('Postgres UUID·주소·연락처를 정규화하고, 변경 메모는 비어도 받되 500자·제어 문자는 거절한다', () => {
     const parsed = normalizeOrderAddressRequest({ ...request, id: request.id.toUpperCase(), address: { ...request.address, phone: '010-0000-0000' }, reason: ` ${request.reason} ` });
     expect(parsed).toEqual({ request });
-    for (const input of [{ ...request, agreed: false }, { ...request, reason: '' }, { ...request, reason: 'x'.repeat(501) }, { ...request, revision: -1 }, { ...request, address: { ...request.address, address1: '주소\n주입' } }]) expect(normalizeOrderAddressRequest(input)).toHaveProperty('error');
+    /* 변경 메모는 적지 않아도 된다(2026-11-27). 빈 글·공백은 빈 글로 보내고 DB도 빈 글로 저장한다. */
+    for (const reason of ['', '   ']) expect(normalizeOrderAddressRequest({ ...request, reason })).toEqual({ request: { ...request, reason: '' } });
+    expect(normalizeOrderAddressRequest({ ...request, reason: 'x'.repeat(500) })).toEqual({ request: { ...request, reason: 'x'.repeat(500) } });
+    for (const input of [{ ...request, agreed: false }, { ...request, reason: undefined }, { ...request, reason: 'x'.repeat(501) }, { ...request, reason: '줄\n바꿈' }, { ...request, revision: -1 }, { ...request, address: { ...request.address, address1: '주소\n주입' } }]) expect(normalizeOrderAddressRequest(input)).toHaveProperty('error');
   });
   it('과거 주문의 빠진 선택 필드는 읽고 손상된 이력·버전·주소는 거절한다', () => {
     expect(parseOrderAddressContext({ ...context, address: { recipientName: '과거 수령자' } })?.address.phone).toBe('');
@@ -14,7 +17,11 @@ describe('배송지 수정 계약', () => {
   it('저장 결과는 요청번호·주문·사유·여섯 주소 필드가 모두 일치해야 수락한다', () => {
     expect(parseOrderAddressReceipt(receipt)).toEqual(receipt); expect(orderAddressReceiptMatches(receipt, request)).toBe(true);
     expect(orderAddressReceiptMatches({ ...receipt, currentMatches: false }, request)).toBe(true);
-    for (const changed of [{ ...receipt, reason: '다른 근거' }, { ...receipt, id: context.orderId }, { ...receipt, address: { ...receipt.address, deliveryNote: '다른 메모' } }]) expect(orderAddressReceiptMatches(changed, request)).toBe(false);
+    for (const changed of [{ ...receipt, reason: '다른 근거' }, { ...receipt, reason: '' }, { ...receipt, id: context.orderId }, { ...receipt, address: { ...receipt.address, deliveryNote: '다른 메모' } }]) expect(orderAddressReceiptMatches(changed, request)).toBe(false);
+    /* 메모 없이 저장한 결과는 사유가 빈 글(문자열)로 돌아온다 — 빈 메모 요청과 맞아야 수락한다. */
+    expect(parseOrderAddressReceipt({ ...receipt, reason: '' })).toEqual({ ...receipt, reason: '' });
+    expect(orderAddressReceiptMatches({ ...receipt, reason: '' }, { ...request, reason: '' })).toBe(true);
+    expect(parseOrderAddressReceipt({ ...receipt, reason: null })).toBeNull();
     expect(parseOrderAddressReceipt({ ...receipt, address: {} })).toBeNull();
   });
 });
@@ -60,7 +67,9 @@ describe('배송지 수정 문구', () => {
   it('저장 요청의 안내 문구는 화면의 칸 이름과 고칠 방법을 말한다', () => {
     const invalid = normalizeOrderAddressRequest({ ...request, address: { ...request.address, postalCode: '12' } });
     expect(invalid).toEqual({ error: expect.stringContaining('수령인·연락처·우편번호·기본 주소') }); expect(JSON.stringify(invalid)).toContain('우편번호는 숫자 5자리');
-    expect(normalizeOrderAddressRequest({ ...request, reason: ' ' })).toEqual({ error: '변경 사유를 1~500자로 적어 주세요.' });
+    /* 변경 메모의 남은 조건은 길이뿐이다. DB가 같은 이유로 거절할 때도 같은 문장이다. */
+    expect(normalizeOrderAddressRequest({ ...request, reason: 'x'.repeat(501) })).toEqual({ error: '변경 메모는 500자 안으로 적어 주세요.' });
+    expect(orderAddressError('22023', 'invalid_order_address_change')).toBe('변경 메모는 500자 안으로 적어 주세요.');
   });
 });
 

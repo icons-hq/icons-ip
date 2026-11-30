@@ -285,7 +285,10 @@ set local role authenticated;
 select pg_temp.pc_auth();
 select pg_temp.pc_assert(public.admin_view_order_partial_cancellation_refund_account((pg_temp.pc_head(4)).id)
  = '{"bankName": "TEST 합성은행", "accountNumber": "000000001234", "accountHolder": "TEST 구매자", "amount": 9500}'::jsonb, 'bank_account_revealed');
+-- 송금 근거는 필수다(2~300자). 확인 메모는 적지 않아도 되지만(migration 20261128102000 — 9-11b) 300자를 넘으면 거절한다.
 select pg_temp.pc_error(format('select public.admin_record_order_partial_cancellation_transfer(%L, %L, %L, %L)', (pg_temp.pc_head(4)).id, 'x', 'TEST 확인', pg_temp.pc_id('transfer', 1)), 'partial_cancel_transfer_evidence_required');
+select pg_temp.pc_error(format('select public.admin_record_order_partial_cancellation_transfer(%L, %L, %L, %L)', (pg_temp.pc_head(4)).id, '', 'TEST 확인', pg_temp.pc_id('transfer', 1)), 'partial_cancel_transfer_evidence_required');
+select pg_temp.pc_error(format('select public.admin_record_order_partial_cancellation_transfer(%L, %L, %L, %L)', (pg_temp.pc_head(4)).id, 'TEST 이체확인 0001', repeat('가', 301), pg_temp.pc_id('transfer', 1)), 'partial_cancel_transfer_evidence_required');
 select pg_temp.pc_assert(public.admin_record_order_partial_cancellation_transfer((pg_temp.pc_head(4)).id, 'TEST 이체확인 0001', 'TEST-ONLY 합성 송금. 실제 송금 없음.', pg_temp.pc_id('transfer', 1)) @> '{"state": "completed", "replayed": false}'
  and public.admin_record_order_partial_cancellation_transfer((pg_temp.pc_head(4)).id, 'TEST 이체확인 0001', 'TEST-ONLY 합성 송금. 실제 송금 없음.', pg_temp.pc_id('transfer', 1)) @> '{"replayed": true}', 'transfer_recorded_once');
 select pg_temp.pc_error(format('select public.admin_record_order_partial_cancellation_transfer(%L, %L, %L, %L)', (pg_temp.pc_head(4)).id, 'TEST 다른 증빙', 'TEST 다른 메모', pg_temp.pc_id('transfer', 2)), 'partial_cancel_transfer_already_recorded');
@@ -691,6 +694,17 @@ select pg_temp.pc_assert(exists(select 1 from public.audit_log where action = 'a
  and not exists(select 1 from public.audit_log where diff::text like '%000000002020%')
  and not has_function_privilege('authenticated', 'public.service_export_order_partial_cancellation_refund_accounts(uuid,uuid,uuid,jsonb)', 'execute'),
  'partial_refund_account_export_audited');
+
+-- 9-11b. 송금 완료 기록의 확인 메모는 적지 않아도 된다(migration 20261128102000). 빈 글로 남고, 같은 요청 재전송은 같은 결과다.
+set local role authenticated;
+select pg_temp.pc_auth();
+select pg_temp.pc_assert(public.admin_record_order_partial_cancellation_transfer((pg_temp.pc_head(31)).id, 'TEST 이체확인 0031', '', pg_temp.pc_id('transfer', 31)) @> '{"state": "completed", "replayed": false}'
+ and public.admin_record_order_partial_cancellation_transfer((pg_temp.pc_head(31)).id, 'TEST 이체확인 0031', null, pg_temp.pc_id('transfer', 31)) @> '{"replayed": true}', 'transfer_recorded_without_note');
+reset role;
+select pg_temp.pc_assert((select state = 'completed' and transferred_by = pg_temp.pc_id('user', 1) and transfer_evidence = 'TEST 이체확인 0031' and transfer_note = ''
+   from private.order_partial_cancellations where id = (pg_temp.pc_head(31)).id)
+ and (select purge_after > now() from private.order_partial_cancellation_refund_accounts where partial_cancellation_id = (pg_temp.pc_head(31)).id)
+ and exists(select 1 from public.notifications where dedupe_key = 'partial-cancel:transferred:'||(pg_temp.pc_head(31)).id), 'transfer_without_note_completed');
 
 -- 9-12. 결제확인필요 해소(결제 담당 admin·세션·사유·감사). 결제사 조회 결과로만 닫는다.
 --   주문 22: 잔액이 시작 때 그대로(돈이 안 움직임) → 진행하지 않음. 주문 21: 이미 취소됨 + 그 사이 재고 승계가 바뀜 → 승계를 따라 복원.

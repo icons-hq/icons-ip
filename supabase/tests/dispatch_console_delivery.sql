@@ -112,7 +112,11 @@ select pg_temp.expect_error('select public.admin_dispatch_delivery_options(array
 select pg_temp.expect_error(format('select public.admin_dispatch_apply_delivery(pg_temp.targets(%L),%L,null,null,gen_random_uuid())',:'quick_shipment','none'),'invalid_dispatch_delivery_request');
 select pg_temp.expect_error(format('select public.admin_dispatch_apply_delivery(%L::jsonb,%L,null,null,gen_random_uuid())','[{"shipmentId":"x","updatedAt":"y"}]','quick'),'invalid_dispatch_delivery_request');
 select pg_temp.expect_error(format('select public.admin_dispatch_apply_delivery(pg_temp.targets(%L),%L,%L,pg_temp.handoff(),gen_random_uuid())',:'pickup_shipment','pickup','TEST 사유'),'invalid_dispatch_delivery_request');
+-- 인계 기록에서 인계한 담당자·인계 확인 내용은 선택이다(migration 20261128101000 — delivery_record_text_optional.sql이 본다).
+-- 배송 업체·기사, 업체 연락처, 인계 시각은 여전히 필수라 그것이 빠진 인계는 거절한다.
 select pg_temp.expect_error(format('select public.admin_dispatch_apply_delivery(pg_temp.targets(%L),%L,%L,%L::jsonb,gen_random_uuid())',:'quick_shipment','quick','TEST 사유','{"operatorName":"TEST"}'),'invalid_delivery_evidence');
+select pg_temp.expect_error(format('select public.admin_dispatch_apply_delivery(pg_temp.targets(%L),%L,%L,%L::jsonb,gen_random_uuid())',:'quick_shipment','quick','TEST 사유',(pg_temp.handoff()-'providerName')::text),'invalid_delivery_evidence');
+select pg_temp.expect_error(format('select public.admin_dispatch_apply_delivery(pg_temp.targets(%L),%L,%L,%L::jsonb,gen_random_uuid())',:'quick_shipment','quick','TEST 사유',(pg_temp.handoff()-'occurredAt')::text),'invalid_delivery_evidence');
 
 -- 고객이 택배를 골랐으므로 퀵은 사유가 필요하다. 사유 없이 보낸 건은 그 행만 실패한다.
 select public.admin_dispatch_apply_delivery(pg_temp.targets(:'quick_shipment'),'quick',null,pg_temp.handoff(),gen_random_uuid()) as no_reason \gset

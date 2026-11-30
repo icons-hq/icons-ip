@@ -79,12 +79,23 @@ select 1/case when :'page_one'::jsonb->>'total'='105' and jsonb_array_length(:'p
 reset role;
 insert into private.goods_subscription_cycles(id,plan_id,owner_id,cycle_number,schedule_slot,terms_id,scheduled_at,state)
  select gen_random_uuid(),:'plan_id','b1714000-0000-4000-8000-000000000002',n,n-1,:'terms_id',clock_timestamp()+n*interval '1 month','skipped' from generate_series(2,66) n;
+-- 66회차에 구매자의 주문 하나를 연결한다: 회차 줄이 그 주문의 주문번호를 함께 싣는지 본다.
+insert into public.orders(id,user_id,status,total,address,payment_method) values('b1714000-0000-4000-8000-000000000040','b1714000-0000-4000-8000-000000000002','paid',11000,'{}','card');
+update private.goods_subscription_cycles set order_id='b1714000-0000-4000-8000-000000000040' where plan_id=:'plan_id' and cycle_number=66;
+select order_number as cycle_order_number from public.orders where id='b1714000-0000-4000-8000-000000000040' \gset
 set local role authenticated;
 select public.get_my_goods_subscription_cycles('b1714000-0000-4000-8000-000000000002',:'plan_id') as cycles_one \gset
 select public.get_my_goods_subscription_cycles('b1714000-0000-4000-8000-000000000002',:'plan_id',(:'cycles_one'::jsonb->>'nextBeforeNumber')::integer) as cycles_two \gset
 select 1/case when :'cycles_one'::jsonb->>'total'='66' and jsonb_array_length(:'cycles_one'::jsonb->'rows')=50 and jsonb_array_length(:'cycles_two'::jsonb->'rows')=16
  and (select count(distinct x->>'id')=66 from jsonb_array_elements((:'cycles_one'::jsonb->'rows')||(:'cycles_two'::jsonb->'rows')) x)
  then 1 else 0 end as assert_66_cycles_complete_once;
+-- 회차 줄은 주문번호 키를 늘 싣는다: 주문이 연결된 66회차만 값이 있고 나머지는 null이다. 고객 파서는 아는 키만 읽으므로 키가 늘어도 같은 줄을 읽는다.
+select 1/case when :'cycles_one'::jsonb#>>'{rows,0,number}'='66' and :'cycles_one'::jsonb#>>'{rows,0,orderNumber}'=:'cycle_order_number'
+ and :'cycles_one'::jsonb#>>'{rows,0,orderStatus}'='paid' and :'cycles_one'::jsonb#>>'{rows,0,amount}'='11000'
+ and not exists(select 1 from jsonb_array_elements((:'cycles_one'::jsonb->'rows')||(:'cycles_two'::jsonb->'rows')) x
+  where not(x ? 'orderNumber') or x->>'number'<>'66' and x->'orderNumber'<>'null'::jsonb
+   or x-array['id','number','state','scheduledAt','orderId','orderNumber','orderStatus','amount','settledAt','reason']<>'{}'::jsonb)
+ then 1 else 0 end as assert_cycle_rows_carry_order_number_only_when_ordered;
 select pg_temp.expect_subscription_transaction_error($q$select public.admin_list_goods_subscriptions('b1714000-0000-4000-8000-000000000002')$q$,'subscription_operator_required');
 select set_config('request.jwt.claim.sub','b1714000-0000-4000-8000-000000000003',true);
 select pg_temp.expect_subscription_transaction_error(format('select public.get_my_goods_subscription_cycles(%L,%L)','b1714000-0000-4000-8000-000000000003',:'plan_id'),'subscription_actor_changed');

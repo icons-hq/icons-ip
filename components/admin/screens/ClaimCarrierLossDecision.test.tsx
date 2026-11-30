@@ -50,7 +50,7 @@ describe('출고지 회수 칸의 배송 분실', () => {
     expect(html).toContain('아직 발송 전인 배송 건입니다. 창고에 그대로 있는지 확인한 뒤 기록해 주세요.');
     expect(html).toContain('TEST 남양주 창고 보관 확인');
     expect(html).toContain('창고 보관을 확인한 날');
-    expect(html).toContain('창고 보관 확인 근거 (필수)');
+    expect(html).toContain('창고 보관 확인 메모 (선택)');
     expect(html).not.toContain('배송 분실로 기록');
   });
   it('기록한 배송 건은 배송 분실 배지와 사고 번호·메모를 보인다', () => {
@@ -86,14 +86,30 @@ describe('출고지 회수 칸의 이름·잠금·근거', () => {
     expect(split).toContain('서울 반품지 회수 확인</button>');
   });
 
-  it('회수 확인 근거는 필수이고 어디에 남는지 말한다. 환불 기한 안내는 환불이 있는 요청에만 보인다', () => {
+  /* 메모는 선택이다(2026-11-27 — 저장 = 적용). 칸은 남기되 필수 표시와 required를 떼고, 적으면 어디에 다시 보이는지를 말한다. */
+  it('회수 확인 메모는 선택이고 어디에 남는지 말한다. 환불 기한 안내는 환불이 있는 요청에만 보인다', () => {
     const returned = render();
-    expect(returned).toContain('회수 확인 근거 (필수)');
-    expect(returned).toContain('이 출고지의 회수 기록에 남습니다. 고객에게는 보이지 않습니다.');
-    expect(returned).toMatch(/<textarea[^>]*name="evidence"[^>]*required=""/u);
+    expect(returned).toContain('회수 확인 메모 (선택)');
+    expect(returned).not.toContain('근거 (필수)');
+    expect(returned).toContain('적으면 이 출고지의 회수 기록에 남습니다. 고객에게는 보이지 않습니다.');
+    expect(returned).toMatch(/<textarea[^>]*name="evidence"/u);
+    expect(returned).not.toMatch(/<textarea[^>]*name="evidence"[^>]*required/u);
+    /* 입고일은 여전히 필수다. */
+    expect(returned).toMatch(/<input(?=[^>]*name="receivedOn")(?=[^>]*required="")[^>]*>/u);
     expect(returned).toContain('환불 기한은 가장 늦은 입고일부터 셉니다.');
     expect(returned).not.toContain('환급 기한');
     expect(render({}, 'exchange')).not.toContain('환불 기한');
+  });
+
+  it('메모 없이 확인한 회수 기록은 빈 메모 줄을 그리지 않고, 메모가 있으면 그대로 보인다', () => {
+    const bare = render({ collectedAt: '2026-11-19T01:00:00Z', collectedBy: 'u1', collectorName: 'TEST 운영자', evidence: null, receivedOn: '2026-11-19' });
+    expect(bare).toContain('입고 확인</span>');
+    expect(bare).toContain('실제 입고일');
+    expect(bare).toContain('TEST 운영자');
+    expect(bare).not.toContain('data-claim-collection-memo');
+    expect(bare).not.toContain('<p class="break-words whitespace-pre-wrap"></p>');
+    const noted = render({ collectedAt: '2026-11-19T01:00:00Z', collectedBy: 'u1', evidence: '창고 회신 G-001', receivedOn: '2026-11-19' });
+    expect(noted).toMatch(/data-claim-collection-memo=""[^>]*>창고 회신 G-001</u);
   });
 
   it('DB가 반품지 주소가 없다고 판정한 묶음은 회수 확인 양식 대신 등록하러 가는 길을 보인다', () => {

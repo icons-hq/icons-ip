@@ -32,8 +32,6 @@ export interface ShipmentTrackingSummaries {
   shipments: Record<string, ShipmentTrackingSummary>;
 }
 
-/** 추가 운송장을 더하거나 지우는 사유 길이 상한. DB(order_shipment_tracking_changes.reason)와 같다. */
-export const SHIPMENT_EXTRA_TRACKING_REASON_LIMIT = 500;
 /** 배송 건 하나에 붙일 수 있는 추가 운송장 수(대표 포함 20개). */
 export const SHIPMENT_EXTRA_TRACKING_LIMIT = 19;
 

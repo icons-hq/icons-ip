@@ -34,6 +34,7 @@ export interface ClaimDefectiveItem {
   orderItemId: string;
   name: string;
   variantName: string | null;
+  /** 이 요청이 돌려받는 수량. 부분 반품은 요청한 수량, 주문 전체 반품은 남은 주문 수량이다(DB admin_claim_defective_items — 저장 함수와 같은 식). */
   qty: number;
   /** 지금 저장된 선택이 불량이면 true. */
   defective: boolean;
@@ -47,6 +48,7 @@ export interface ClaimDefectiveStock {
   frozen: boolean;
   /** 확정은 끝났지만 아직 원장에 기록하지 못한 선택 수. */
   pending: number;
+  /** 고를 수 있는 품목. 부분 반품은 요청에 담긴 품목만 온다(이미 불량으로 고른 품목은 늘 온다). */
   items: ClaimDefectiveItem[];
 }
 
@@ -96,22 +98,6 @@ const int = (value: unknown) => {
   const parsed = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(parsed) ? Math.trunc(parsed) : 0;
 };
-
-/**
- * 부분 반품 요청의 품목별 재고 처리 칸에 보이는 수량(표시용). DB 목록(admin_claim_defective_items)은 품목의 남은 주문 수량을 싣는데,
- * 이 요청이 돌려받는 것은 고른 수량뿐이다(주문 2개 중 1개만 반품하면 1개 — 실제 복원도 1개다). 요청에 담긴 품목의 수량만 요청한 수량으로 바꾸고,
- * 선택·저장 상태·보내는 값은 건드리지 않는다. 부분 반품이 아니거나 요청 품목을 모르면 그대로 돌려준다.
- */
-export function defectiveStockWithRequestedQty(
-  stock: ClaimDefectiveStock | null | undefined, requested: readonly { orderItemId: string; qty: number }[] | null | undefined,
-): ClaimDefectiveStock | null | undefined {
-  if (!stock || !requested || requested.length === 0) return stock;
-  const byItem = new Map(requested.map((item) => [item.orderItemId.toLowerCase(), item.qty]));
-  return { ...stock, items: stock.items.map((item) => {
-    const qty = byItem.get(item.orderItemId.toLowerCase());
-    return qty === undefined ? item : { ...item, qty };
-  }) };
-}
 
 export function parseClaimDefectiveStock(value: unknown): ClaimDefectiveStock[] {
   if (!Array.isArray(value)) return [];

@@ -47,8 +47,12 @@ describe('발송관리 줄의 인계·수령 기록 양식은 주문 상세와 �
   it('퀵 인계: 인계한 담당자·인계 시각(지금)·배송 업체·기사·업체 연락처·인계 확인 내용과 [인계 기록 · 발송처리]', () => {
     const shipment = deliveryPanelShipment({ canTransition: true, summary: summary('quick') });
     const html = renderToStaticMarkup(<DispatchDeliveryRecordForm shipment={shipment} kind="quick_handoff" reference="2026112600010001" onSaved={() => {}} />);
-    for (const text of ['퀵 인계 기록', '인계한 담당자', '인계 시각 (KST)', '배송 업체·기사', '업체 연락처', '인계 확인 내용', 'placeholder="고객 주문 화면에 보입니다"', 'placeholder="예: 퀵 접수번호 12345, 기사에게 직접 전달"']) expect(html, text).toContain(text);
+    for (const text of ['퀵 인계 기록', '인계한 담당자 (선택)', '인계 시각 (KST)', '배송 업체·기사', '업체 연락처', '인계 확인 내용 (선택)', 'placeholder="고객 주문 화면에 보입니다"', 'placeholder="예: 퀵 접수번호 12345, 기사에게 직접 전달"']) expect(html, text).toContain(text);
     expect(html).toMatch(/name="occurredAt"[^>]*value="\d{4}-\d{2}-\d{2}T\d{2}:\d{2}"/);
+    /* 담당자·확인 내용은 선택이다(migration 20261128101000). 출고 전용 계정이 보는 이 창의 이력('인계·수령 이력')에 적은 글이 보인다. */
+    expect(html).toContain('담당자와 확인 내용은 적으면 이 배송 건의 인계·수령 이력에 보입니다.');
+    expect(html).not.toMatch(/name="(operatorName|handoffReference)"[^>]*required/);
+    for (const name of ['providerName', 'providerPhone', 'occurredAt']) expect(html, name).toMatch(new RegExp(`name="${name}"[^>]*required|required[^>]*name="${name}"`));
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*>인계 기록 · 발송처리</);
     for (const text of RETIRED) expect(html, text).not.toContain(text);
     /* 주문 상세의 같은 양식과 칸 이름이 하나도 다르지 않다. */
@@ -59,8 +63,10 @@ describe('발송관리 줄의 인계·수령 기록 양식은 주문 상세와 �
   it('방문수령: 수령을 확인한 담당자·수령 시각·수령인 구분(구매자 본인)·수령 확인 내용·고객이 보여 준 확인값과 [수령 기록 · 배송완료]', () => {
     const shipment = deliveryPanelShipment({ canTransition: true, summary: summary('pickup') });
     const html = renderToStaticMarkup(<DispatchDeliveryRecordForm shipment={shipment} kind="pickup_receive" reference="2026112600010001" onSaved={() => {}} />);
-    for (const text of ['방문수령 완료 기록', '수령을 확인한 담당자', '수령 시각 (KST)', '수령인 구분', '수령 확인 내용', '고객이 보여 준 확인값',
+    for (const text of ['방문수령 완료 기록', '수령을 확인한 담당자 (선택)', '수령 시각 (KST)', '수령인 구분', '수령 확인 내용 (선택)', '고객이 보여 준 확인값',
       '고객이 주문 화면에서 발급한 값입니다(10분 동안 유효). 5번 틀리거나 다시 발급하면 이전 값은 쓸 수 없습니다.']) expect(html, text).toContain(text);
+    expect(html).not.toMatch(/name="(operatorName|receiptReference)"[^>]*required/);
+    for (const name of ['recipientKind', 'receiptCode']) expect(html, name).toMatch(new RegExp(`name="${name}"[^>]*required|required[^>]*name="${name}"`));
     expect(html).toContain('<option value="self" selected="">구매자 본인</option>');
     expect(html).not.toContain('허용된 대리수령인');
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*>수령 기록 · 배송완료</);

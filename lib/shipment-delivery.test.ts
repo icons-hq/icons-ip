@@ -29,11 +29,27 @@ describe('delivery method contracts', () => {
       .toMatchObject({ occurredAt: '2026-09-10T09:30:12.345Z' });
     expect(parseDeliveryEvidence('pickup_receive', { operatorName: '담당', receiptReference: '확인 기록', recipientKind: 'self', occurredAt: '2026-02-30T10:00' })).toBeNull();
   });
-  it('requires a recipient kind and receipt record for both receipt methods', () => {
+  it('requires a recipient kind for both receipt methods', () => {
     const receipt = { operatorName: '인계 담당', receiptReference: '수령 확인 1', recipientKind: 'delegate', occurredAt: '2026-09-10T09:30:12.123456Z' };
     expect(parseDeliveryEvidence('pickup_receive', receipt)).toEqual(receipt);
     expect(parseDeliveryEvidence('quick_receive', { ...receipt, recipientKind: '' })).toBeNull();
-    expect(parseDeliveryEvidence('pickup_receive', { ...receipt, receiptReference: '' })).toBeNull();
+  });
+  it('담당자·확인 내용은 선택이라 비우면 그 키를 싣지 않고, 배송 업체·기사와 업체 연락처는 여전히 필수다', () => {
+    const receipt = { operatorName: '인계 담당', receiptReference: '수령 확인 1', recipientKind: 'self', occurredAt: '2026-09-10T09:30:12.123456Z' };
+    /* 빈 글·공백·null·키 없음은 모두 같은 모양(키 없음)이 된다 — 같은 내용을 다시 보내도 DB의 요청 지문이 같다. */
+    for (const blank of [{ receiptReference: '', operatorName: '   ' }, { receiptReference: null, operatorName: null }]) {
+      expect(parseDeliveryEvidence('pickup_receive', { ...receipt, ...blank })).toEqual({ recipientKind: 'self', occurredAt: receipt.occurredAt });
+    }
+    expect(parseDeliveryEvidence('pickup_receive', { recipientKind: 'self', occurredAt: receipt.occurredAt })).toEqual({ recipientKind: 'self', occurredAt: receipt.occurredAt });
+    const handoff = { providerName: '라인퀵', providerPhone: '010-1234-5678', occurredAt: '2026-09-10T09:30:00.000Z' };
+    expect(parseDeliveryEvidence('quick_handoff', { ...handoff, operatorName: '', handoffReference: '' })).toEqual(handoff);
+    expect(parseDeliveryEvidence('quick_handoff', { ...handoff, handoffReference: ' 접수 12345 ' })).toEqual({ ...handoff, handoffReference: '접수 12345' });
+    expect(parseDeliveryEvidence('quick_handoff', { ...handoff, providerName: '' })).toBeNull();
+    expect(parseDeliveryEvidence('quick_handoff', { ...handoff, providerPhone: null })).toBeNull();
+    /* 적은 글의 길이 상한(담당자 100자, 확인 내용 2,000자)과 글자 검사는 그대로다. */
+    expect(parseDeliveryEvidence('quick_handoff', { ...handoff, operatorName: '가'.repeat(101) })).toBeNull();
+    expect(parseDeliveryEvidence('quick_handoff', { ...handoff, handoffReference: '가'.repeat(2001) })).toBeNull();
+    expect(parseDeliveryEvidence('quick_handoff', { ...handoff, handoffReference: 7 })).toBeNull();
   });
   it('reads the forced delivery record (1014-083) in the method and handoff history and still refuses unknown kinds', () => {
     const shipment = { shipmentId: '00000000-0000-4000-8000-000000000001', orderId: '00000000-0000-4000-8000-000000000002', originId: '00000000-0000-4000-8000-000000000003',

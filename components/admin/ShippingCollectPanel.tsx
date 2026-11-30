@@ -82,7 +82,7 @@ function CollectEvidenceForm({ context, obligation, onSaved, onReload, scope, se
     const problem = shippingCollectAmountProblem(draft.event, Number(amountText), obligation);
     if (problem) { setMessage(problem);return; }
     const next: ShippingCollectEventRequest = { ...context, shipmentId: obligation.shipmentId, expectedRevision: revision, operationId: crypto.randomUUID(),
-      event: kind.event, amount: Number(amountText), occurredAt: occurred.toISOString(), party: draft.party.trim(), reversesOperationId: kind.event === 'correction' ? latest?.operationId ?? null : null, reference: draft.reference.trim(), note: draft.note.trim() };
+      event: kind.event, amount: Number(amountText), occurredAt: occurred.toISOString(), party: draft.party.trim(), reversesOperationId: kind.event === 'correction' ? latest?.operationId ?? null : null, reference: draft.reference.trim(), note: draft.note.trim() || null };
     /* 확인창을 기다리는 동안 같은 제출이 또 들어오지 않게 먼저 잠근다. 확인받은 뒤에만 요청 번호를 보관하고 보낸다. */
     requestBusy.current = true;
     const confirmed = await adminConfirm(shippingCollectConfirmRequest({ obligation, event: next.event, amount: next.amount, latest }));
@@ -130,7 +130,7 @@ function CollectEvidenceForm({ context, obligation, onSaved, onReload, scope, se
       <label className={FIELD}><span className={FIELD_LABEL}>발생 시각 (KST)</span><input className="w-full sm:w-64" required type="datetime-local" value={draft.occurredAt} onChange={event => update('occurredAt', event.target.value)} /></label>
       <label className={FIELD}><span className={FIELD_LABEL}>수납·반환한 곳 (필수)</span><input className="w-full" required maxLength={200} placeholder="예: 한진택배 김포 영업소" value={draft.party} onChange={event => update('party', event.target.value)} /></label>
       <label className={FIELD}><span className={FIELD_LABEL}>증빙 번호 (필수)</span><input className="w-full" required maxLength={1000} placeholder="예: 운송사 정산서 번호, 영수증 번호" value={draft.reference} onChange={event => update('reference', event.target.value)} /></label>
-      <label className={FIELD}><span className={FIELD_LABEL}>확인한 내용 (필수)</span><input className="w-full" required maxLength={1000} placeholder={`예: 운송사 정산서에서 ${krwAmountWords(obligation.amount)} 수납 확인`} value={draft.note} onChange={event => update('note', event.target.value)} /></label>
+      <label className={FIELD}><span className={FIELD_LABEL}>확인한 내용 (선택)</span><input className="w-full" maxLength={1000} placeholder={`예: 운송사 정산서에서 ${krwAmountWords(obligation.amount)} 수납 확인`} value={draft.note} onChange={event => update('note', event.target.value)} /></label>
       <small className={HINT}>이 주문의 수납 이력에 남습니다. 카드번호·계좌번호·연락처는 적지 마세요.</small>
     </fieldset>
     {message ? <p className={uncertain ? 'text-destructive' : 'text-muted-foreground'} role={uncertain ? 'alert' : 'status'}>{message}</p> : null}

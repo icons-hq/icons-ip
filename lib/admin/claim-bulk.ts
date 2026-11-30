@@ -5,7 +5,7 @@ import { isUuid } from '@/lib/uuid';
 import { CLAIM_CHANGE_BACK_LABEL } from './claim-change-copy';
 import type { AdminConfirmRequest } from './confirm';
 import type { ClaimDefectiveItem } from './defective-stock';
-import { normalizeAdminClaimReceivedOn } from './claims';
+import { ADMIN_CLAIM_MEMO_TOO_LONG, ADMIN_CLAIM_MEMO_UNREADABLE, normalizeAdminClaimReceivedOn } from './claims';
 
 /**
  * 클레임 일괄 처리(10/27 회의 R8 · 결정 D8).
@@ -849,7 +849,7 @@ export function normalizeAdminClaimBulkApprovePreviewInput(input: unknown):
   return { ok: true, value: { claimType: 'cancel', claimIds: ids.claimIds } };
 }
 
-/* 단건 회수 확인 근거(normalizeAdminClaimEvidenceForm)와 같은 규칙이다. 줄바꿈·탭 밖의 제어 문자는 받지 않는다. */
+/* 단건 회수 확인 메모(normalizeAdminClaimEvidenceForm)와 같은 규칙이다. 줄바꿈·탭 밖의 제어 문자는 받지 않는다. */
 function hasControlCharacter(value: string) {
   return Array.from(value).some((character) => {
     const code = character.charCodeAt(0);
@@ -859,7 +859,8 @@ function hasControlCharacter(value: string) {
 
 /**
  * 일괄 회수 확인 실행. 고른 요청마다 확인창에서 본 출고지(shipmentIds, 레거시는 빈 배열)와 반품지가 갈린 배송 건의
- * 회수 묶음(bundleIds, 선택), 공통 입고일·근거를 받는다. 근거는 단건 회수 확인과 같은 규칙(1~500자, 표시할 수 없는 문자 거절)이다.
+ * 회수 묶음(bundleIds, 선택), 공통 입고일·메모를 받는다. 메모(evidence)는 선택이고 단건 회수 확인과 같은 규칙(500자 안, 표시할 수 없는 문자 거절)이다.
+ * 비우면 빈 글로 보낸다 — 고른 출고지마다 단건 경로가 빈 글로 남긴다.
  */
 export function normalizeAdminClaimBulkCollectInput(input: unknown, now: Date = new Date()):
   | { ok: true; value: { claimType: OrderClaimType; receivedOn: string; evidence: string; items: { claimId: string; shipmentIds: string[]; bundleIds: string[] }[] } }
@@ -871,8 +872,8 @@ export function normalizeAdminClaimBulkCollectInput(input: unknown, now: Date = 
   const receivedOn = normalizeAdminClaimReceivedOn(input.receivedOn, now);
   if (!receivedOn.ok || receivedOn.value === null) return { ok: false, error: '실제 입고일은 오늘이나 그 이전 날짜로 입력해주세요.' };
   const evidence = typeof input.evidence === 'string' ? input.evidence.trim() : '';
-  if (!evidence || evidence.length > 500) return { ok: false, error: '회수 확인 근거를 500자 이내로 입력해주세요.' };
-  if (hasControlCharacter(evidence)) return { ok: false, error: '회수 확인 근거에 눈에 보이지 않는 특수 문자가 섞여 있습니다. 다른 곳에서 복사해 붙였다면 지우고 직접 다시 입력해주세요.' };
+  if (evidence.length > 500) return { ok: false, error: ADMIN_CLAIM_MEMO_TOO_LONG };
+  if (hasControlCharacter(evidence)) return { ok: false, error: ADMIN_CLAIM_MEMO_UNREADABLE };
   const ids = readIds(input.items.map((item) => (record(item) ? item.claimId : null)), ADMIN_CLAIM_BULK_LIMIT);
   if (!ids.ok) return ids;
   if (ids.claimIds.length !== input.items.length) return { ok: false, error: '같은 요청이 두 번 선택됐습니다. 새로고침한 뒤 다시 선택해주세요.' };

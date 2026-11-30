@@ -57,7 +57,9 @@ export function orderAddressReceiptMatches(receipt: OrderAddressReceipt, request
 }
 /** 화면 칸 이름(수령인·연락처·우편번호·기본 주소)과 같은 말로, 어느 칸이 어떻게 틀렸는지까지 알려 준다. */
 const ORDER_ADDRESS_INVALID_MESSAGE = '수령인·연락처·우편번호·기본 주소 중 비었거나 형식이 맞지 않는 칸이 있습니다. 우편번호는 숫자 5자리, 연락처는 숫자 8~15자리로 적어 주세요.';
-const ORDER_ADDRESS_REASON_MESSAGE = '변경 사유를 1~500자로 적어 주세요.';
+/** 변경 메모는 적지 않아도 된다(2026-11-27). 남은 조건은 길이뿐이다 — DB(admin_change_order_address)도 500자 초과와 제어 문자만 거절한다. */
+export const ORDER_ADDRESS_REASON_MAX = 500;
+const ORDER_ADDRESS_REASON_MESSAGE = `변경 메모는 ${ORDER_ADDRESS_REASON_MAX}자 안으로 적어 주세요.`;
 
 /** 다른 사람이 먼저 바꿨을 때 누르는 버튼. 적은 내용은 그대로 두고 지금 배송지만 다시 읽는다. */
 export const ORDER_ADDRESS_RELOAD_LABEL = '최신 배송지 불러오기';
@@ -70,8 +72,9 @@ export function normalizeOrderAddressRequest(value: unknown): { request: OrderAd
   if (!record(value) || !isUuid(value.id) || !isUuid(value.orderId) || !integer(value.revision)) return { error: '주문 정보를 확인하지 못했습니다. 화면을 새로고침한 뒤 다시 눌러 주세요.' };
   const address = normalizeCheckoutAddress(value.address);
   if (!address || Object.values(address).some(text => control.test(text))) return { error: ORDER_ADDRESS_INVALID_MESSAGE };
-  if (typeof value.reason !== 'string' || !value.reason.trim() || value.reason.trim().length > 500 || control.test(value.reason)) return { error: ORDER_ADDRESS_REASON_MESSAGE };
-  /* 화면은 늘 true를 보낸다(확인 체크는 없앴다). DB가 이 값을 요구해 인자는 남아 있다. */
+  /* 변경 메모(reason)는 비어 있어도 된다 — 빈 글로 저장되고 변경 이력에 메모 줄이 생기지 않는다. */
+  if (typeof value.reason !== 'string' || value.reason.trim().length > ORDER_ADDRESS_REASON_MAX || control.test(value.reason)) return { error: ORDER_ADDRESS_REASON_MESSAGE };
+  /* 화면은 늘 true를 보낸다(확인 체크는 없앴다). DB는 이 값을 더는 검사하지 않지만 함수 인자는 남아 있어 그대로 보낸다. */
   if (value.agreed !== true) return { error: '배송지 변경 요청을 확인하지 못했습니다. 화면을 새로고침한 뒤 다시 눌러 주세요.' };
   return { request: { id: value.id.toLowerCase(), orderId: value.orderId.toLowerCase(), revision: value.revision,
     address: { ...address, address2: address.address2 ?? '', deliveryNote: address.deliveryNote ?? '' }, reason: value.reason.trim(), agreed: true } };
