@@ -90,14 +90,15 @@ export async function refreshDeliveryTracking(options: {
   targets: readonly TrackingTarget[];
   lookupTimeoutMs?: number;
   completeLimit?: number;
-}): Promise<{ polled: number; failed: number; recorded: number; completed: number }> {
+}): Promise<{ polled: number; failed: number; unsupported: number; recorded: number; completed: number }> {
   const { repository, adapter, provider, targets, lookupTimeoutMs = 6000, completeLimit = 20 } = options;
-  if (!targets.length) return { polled: 0, failed: 0, recorded: 0, completed: 0 };
+  if (!targets.length) return { polled: 0, failed: 0, unsupported: 0, recorded: 0, completed: 0 };
   const results = await Promise.all(targets.slice(0, 20).map(target => lookupWithTimeout(adapter, target, lookupTimeoutMs)));
   const recorded = await repository.record(provider, results);
   const completion = await repository.complete(completeLimit);
   return {
     polled: results.length, failed: results.filter(result => result.outcome === 'error' && result.errorCode !== CARRIER_UNSUPPORTED).length,
+    unsupported: results.filter(result => result.outcome === 'error' && result.errorCode === CARRIER_UNSUPPORTED).length,
     recorded: recorded.recorded, completed: completion.completed,
   };
 }

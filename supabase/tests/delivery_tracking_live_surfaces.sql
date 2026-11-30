@@ -192,6 +192,34 @@ select set_config('request.jwt.claim.sub',pg_temp.tl_id(1,1)::text,true);
 select pg_temp.tl_assert(public.admin_shipment_tracking_refresh_targets(pg_temp.tl_id(4,1))->'targets'='[]'::jsonb,'delivered shipment is not refreshed');
 reset role;
 
+-- I. 반송: 반송 기록 뒤 보낸 곳에 '배달완료'가 와도 자동 배송완료하지 않고 '반송 기록'으로 남는다. 반송 구간의 배송 출발은 알림이 없다.
+-- 또 먼저 발송한 건(5일 전 발송)에 새로 생긴 반송도 운영 알림 요약에 다시 올라온다.
+update public.order_shipments set shipped_at=now()-interval '5 days' where id=pg_temp.tl_id(4,2);
+set local role service_role;
+select public.service_record_delivery_tracking('fake',jsonb_build_array(pg_temp.tl_events('TL00000002',jsonb_build_array(
+ jsonb_build_object('eventKey','r2','status','returned','occurredAt',now()-interval '50 minutes','description','반송'),
+ jsonb_build_object('eventKey','o2b','status','out_for_delivery','occurredAt',now()-interval '40 minutes','description','배송출발'),
+ jsonb_build_object('eventKey','d2b','status','delivered','occurredAt',now()-interval '20 minutes','description','배달완료','location','김포터미널')))));
+reset role;
+set constraints all immediate;
+select pg_temp.tl_assert((select count(*) from public.notifications where user_id=pg_temp.tl_id(1,2) and type='order_out_for_delivery'
+ and dedupe_key='order:out_for_delivery:'||pg_temp.tl_id(4,2))=0,'no arriving-today notification on the way back to the sender');
+set constraints all deferred;
+-- 주문 2는 이미 배송완료(G 이전 기록의 d2)였으니 반송 판정은 아직 배송 중인 주문 4로 본다.
+set local role service_role;
+select public.service_record_delivery_tracking('fake',jsonb_build_array(pg_temp.tl_events('TL00000004',jsonb_build_array(
+ jsonb_build_object('eventKey','r4','status','returned','occurredAt',now()-interval '30 minutes','description','반송'),
+ jsonb_build_object('eventKey','d4','status','delivered','occurredAt',now()-interval '10 minutes','description','배달완료','location','김포터미널')))));
+select public.service_complete_tracked_deliveries(50) as after_return \gset
+reset role;
+select pg_temp.tl_assert(not exists(select 1 from jsonb_array_elements(:'after_return'::jsonb->'completed') c where c->>'shipmentId'=pg_temp.tl_id(4,4)::text)
+ and (select status from public.order_shipments where id=pg_temp.tl_id(4,4))='shipping'
+ and private.shipment_tracking_attention(pg_temp.tl_id(4,4))='returned','returned parcel delivered back to the sender is not auto-completed');
+-- 이 시험은 한 트랜잭션이라 받은 시각(now())이 모두 같다. 운영에서는 기록마다 트랜잭션이 따로라 나중 기록의 받은 시각이 늦다 — 그렇게 맞춘다.
+update private.shipment_tracking_events set received_at=now()+interval '1 minute' where event_key='r4';
+select private.raise_tracking_attention_alerts(now()) as late_alert \gset
+select pg_temp.tl_assert(:late_alert=1,'a new return on an older shipment raises a new digest alert');
+
 -- H. 다시 끄면 진행 칸이 사라진다.
 update private.delivery_tracking_settings set auto_delivery_enabled=false where singleton;
 set local role authenticated;

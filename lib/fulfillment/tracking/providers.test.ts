@@ -17,6 +17,8 @@ describe('택배사 처리 내용의 개인정보 지우기', () => {
     expect(sanitizeTrackingText('부천우체국 TEL : 032.310.7020')).toBe('부천우체국 TEL : 032.310.7020');
     expect(sanitizeTrackingText('(수령인: 홍*동)')).toBeNull();
     expect(sanitizeTrackingText('')).toBeNull();
+    expect(sanitizeTrackingText('배송출발 (담당사원:홍길동)')).toBe('배송출발 (담당사원)');
+    expect(sanitizeTrackingText('배달준비 집배원 김*수')).toBe('배달준비 집배원');
   });
 });
 
@@ -74,6 +76,7 @@ describe('Delivery Tracker 어댑터', () => {
     });
     expect(iconsCarrierFromDeliveryTracker('kr.hanjin')).toBe('hanjin');
     expect(iconsCarrierFromDeliveryTracker('kr.unknown')).toBeNull();
+    expect(iconsCarrierFromDeliveryTracker('kr.cjlogistics')).toBe('cjlogistics');
   });
 });
 
@@ -112,6 +115,8 @@ describe('우체국 공식 OpenAPI 어댑터', () => {
     expect(epostOpenApiLookupFromXml('<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg></cmmMsgHeader></OpenAPI_ServiceResponse>'))
       .toEqual({ outcome: 'error', errorCode: 'epost_openapi_key' });
     expect(epostOpenApiLookupFromXml('<x><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR</returnAuthMsg></x>')).toEqual({ outcome: 'error', errorCode: 'epost_openapi_quota' });
+    expect(epostOpenApiLookupFromXml('<x><returnAuthMsg>APPLICATION_ERROR</returnAuthMsg><returnReasonCode>01</returnReasonCode></x>')).toEqual({ outcome: 'error', errorCode: 'epost_openapi_gateway' });
+    expect(epostOpenApiLookupFromXml('<x><returnReasonCode>30</returnReasonCode></x>')).toEqual({ outcome: 'error', errorCode: 'epost_openapi_key' });
   });
 
   it('처리 현황 글을 정규 상태로 바꾼다', () => {
@@ -120,10 +125,12 @@ describe('우체국 공식 OpenAPI 어댑터', () => {
   });
 
   it('서비스키와 등기번호를 쿼리로 보낸다', async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(combined, { status: 200 }));
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(combined, { status: 200 }));
     await epostOpenApiLookup('key+/=', { carrier: 'epost', trackingNumber: '6082252289155' }, signal, fetcher);
     const url = new URL(String(fetcher.mock.calls[0][0]));
     expect(url.searchParams.get('serviceKey')).toBe('key+/=');
+    await epostOpenApiLookup('key%2B%2F%3D', { carrier: 'epost', trackingNumber: '6082252289155' }, signal, fetcher);
+    expect(new URL(String(fetcher.mock.calls[1][0])).searchParams.get('serviceKey')).toBe('key+/=');
     expect(url.searchParams.get('rgist')).toBe('6082252289155');
     expect(await epostOpenApiLookup('k', { carrier: 'hanjin', trackingNumber: '123456789012' }, signal, fetcher)).toEqual({ outcome: 'error', errorCode: 'carrier_unsupported' });
   });

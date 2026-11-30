@@ -14,9 +14,12 @@ import type { TrackingEvent, TrackingEventStatus, TrackingLookup, TrackingTarget
  */
 export const DELIVERY_TRACKER_ENDPOINT = 'https://apis.tracker.delivery/graphql';
 
-/** ICONS 택배사 코드(`shipping_carriers.code`) ↔ Delivery Tracker carrierId. 새 택배사는 여기에 한 줄 더한다. */
+/**
+ * ICONS 택배사 코드(`shipping_carriers.code`) ↔ Delivery Tracker carrierId. 한 carrierId에 코드 하나만 둔다(변경 알림을 코드로 되돌린다).
+ * 지금 레지스트리에는 hanjin·epost만 있다 — 택배사를 레지스트리에 더할 때 그 코드를 여기에 맞춘다.
+ */
 export const DELIVERY_TRACKER_CARRIERS: Record<string, string> = {
-  hanjin: 'kr.hanjin', epost: 'kr.epost', cj: 'kr.cjlogistics', cjlogistics: 'kr.cjlogistics', lotte: 'kr.lotte', logen: 'kr.logen',
+  hanjin: 'kr.hanjin', epost: 'kr.epost', cjlogistics: 'kr.cjlogistics', lotte: 'kr.lotte', logen: 'kr.logen',
 };
 export function deliveryTrackerCarrierId(carrier: string): string | null {
   return Object.hasOwn(DELIVERY_TRACKER_CARRIERS, carrier) ? DELIVERY_TRACKER_CARRIERS[carrier] : null;

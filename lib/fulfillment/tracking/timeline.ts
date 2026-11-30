@@ -62,18 +62,20 @@ export const TRACKING_EVENT_CUSTOMER_LABELS: Record<TrackingEventStatus, string>
 };
 
 /**
- * 한 운송장의 지금 단계(0~3)와 멈춤 표시. 진행 단계는 지금까지 받은 이벤트 가운데 가장 앞선 단계다(이동 중 다음에 늦게 온 '상품 인수'가
- * 단계를 되돌리지 않게). 배달완료 뒤 반송·배송 이상이 오면 그 사실을 `issue`로 함께 돌려준다(단계는 되돌리지 않는다).
+ * 한 운송장의 지금 단계(0~3)와 확인할 일. 진행 단계는 지금까지 받은 이벤트 가운데 가장 앞선 단계다(이동 중 다음에 늦게 온 '상품 인수'가
+ * 단계를 되돌리지 않게). 반송 기록이 한 번이라도 있으면 반송 전 기록으로만 단계를 정하고 `issue`를 'returned'로 둔다 — 반송된 상자는 보낸
+ * 곳에 '배달완료'로 끝나므로 고객 화면에 '배송 완료'로 보이면 안 된다(DB 자동 배송완료도 같은 기준). 최근 기록이 배송 이상이면 'exception'이다.
  */
 export function trackingProgress(events: readonly TrackingTimelineEvent[]): { step: number; issue: 'exception' | 'returned' | null } {
+  const returnedAt = Math.min(...events.filter(event => event.status === 'returned').map(event => Date.parse(event.occurredAt)));
   let step = -1;
   for (const event of events) {
+    if (Date.parse(event.occurredAt) >= returnedAt) continue;
     const index = (TRACKING_STEPS as readonly string[]).indexOf(event.status);
     if (index > step) step = index;
   }
-  const latest = events[0];
-  const issue = latest && (latest.status === 'exception' || latest.status === 'returned') ? latest.status : null;
-  return { step, issue };
+  if (Number.isFinite(returnedAt)) return { step, issue: 'returned' };
+  return { step, issue: events[0]?.status === 'exception' ? 'exception' : null };
 }
 
 /** 배송 건 전체(여러 상자)의 가장 늦은 단계 — 모든 상자가 배송 완료여야 '배송 완료'다. 운송장이 하나도 기록이 없으면 -1이다. */
@@ -82,15 +84,18 @@ export function shipmentTrackingStep(timeline: ShipmentTrackingTimeline): number
 }
 
 /**
- * 머리말 "오늘 도착 예정이에요"를 말해도 되는지. 아직 도착하지 않은 상자가 모두 최근 18시간 안에 '배송 출발'로 기록돼야 한다 — 며칠 전
- * 배송 출발에서 기록이 멈춘 상자(배달 실패·기록 누락)를 오늘 도착으로 말하지 않는다. 배송 앱 알림과 같은 18시간이다.
+ * 머리말 "오늘 도착 예정이에요"를 말해도 되는지. 아직 도착하지 않은 상자가 모두 최근 18시간 안의 '배송 출발'을 마지막 기록으로 가져야 하고
+ * 반송·배송 이상이 없어야 한다 — 며칠 전 배송 출발에서 멈춘 상자나 배송 출발 뒤 배달 실패한 상자를 오늘 도착으로 말하지 않는다.
+ * 배송 앱 알림과 같은 18시간이다.
  */
 export function trackingArrivingToday(timeline: ShipmentTrackingTimeline, now: number): boolean {
   if (shipmentTrackingStep(timeline) !== 2) return false;
   return timeline.trackings.every(parcel => {
-    const { step } = trackingProgress(parcel.events);
+    const { step, issue } = trackingProgress(parcel.events);
+    if (issue) return false;
     if (step === 3) return true;
-    const departed = parcel.events.find(event => event.status === 'out_for_delivery');
-    return step === 2 && Boolean(departed) && now - Date.parse(departed!.occurredAt) <= 18 * 60 * 60 * 1000;
+    /* 가장 최근 기록이 배송 출발이어야 한다(배송 출발 뒤 배달 실패·보관이 오면 오늘 도착이 아니다). */
+    const latest = parcel.events[0];
+    return latest?.status === 'out_for_delivery' && now - Date.parse(latest.occurredAt) <= 18 * 60 * 60 * 1000;
   });
 }

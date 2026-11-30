@@ -7,6 +7,7 @@ import type { TrackingEvent, TrackingEventStatus, TrackingLookup, TrackingTarget
  * 우정사업본부 공공데이터 OpenAPI "우체국 종적 조회(통합배송조회)"(data.go.kr 15035122). 무료·자동승인이고, 우체국택배(13자리 등기번호)를
  * 택배사 자신의 공식 API로 조회한다 — 이미 처리방침에 적힌 수탁자(우체국택배)에게 번호를 다시 묻는 것이라 새 수탁자가 생기지 않는다.
  * 변경 알림(웹훅)은 없어 주기 조회만 한다. 응답은 XML이고, 같은 기관의 "국내우편물 종적 조회(등기)"(15000390) 칸 이름도 함께 읽는다.
+ * 기관 엔드포인트는 http만 응답한다(https는 응답 없음, 2026-11-30 확인) — 서비스키·등기번호가 평문으로 오가므로 키는 이 용도로만 발급해 쓴다.
  *
  * 응답의 보내는 분·받는 분 이름(senderName·receiveName·applcntNm·addrseNm)은 읽지 않는다. 처리 내용에 섞인 수령인 이름·휴대폰 번호는
  * `sanitizeTrackingText`로 지운다.
@@ -71,9 +72,12 @@ function instant(date: string | null, time: string | null): string | null {
 
 /** XML 응답 → 조회 결과. 오류 응답(키·한도·없는 번호)은 이벤트 없이 결과 종류만 돌려준다. */
 export function epostOpenApiLookupFromXml(xml: string): TrackingLookup {
-  const authMessage = field(xml, ['returnAuthMsg', 'returnReasonCode', 'resultMsg']);
-  if (authMessage && /SERVICE_KEY|LIMITED|ACCESS_DENIED|UNREGISTERED|DEADLINE/i.test(authMessage)) {
-    return { outcome: 'error', errorCode: /LIMITED/i.test(authMessage) ? 'epost_openapi_quota' : 'epost_openapi_key' };
+  /* 공공데이터포털 게이트웨이 오류(키·한도·서비스 오류)는 정상 응답에 없는 `returnAuthMsg`·`returnReasonCode`로 온다. 이 칸이 있으면
+     어떤 값이든 조회 오류다 — '없는 번호'로 기록하면 2일 뒤 '택배사 기록 없음'으로 잘못 잡힌다. */
+  const gateway = field(xml, ['returnAuthMsg']) ?? field(xml, ['returnReasonCode']);
+  if (gateway && gateway !== '00' && !/^NORMAL/i.test(gateway)) {
+    return { outcome: 'error', errorCode: /LIMITED/i.test(gateway) ? 'epost_openapi_quota'
+      : /SERVICE_KEY|UNREGISTERED|ACCESS_DENIED|DEADLINE|^(20|30|31|32|33)$/i.test(gateway) ? 'epost_openapi_key' : 'epost_openapi_gateway' };
   }
   const events = eventBlocks(xml).flatMap((block): TrackingEvent[] => {
     const occurredAt = instant(field(block, ['date', 'dlvyDate']), field(block, ['time', 'dlvyTime']));
@@ -99,7 +103,10 @@ export function epostOpenApiLookupFromXml(xml: string): TrackingLookup {
 export async function epostOpenApiLookup(serviceKey: string, target: TrackingTarget, signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<TrackingLookup> {
   if (target.carrier !== 'epost') return { outcome: 'error', errorCode: 'carrier_unsupported' };
   const url = new URL(EPOST_OPENAPI_ENDPOINT);
-  url.searchParams.set('serviceKey', serviceKey);
+  /* data.go.kr는 Encoding·Decoding 두 키를 준다. Encoding 키(%2B 등)를 넣어도 한 번 풀어 같은 값으로 보낸다(두 번 인코딩하면 키 오류). */
+  let key = serviceKey;
+  if (/%[0-9A-F]{2}/i.test(key)) { try { key = decodeURIComponent(key); } catch { /* 그대로 쓴다 */ } }
+  url.searchParams.set('serviceKey', key);
   url.searchParams.set('rgist', target.trackingNumber);
   const response = await fetcher(url, { signal, cache: 'no-store', headers: { Accept: 'application/xml' } });
   if (response.status === 429) return { outcome: 'error', errorCode: 'epost_openapi_quota' };

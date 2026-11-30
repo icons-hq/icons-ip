@@ -28,10 +28,10 @@ language sql stable security definer set search_path = '' as $$
           'carrier', t.carrier, 'trackingNumber', t.tracking_number,
           'events', coalesce((select jsonb_agg(jsonb_build_object('status', e.status, 'occurredAt', e.occurred_at,
               'description', e.description, 'location', e.location) order by e.occurred_at desc, e.received_at desc, e.id desc)
-            -- 같은 시각·상태의 기록은 하나만 보인다(조회 경로를 바꾸면 — 예: 우체국을 Delivery Tracker에서 공식 API로 — 같은 사건이 다른 열쇠로 다시 온다).
-            from (select * from (select distinct on (e.occurred_at, e.status) e.* from private.shipment_tracking_events e
+            -- 같은 시각·상태·지점의 기록은 하나만 보인다(조회 경로를 바꾸면 — 예: 우체국을 Delivery Tracker에서 공식 API로 — 같은 사건이 다른 열쇠로 다시 온다).
+            from (select * from (select distinct on (e.occurred_at, e.status, coalesce(e.location, '')) e.* from private.shipment_tracking_events e
                 where e.carrier = t.carrier and e.tracking_number = t.tracking_number and e.occurred_at >= t.since
-                order by e.occurred_at, e.status, e.received_at desc, e.id desc) distinct_events
+                order by e.occurred_at, e.status, coalesce(e.location, ''), e.received_at desc, e.id desc) distinct_events
               order by occurred_at desc, received_at desc, id desc limit 50) e), '[]'::jsonb))
         -- 대표 운송장을 먼저, 추가 운송장은 등록 순서대로 둔다.
         order by (t.carrier = s.carrier and t.tracking_number = s.tracking_number) desc,
@@ -45,14 +45,14 @@ $$;
 revoke all on function private.shipment_tracking_timeline(uuid) from public, anon, authenticated, service_role;
 
 -- PostgREST 계산 칸(`tracking:shipment_tracking_timeline`). 행을 직접 만들어 부르는 호출도 id로 다시 읽어 권한을 본다
--- (shipment_delivery_summary와 같은 모양). 선물 비공개 주문은 order_shipments 직접 읽기와 같은 규칙(gift_direct_order_read_allowed)으로 막는다.
+-- (shipment_delivery_summary와 같은 모양 — 운영자는 주문 조회 권한 sales.read). 선물 비공개 주문은 order_shipments 직접 읽기와 같은 규칙(gift_direct_order_read_allowed)으로 막는다.
 create function public.shipment_tracking_timeline(shipment public.order_shipments) returns jsonb
 language sql stable security definer set search_path = '' as $$
   select private.shipment_tracking_timeline(current_shipment.id) from public.order_shipments current_shipment
   join public.orders purchase on purchase.id = current_shipment.order_id
   where current_shipment.id = shipment.id
     and ((purchase.user_id = auth.uid() and public.gift_direct_order_read_allowed(purchase.id))
-      or public.is_staff() or auth.role() = 'service_role');
+      or public.has_operator_capability('sales.read', false) or auth.role() = 'service_role');
 $$;
 revoke all on function public.shipment_tracking_timeline(public.order_shipments) from public, anon, authenticated, service_role;
 grant execute on function public.shipment_tracking_timeline(public.order_shipments) to authenticated, service_role, postgres;
@@ -66,7 +66,7 @@ declare definition text; types text[];
 begin
   select pg_get_constraintdef(c.oid) into definition from pg_constraint c
     where c.conrelid = 'public.notifications'::regclass and c.conname = 'notifications_type_check';
-  select array_agg(m[1] order by m[1]) into types from regexp_matches(definition, '''([a-z_]+)''::text', 'g') m;
+  select array_agg(m[1] order by m[1]) into types from regexp_matches(definition, '''([a-z0-9_]+)''::text', 'g') m;
   if types is null or cardinality(types) < 10 then raise exception 'notifications_type_check_unreadable: %', definition; end if;
   if not 'order_out_for_delivery' = any(types) then types := types || 'order_out_for_delivery'::text; end if;
   alter table public.notifications drop constraint notifications_type_check;
@@ -75,15 +75,14 @@ begin
     (select string_agg(quote_literal(t), ', ' order by ordinality) from unnest(types) with ordinality t));
 end $$;
 
--- 커밋 때(지연 제약 트리거) 판단한다: 한 번의 기록에 배송 출발과 배달완료가 함께 오면(조회 간격 사이에 배달까지 끝난 경우) 이미 늦은 안내라
--- 보내지 않는다. 18시간보다 오래된 배송 출발(스위치를 켠 첫 조회가 옛 이력을 가져온 경우)도 보내지 않는다.
+-- 커밋 때(지연 제약 트리거) 판단한다: 한 번의 기록에 배송 출발과 배달완료·배송 이상이 함께 오면(조회 간격 사이에 끝난 경우) 이미 늦은 안내라
+-- 보내지 않는다. 반송 기록이 있는 운송장(보낸 곳으로 돌아가는 상자)과 18시간보다 오래된 배송 출발(스위치를 켠 첫 조회가 옛 이력을
+-- 가져온 경우)도 보내지 않는다.
 create function private.notify_tracking_out_for_delivery() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare target record;
 begin
   if new.status <> 'out_for_delivery' or new.occurred_at < now() - interval '18 hours' then return null; end if;
-  if exists(select 1 from private.shipment_tracking_events d where d.carrier = new.carrier and d.tracking_number = new.tracking_number
-      and d.status = 'delivered' and d.occurred_at >= new.occurred_at) then return null; end if;
   for target in
     select distinct s.id as shipment_id, o.id as order_id, o.user_id
     from (select s0.id from public.order_shipments s0 where s0.carrier = new.carrier and s0.tracking_number = new.tracking_number
@@ -94,12 +93,20 @@ begin
     where t.carrier = new.carrier and t.tracking_number = new.tracking_number and new.occurred_at >= t.since
       and s.status = 'shipping' and s.delivery_method = 'parcel' and o.status <> 'canceled' and o.user_id is not null
       and private.gift_direct_order_read_allowed(o.id, o.user_id)
+      -- 반송 구간의 배송 출발(보낸 곳으로 돌아가는 상자)과, 같은 기록에 이미 배달완료·배송 이상이 뒤따른 늦은 안내는 보내지 않는다.
+      and not exists(select 1 from private.shipment_tracking_events later where later.carrier = new.carrier and later.tracking_number = new.tracking_number
+        and later.occurred_at >= t.since
+        and (later.status = 'returned' or (later.status in ('delivered', 'exception') and later.occurred_at >= new.occurred_at)))
   loop
     insert into public.notifications(user_id, type, title, body, link_path, source_type, source_id, dedupe_key)
     values (target.user_id, 'order_out_for_delivery', '오늘 도착 예정이에요', '주문한 상품이 배송 출발했어요. 오늘 중에 도착할 예정이에요.',
       '/orders/' || target.order_id::text, 'order', target.order_id::text, 'order:out_for_delivery:' || target.shipment_id::text)
     on conflict (user_id, dedupe_key) do nothing;
   end loop;
+  return null;
+-- 알림은 보조다. 알림을 만들다 실패해도 커밋(=추적 기록·판정)을 깨지 않는다.
+exception when others then
+  raise warning 'tracking_out_for_delivery_notify_failed: %', sqlerrm;
   return null;
 end $$;
 revoke all on function private.notify_tracking_out_for_delivery() from public, anon, authenticated, service_role;
@@ -111,18 +118,21 @@ create constraint trigger shipment_tracking_out_for_delivery_notify after insert
 -- 3. 운영자 '배송 확인 필요'
 -- ---------------------------------------------------------------------------
 -- 배송 중 택배 배송 건 하나의 확인할 일. 운송장마다 기준 시각 이후 최근 이벤트로 본다(자동 배송완료 판정과 같은 하한).
---   returned       택배사가 반송으로 기록
+--   returned       택배사가 반송으로 기록(기준 시각 이후 한 번이라도 — 반송된 상자는 보낸 곳에 '배달완료'로 끝나므로 최근 기록만 보지 않는다)
 --   exception      배송 이상(주소 불명·수취 거절·사고 등)
---   no_record      발송 등록 2일이 지나도록 기준 시각 이후 택배사 기록이 없음(한 번 이상 조회한 뒤) — 운송장 오기·미집화 의심
+--   no_record      발송 등록 2일이 지나도록 기준 시각 이후 택배사 기록이 없음(한 번 이상 조회한 뒤, 추적 서비스에 연결되지 않은 택배사 제외)
+--                  — 운송장 오기·미집화 의심
 --   stalled        마지막 이동 기록이 4일 넘게 멈춤
 -- 여러 운송장이면 가장 급한 것 하나(위 순서)를 돌려준다. 스위치가 꺼져 있으면 null이다.
 create function private.shipment_tracking_attention(p_shipment uuid) returns text
 language sql stable security definer set search_path = '' as $$
   select case when not coalesce((select auto_delivery_enabled from private.delivery_tracking_settings where singleton), false) then null
     else (select case
-      when bool_or(latest.status = 'returned') then 'returned'
+      when bool_or(exists(select 1 from private.shipment_tracking_events r where r.carrier = t.carrier and r.tracking_number = t.tracking_number
+        and r.occurred_at >= t.since and r.status = 'returned')) then 'returned'
       when bool_or(latest.status = 'exception') then 'exception'
-      when bool_or(latest.id is null and poll.last_polled_at is not null and s.shipped_at < now() - interval '2 days') then 'no_record'
+      when bool_or(latest.id is null and poll.last_polled_at is not null and poll.last_error_code is distinct from 'carrier_unsupported'
+        and s.shipped_at < now() - interval '2 days') then 'no_record'
       when bool_or(latest.id is not null and latest.status <> 'delivered' and latest.occurred_at < now() - interval '4 days') then 'stalled'
       end
       from public.order_shipments s
@@ -133,6 +143,36 @@ language sql stable security definer set search_path = '' as $$
   end;
 $$;
 revoke all on function private.shipment_tracking_attention(uuid) from public, anon, authenticated, service_role;
+
+-- 확인할 일이 생긴 시각(운영 알림 요약이 새 건을 가르는 기준). 반송·배송 이상은 그 기록을 받은 시각, 기록 없음은 발송 2일 뒤,
+-- 멈춤은 마지막 이동 4일 뒤다. 발송 시각으로 가르면 먼저 발송한 건에 뒤늦게 생긴 문제(대개 반송·이상이 그렇다)를 놓친다.
+create function private.shipment_tracking_attention_onset(p_shipment uuid) returns timestamptz
+language sql stable security definer set search_path = '' as $$
+  select case private.shipment_tracking_attention(p_shipment)
+    when 'returned' then (select max(e.received_at) from private.shipment_current_trackings(p_shipment) t
+      join private.shipment_tracking_events e on e.carrier = t.carrier and e.tracking_number = t.tracking_number and e.occurred_at >= t.since
+      where e.status = 'returned')
+    when 'exception' then (select max(latest.received_at) from private.shipment_current_trackings(p_shipment) t
+      cross join lateral private.tracking_latest_event(t.carrier, t.tracking_number, t.since) latest where latest.status = 'exception')
+    when 'no_record' then (select s.shipped_at + interval '2 days' from public.order_shipments s where s.id = p_shipment)
+    when 'stalled' then (select max(latest.occurred_at) + interval '4 days' from private.shipment_current_trackings(p_shipment) t
+      cross join lateral private.tracking_latest_event(t.carrier, t.tracking_number, t.since) latest where latest.status <> 'delivered')
+  end;
+$$;
+revoke all on function private.shipment_tracking_attention_onset(uuid) from public, anon, authenticated, service_role;
+
+-- 자동 배송완료 판정(20261112230100)에 반송을 더한다: 기준 시각 이후 반송 기록이 하나라도 있는 운송장은 최근 기록이 '배달완료'여도
+-- 근거로 보지 않는다 — 반송된 상자는 보낸 곳(창고)에 '배달완료'로 끝나므로, 그대로 두면 고객이 받지 못했는데 청약철회·자동 구매확정
+-- 기산이 시작된다. 그런 배송 건은 배송현황 '배송 확인 필요(반송 기록)'로 남고 운영자가 처리한다.
+create or replace function private.shipment_trackings_delivered(p_shipment uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists(select 1 from private.shipment_current_trackings(p_shipment))
+    and not exists(select 1 from private.shipment_current_trackings(p_shipment) t
+      where (private.tracking_latest_event(t.carrier, t.tracking_number, t.since)).status is distinct from 'delivered'
+        or exists(select 1 from private.shipment_tracking_events r where r.carrier = t.carrier and r.tracking_number = t.tracking_number
+          and r.occurred_at >= t.since and r.status = 'returned'));
+$$;
+revoke all on function private.shipment_trackings_delivered(uuid) from public, anon, authenticated, service_role;
 
 -- 배송현황 추적 요약(20261112230100)에 확인할 일·최근 기록(시각·지점·설명 — 아직 도착하지 않은 상자 먼저)·마지막 조회 시각을 더한다.
 -- 나머지 칸과 권한·스위치 규칙은 그대로다.
@@ -172,20 +212,21 @@ revoke all on function public.admin_shipment_tracking_summaries(uuid[]) from pub
 grant execute on function public.admin_shipment_tracking_summaries(uuid[]) to authenticated;
 
 -- 운영 알림 요약 메일(시스템 범주)에 '배송 확인 필요' 건수를 올린다. 같은 건을 반복 알리지 않는 규칙은 출고 보류·발송 지연과 같다 —
--- event_key에 '가장 최근에 확인할 일이 생긴 배송 건'의 발송 시각을 넣고, 지금까지 알린 값보다 늦은 건이 있을 때만 새 알림 행이 올라온다.
+-- event_key에 '확인할 일이 가장 늦게 생긴 시각'(shipment_tracking_attention_onset)을 넣고, 지금까지 알린 값보다 늦은 건이 있을 때만
+-- 새 알림 행이 올라온다(먼저 발송한 건에 새로 생긴 반송·배송 이상도 알린다).
 create function private.raise_tracking_attention_alerts(p_now timestamptz) returns integer
 language plpgsql volatile security definer set search_path = '' as $$
-declare total integer; last_shipped timestamptz; seen_us bigint; now_us bigint; made integer := 0;
+declare total integer; last_onset timestamptz; seen_us bigint; now_us bigint; made integer := 0;
 begin
   if not coalesce((select auto_delivery_enabled from private.delivery_tracking_settings where singleton), false) then return 0; end if;
-  select count(*), max(s.shipped_at) into total, last_shipped
+  select count(*), max(private.shipment_tracking_attention_onset(s.id)) into total, last_onset
     from public.order_shipments s join public.orders o on o.id = s.order_id
     where s.status = 'shipping' and s.delivery_method = 'parcel' and o.status <> 'canceled'
       and s.shipped_at >= p_now - interval '30 days' and private.shipment_tracking_attention(s.id) is not null;
-  if total = 0 or last_shipped is null then return 0; end if;
+  if total = 0 or last_onset is null then return 0; end if;
   select max(substring(a.event_key from ':([0-9]+)$')::bigint) into seen_us
     from private.admin_operation_alerts a where a.event_key like 'system_tracking_attention:%';
-  now_us := (extract(epoch from last_shipped) * 1000000)::bigint;
+  now_us := (extract(epoch from last_onset) * 1000000)::bigint;
   if seen_us is null or now_us > seen_us then
     insert into private.admin_operation_alerts(event_key, category, title, href)
       values ('system_tracking_attention:' || now_us, 'system',

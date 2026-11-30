@@ -36,7 +36,8 @@ export async function refreshShipmentTrackingAction(shipmentId: string): Promise
     const result = await refreshDeliveryTracking({ repository: deliveryTrackingRepository(), adapter: choice.adapter, provider: data.provider, targets });
     for (const path of ['/admin/sales/shipping', '/admin/sales/orders', '/orders']) revalidatePath(path);
     revalidatePath('/orders/[orderId]', 'page'); revalidatePath('/admin/sales/orders/[orderId]', 'page');
-    if (result.failed === result.polled) return { ok: false, error: '택배사 기록을 받지 못했습니다. 잠시 뒤 다시 눌러주세요.' };
+    if (result.unsupported === result.polled) return { ok: false, error: '이 택배사는 아직 택배 추적 서비스에 연결되지 않아 다시 확인할 수 없습니다. 택배사 화면의 배송조회로 확인해주세요.' };
+    if (result.failed + result.unsupported === result.polled) return { ok: false, error: '택배사 기록을 받지 못했습니다. 잠시 뒤 다시 눌러주세요.' };
     return { ok: true, message: result.completed
       ? '택배사 기록을 확인했고, 모든 운송장이 도착해 배송완료로 바꿨습니다.'
       : result.recorded ? `택배사 기록 ${result.recorded}건을 새로 받았습니다.` : '택배사 기록을 확인했습니다. 새로 바뀐 기록은 없습니다.' };

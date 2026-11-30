@@ -57,4 +57,13 @@ describe('택배 추적 진행 읽기', () => {
       parcel('A0000001', [event('delivered', '2026-11-27T05:00:00Z')]), parcel('A0000002', [event('out_for_delivery', '2026-11-28T00:00:00Z')])] }, now)).toBe(true);
     expect(trackingArrivingToday({ checkedAt: null, trackings: [parcel('A0000001', [event('in_transit', '2026-11-28T00:00:00Z')])] }, now)).toBe(false);
   });
+
+  it('반송 뒤의 배달완료는 단계로 세지 않고, 배송 출발 뒤 배달 실패는 오늘 도착이 아니다', () => {
+    expect(trackingProgress([
+      event('delivered', '2026-11-30T03:00:00Z'), event('returned', '2026-11-29T03:00:00Z'), event('in_transit', '2026-11-28T03:00:00Z'),
+    ])).toEqual({ step: 1, issue: 'returned' });
+    const now = Date.parse('2026-11-28T09:00:00Z');
+    expect(trackingArrivingToday({ checkedAt: null, trackings: [{ carrier: 'hanjin', trackingNumber: 'A0000001', events: [
+      event('exception', '2026-11-28T05:00:00Z'), event('out_for_delivery', '2026-11-28T00:00:00Z')] }] }, now)).toBe(false);
+  });
 });
