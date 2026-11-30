@@ -3,6 +3,8 @@
 -- 추가·삭제한다. 다른 고객의 배송 건 번호는 받지 않고(개인정보), 고객은 자기 주문의 추가 운송장만 읽는다.
 -- 합성 계정·주문만 쓰고 끝에서 모두 되돌린다. legacy fixture 없이 역할 설정 전 DB에서 돈다.
 begin;
+-- 자동 조회를 꺼도 대표·추가 운송장은 기존대로 보인다.
+update private.delivery_tracking_settings set auto_delivery_enabled=false where singleton;
 -- 합성 운송장번호를 쓴다. 택배사별 번호 형식(한진·우체국)은 tracking_number_integrity.sql이 보므로 이 트랜잭션에서만 끈다.
 update public.shipping_carriers set tracking_number_pattern=null,tracking_number_rule=null where tracking_number_pattern is not null;
 do $$ begin
