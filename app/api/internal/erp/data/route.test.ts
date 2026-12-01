@@ -127,4 +127,27 @@ describe('ERP 데이터 읽기 내부 라우트', () => {
     mocks.serviceClientThrows = true;
     expect((await get()).status).toBe(502);
   });
+
+  it('허용 목록에서 뺀 민감 표는 400·rejected 기록으로 끝나고, 같은 연결의 다른 표 읽기는 그대로 200 이다', async () => {
+    // 2026-12 부터 회원·환불 계좌·전화번호 인증 표는 목록에 없다. AX 는 표마다 따로 요청하므로 한 표의 400 이 다른 표를 막지 않아야 한다.
+    const refusedTables = ['auth.users', 'private.claim_refund_accounts', 'private.member_phone_numbers'];
+    const page = { table: 'public.orders', key: ['id'], cursor: 'updated_at', rows: [], settled_before: null, next: null };
+    mocks.rpc.mockImplementation(async (name: string, args: { p_table?: string | null }) => {
+      if (name !== 'service_erp_read') return { data: null, error: null };
+      return refusedTables.includes(args.p_table ?? '')
+        ? { data: null, error: { code: '22023', message: 'erp_read_unknown_table' } }
+        : { data: page, error: null };
+    });
+    for (const table of refusedTables) {
+      const res = await post({ table, columns: ['email'], where: { id: ['who@example.test'] }, limit: 1000 });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'invalid_request' });
+      expect(notes().at(-1)).toEqual({ p_outcome: 'rejected', p_table: table, p_columns: ['email'], p_filters: ['id'] });
+    }
+    expect(JSON.stringify(notes())).not.toContain('who@example.test');
+    const next = await post({ table: 'public.orders', limit: 1000 });
+    expect(next.status).toBe(200);
+    expect(await next.json()).toEqual(page);
+    expect(notes()).toHaveLength(refusedTables.length);
+  });
 });
