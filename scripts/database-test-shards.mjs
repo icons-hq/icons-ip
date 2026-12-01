@@ -54,6 +54,10 @@ const operators = [
   sql('order_purchase_acknowledgement'),
   // 자동 거래확정을 켜기 전 미리 읽기(migration 20261127100000): 조회는 아무것도 쓰지 않고, 말한 건수·적립금이 실제 자동 확정 결과와 같다. 정책 저장은 근거·확인 체크 없이 된다.
   sql('purchase_confirmation_preview'),
+  // 관리자 홈 판매 집계(migration 20261201230000): 앱이 줄을 읽어 더하던 옛 방식과 1·7·30일 기간에서 같은 숫자, 홈 운영자 권한, 집계만 반환.
+  sql('admin_home_insights'),
+  // 주문통합검색 조회 모양 변경(migration 20261201230100): 조회기준일·기간·정렬·상태·결제수단·검색 항목 448가지에서 옮기기 전 정의와 같은 목록·건수, 엑셀 크기 세기.
+  sql('admin_order_search_scale'),
   sql('erp_read'),
   // MD(catalog.manage) ERP 품목 반입 권한과 연결 상품 판매가·바코드 반영(1027T-016·1027T-X04).
   sql('erp_linked_goods_apply', { kc: true }),
@@ -83,6 +87,8 @@ const operators = [
   sql('delivery_tracking_auto_complete'),
   // 택배 추적 실시간 표시(20261130100000): 고객·운영자 배송 진행 읽기 권한, 배송 출발 알림, 배송 확인 필요, 즉시 조회·변경 알림 대상.
   sql('delivery_tracking_live_surfaces'),
+  // 출고·배송 대량 처리 규모 회귀(20261201220000~220200): 배송 건 8,000개에서 운송장 1,000줄 반입, 배송 중 5,400건의 추적 대상·판정, 자동 거래확정 순서.
+  sql('fulfillment_scale'),
   script('delivery_tracking_concurrency.sh', 'DELIVERY_TRACKING_TEST_SCOPE'),
   script('tracking_number_integrity_concurrency.sh', 'TRACKING_INTEGRITY_TEST_SCOPE'),
   // 배송완료·발송 되돌리기와 택배사 도착 일시(ADR-0045), 되돌리기 대 자동 구매확정·반품 접수 경합.
@@ -351,6 +357,8 @@ const storefront = [
   sql('admin_payment_test_good', { admin: true }),
   // 결제 대기 주문이 잡은 쿠폰을 새 주문이 그 주문을 닫고 쓴다(QA1 S-D2-08, ADR-0030 확장).
   sql('checkout_unpaid_coupon_handoff', { admin: true, kc: true }),
+  // 주문 생성 잠금 순서(migration 20261201200000): 재주문과 새 주문이 겹쳐도 교착하지 않고, 상품 행(이전 미결제 주문의 상품 포함)을 id 순으로 한 번에 잠근 뒤 주문 번호를 채번한다.
+  script('order_creation_lock_order_concurrency.sh', 'ORDER_LOCK_ORDER_TEST_SCOPE'),
   sql('home_collection_banners', { admin: true }),
   sql('ip_hall_banners', { admin: true }),
   // 캠페인 노출 설정(스펙 C §4.3): EVENT·POP-UP 구분·장소·카드 바로가기. 쓰기는 RPC 하나, draft 캠페인의 행은 비공개, id 변경·삭제는 행이 따라간다.

@@ -23,6 +23,8 @@ import {
   formatReviewDate,
   reviewRatingLabel,
 } from '@/lib/reviews';
+import { PHOTO_PREPARING_MESSAGE, PHOTO_UPLOAD_HINT } from '@/lib/photo-upload';
+import { usePhotoUploadField } from '@/lib/photo-upload.client';
 import {
   PURCHASE_CONFIRMATION_NOTICE,
   REVIEW_BENEFIT_NOTE,
@@ -94,6 +96,8 @@ export function ReviewComposer({
     EMPTY_STATE,
   );
   const [keptPaths, setKeptPaths] = useState<string[]>(review?.imagePaths ?? []);
+  /* 사진은 고르는 순간 줄이고, 합계가 서버 액션 본문 한도를 넘으면 제출 전에 막는다 — 막힌 제출은 서버 액션을 부르지 않아 쓰던 글·별점이 남는다. */
+  const photos = usePhotoUploadField({ maxCount: MAX_REVIEW_IMAGES - keptPaths.length });
 
   const daysLeft = targetReviewDaysRemaining(target, now);
   const expired = daysLeft === null || daysLeft === 0;
@@ -141,7 +145,7 @@ export function ReviewComposer({
           <WcButton href="/my/reviews">내 리뷰로 돌아가기</WcButton>
         </div>
       ) : (
-        <form action={action} className="wc-mypage__form">
+        <form action={action} className="wc-mypage__form" {...photos.formProps}>
           {isEdit && review ? (
             <>
               <input name="reviewId" type="hidden" value={review.id} />
@@ -211,8 +215,11 @@ export function ReviewComposer({
 
           <label className="wc-mypage__field">
             <span className="wc-mypage__field-title">사진 <small>선택 · 최대 {MAX_REVIEW_IMAGES}장</small></span>
-            <input accept={REVIEW_IMAGE_ACCEPT} multiple name="images" type="file" />
-            <FieldError>{state.errors?.images}</FieldError>
+            <input accept={REVIEW_IMAGE_ACCEPT} multiple name="images" type="file" {...photos.inputProps} />
+            <small className="wc-mypage__hint" role={photos.preparing ? 'status' : undefined}>
+              {photos.preparing ? PHOTO_PREPARING_MESSAGE : PHOTO_UPLOAD_HINT}
+            </small>
+            <FieldError>{photos.error ?? state.errors?.images}</FieldError>
           </label>
 
           {needsConfirmation ? (
@@ -238,7 +245,7 @@ export function ReviewComposer({
           ) : null}
 
           <div className="wc-mypage__form-actions">
-            <WcButton disabled={pending} type="submit" variant="primary">
+            <WcButton disabled={pending || photos.preparing} type="submit" variant="primary">
               {pending ? '저장 중' : isEdit ? '리뷰 수정' : needsConfirmation ? REVIEW_CONFIRMATION_SUBMIT_LABEL : '리뷰 등록'}
             </WcButton>
             <WcButton href="/my/reviews">취소</WcButton>

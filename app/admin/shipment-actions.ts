@@ -19,6 +19,7 @@ import {unstable_rethrow} from 'next/navigation';
 import {carrierTrackingNumberIssue,findShippingCarrier,isTrackingNumber,normalizeTrackingNumber} from '@/lib/orders/shipment';
 import {getShippingCarrierRegistry} from '@/lib/orders/shipment.server';
 import {ADMIN_DISPATCH_ACCESS_DENIED} from '@/lib/admin/vocabulary';
+import {isStatementTimeout,TRACKING_SELECTION_TIMEOUT_MESSAGE} from '@/lib/admin/tracking-import';
 import {enqueueOrderShippedEmails} from '@/lib/email/order-shipment-jobs.server';
 import {DISPATCH_HANDOFF_METHODS,DISPATCH_METHODS,DISPATCH_REASON_MAX_LENGTH,DISPATCH_TARGET_LIMIT,dispatchDeliveryError,parseDispatchDeliveryOptions,parseDispatchDeliveryReceipt,
  type DispatchDeliveryOptions,type DispatchDeliveryReceipt,type DispatchHandoffInput,type DispatchMethod} from '@/lib/admin/dispatch-delivery';
@@ -196,6 +197,8 @@ export async function registerShipmentTrackingAction(input:unknown):Promise<Ship
  try{
   const result=await (await createClient()).rpc('admin_import_shipment_tracking_batch',{target_rows:rows});
   if(result.error?.message&&/^(shipment_pack_|inactive_shipping_carrier$|invalid_tracking_)/.test(result.error.message))return {ok:false,error:shipmentMutationError(result.error.message)};
+  // 문장 시한에 걸리면 한 건도 등록되지 않았다(한 트랜잭션). 다시 눌러도 같으므로 나눠 등록하라고 안내한다.
+  if(isStatementTimeout(result.error))return {ok:false,error:TRACKING_SELECTION_TIMEOUT_MESSAGE};
   if(result.error||!Array.isArray(result.data)||result.data.length!==rows.length)return {ok:false,error:'등록 결과를 확인하지 못했습니다. 목록을 새로고침해 배송 상태를 확인해주세요.'};
   const data=result.data as TrackingBatchRow[];
   const registered=data.filter(row=>row.ok&&row.dispatched!==false).map(row=>row.reference);

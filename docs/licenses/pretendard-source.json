@@ -7,7 +7,10 @@
   "commit": "5c41199ea0024a9e0b2cb31735265056e5472d76",
   "original_files_unmodified": true,
   "admin_css_family": "ICONS Admin Pretendard",
-  "existing_global_stylesheet": "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css",
+  "storefront_css_family": "Pretendard",
+  "storefront_stylesheet": "app/styles/pretendard-font.css",
+  "storefront_files_obtained_from": "npm pretendard@1.3.9 (dist/web/static/woff2) — git blob hashes match the commit above",
+  "storefront_browser_license": "public/licenses/pretendard-1.3.9.txt",
   "files": [
     {
       "path": "public/fonts/admin/PretendardVariable.woff2",
@@ -24,6 +27,60 @@
       "git_blob_sha1": "497b88f9fa7623ba9f8fdac86b43dec5621984ed",
       "sha256": "b04538c9abec39a3db75108cf0af0fd9c77032fe8aa2cf38345b4d250e98e38e",
       "bytes": 4419
+    },
+    {
+      "path": "app/fonts/pretendard/Pretendard-Regular.woff2",
+      "font_weight": 400,
+      "upstream_path": "packages/pretendard/dist/web/static/woff2/Pretendard-Regular.woff2",
+      "source_url": "https://raw.githubusercontent.com/orioncactus/pretendard/5c41199ea0024a9e0b2cb31735265056e5472d76/packages/pretendard/dist/web/static/woff2/Pretendard-Regular.woff2",
+      "git_blob_sha1": "a9f62319b7d956cc2daee957ae80c45352b72320",
+      "sha256": "fad853f7f47c6c8b103171e7193fa095708cdcd70850a71d93aa5379e8a61d63",
+      "bytes": 765892
+    },
+    {
+      "path": "app/fonts/pretendard/Pretendard-Medium.woff2",
+      "font_weight": 500,
+      "upstream_path": "packages/pretendard/dist/web/static/woff2/Pretendard-Medium.woff2",
+      "source_url": "https://raw.githubusercontent.com/orioncactus/pretendard/5c41199ea0024a9e0b2cb31735265056e5472d76/packages/pretendard/dist/web/static/woff2/Pretendard-Medium.woff2",
+      "git_blob_sha1": "f8c743d603ed545917669bb0f45f417ca6d772b9",
+      "sha256": "d03481330eeba0659ab5b87f25ceb504a35de377dd90a0d0aba2982eb2d05e2c",
+      "bytes": 778432
+    },
+    {
+      "path": "app/fonts/pretendard/Pretendard-SemiBold.woff2",
+      "font_weight": 600,
+      "upstream_path": "packages/pretendard/dist/web/static/woff2/Pretendard-SemiBold.woff2",
+      "source_url": "https://raw.githubusercontent.com/orioncactus/pretendard/5c41199ea0024a9e0b2cb31735265056e5472d76/packages/pretendard/dist/web/static/woff2/Pretendard-SemiBold.woff2",
+      "git_blob_sha1": "4c6a32de1acd9d0ae77a6d0426185b0e7725b1d7",
+      "sha256": "c863f76a7de5c1ddc1ed8b2fa794964530774592c4f31407a84e2a2ae93f17f0",
+      "bytes": 785856
+    },
+    {
+      "path": "app/fonts/pretendard/Pretendard-Bold.woff2",
+      "font_weight": 700,
+      "upstream_path": "packages/pretendard/dist/web/static/woff2/Pretendard-Bold.woff2",
+      "source_url": "https://raw.githubusercontent.com/orioncactus/pretendard/5c41199ea0024a9e0b2cb31735265056e5472d76/packages/pretendard/dist/web/static/woff2/Pretendard-Bold.woff2",
+      "git_blob_sha1": "4d40a1ab896c4e305354344326d2e18bea49c847",
+      "sha256": "4609c3356e536fafe38f4add0daeceb3d8595d3057bce13c428c33ddbd43d362",
+      "bytes": 791156
+    },
+    {
+      "path": "app/fonts/pretendard/Pretendard-ExtraBold.woff2",
+      "font_weight": 800,
+      "upstream_path": "packages/pretendard/dist/web/static/woff2/Pretendard-ExtraBold.woff2",
+      "source_url": "https://raw.githubusercontent.com/orioncactus/pretendard/5c41199ea0024a9e0b2cb31735265056e5472d76/packages/pretendard/dist/web/static/woff2/Pretendard-ExtraBold.woff2",
+      "git_blob_sha1": "dcd57e757da59f14265e132196c10a5781f81a79",
+      "sha256": "dd7c1e156f508eb962acc7a33a7a1896d1e0b71e11156fad96e731689ceb6dc3",
+      "bytes": 793540
+    },
+    {
+      "path": "app/fonts/pretendard/Pretendard-Black.woff2",
+      "font_weight": 900,
+      "upstream_path": "packages/pretendard/dist/web/static/woff2/Pretendard-Black.woff2",
+      "source_url": "https://raw.githubusercontent.com/orioncactus/pretendard/5c41199ea0024a9e0b2cb31735265056e5472d76/packages/pretendard/dist/web/static/woff2/Pretendard-Black.woff2",
+      "git_blob_sha1": "eafe6835364c00298fd68ebb6224d3b71797c73a",
+      "sha256": "c5fd0c3568fc1368a3edc0d0fbb36df029935954276e3573451b3bae09e27296",
+      "bytes": 800404
     }
   ]
 }

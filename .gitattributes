@@ -6,3 +6,4 @@ private/ip-popups/aouad-hyosan/assets/*.css -diff
 # Keep upstream dictionary and font-license bytes identical to their provenance hashes.
 vendor/korean-legal-regions/20260729/legal-regions.csv -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 docs/licenses/pretendard.txt -text whitespace=-blank-at-eol
+public/licenses/pretendard-1.3.9.txt -text whitespace=-blank-at-eol

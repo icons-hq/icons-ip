@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PHOTO_TOO_LARGE_MESSAGE, PHOTO_UPLOAD_TOTAL_MAX_BYTES } from './photo-upload';
 import {
   buildReviewUploadPath,
   formatReviewAverage,
@@ -200,6 +201,47 @@ describe('작성 폼 정규화', () => {
     const result = normalizeReviewCreateForm(formData);
     expect(result.ok).toBe(false);
   });
+
+  /* 사진은 서버 액션 본문(3MB)으로 온다. 합계가 안전선(2.5MB)을 넘는 요청은 본문 한도에 닿기 전에
+     화면이 막지만, 서버도 같은 값으로 거절해 약속과 실제가 어긋나지 않게 한다. */
+  describe('사진 합계 용량', () => {
+    const MB = 1024 * 1024;
+
+    it('안전선 이하는 장수·장당 크기와 관계없이 통과한다', () => {
+      const formData = createForm();
+      formData.append('images', imageFile('a.jpg', 'image/jpeg', 1 * MB));
+      formData.append('images', imageFile('b.jpg', 'image/jpeg', PHOTO_UPLOAD_TOTAL_MAX_BYTES - 1 * MB));
+      expect(normalizeReviewCreateForm(formData).ok).toBe(true);
+    });
+
+    it('한 장이 안전선을 넘으면 용량 안내로 거절한다(옛 5MB 약속은 없다)', () => {
+      const formData = createForm();
+      formData.append('images', imageFile('big.jpg', 'image/jpeg', 3 * MB));
+      const result = normalizeReviewCreateForm(formData);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.errors.images).toBe(PHOTO_TOO_LARGE_MESSAGE);
+    });
+
+    it('장당은 작아도 합계가 넘으면 거절한다', () => {
+      const formData = createForm();
+      for (let index = 0; index < 3; index += 1) formData.append('images', imageFile(`p${index}.jpg`, 'image/jpeg', 1 * MB));
+      const result = normalizeReviewCreateForm(formData);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.errors.images).toBe(PHOTO_TOO_LARGE_MESSAGE);
+    });
+
+    it('형식·장수 문제는 용량 안내가 아니라 형식 안내를 받는다', () => {
+      const formData = createForm();
+      formData.append('images', imageFile('doc.pdf', 'application/pdf'));
+      const result = normalizeReviewCreateForm(formData);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.errors.images).toBeTruthy();
+        expect(result.errors.images).not.toBe(PHOTO_TOO_LARGE_MESSAGE);
+        expect(result.errors.images).not.toMatch(/(?<![\d.])5MB/);
+      }
+    });
+  });
 });
 
 describe('수정 폼 정규화', () => {
@@ -244,5 +286,21 @@ describe('수정 폼 정규화', () => {
     const result = normalizeReviewUpdateForm(formData);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.errors.images).toBeTruthy();
+  });
+
+  /* 유지하는 기존 사진은 경로만 오가므로 본문 용량에 들지 않는다. 새로 올리는 사진만 합계로 본다. */
+  it('유지한 사진은 용량 합계에 넣지 않고 새 사진 합계만 본다', () => {
+    const MB = 1024 * 1024;
+    const kept = updateForm();
+    kept.append('keepImagePaths', `${USER_ID}/review/33333330-3333-4333-8333-333333333333.jpg`);
+    kept.append('images', imageFile('new.jpg', 'image/jpeg', 2 * MB));
+    expect(normalizeReviewUpdateForm(kept).ok).toBe(true);
+
+    const tooBig = updateForm();
+    tooBig.append('images', imageFile('a.jpg', 'image/jpeg', 2 * MB));
+    tooBig.append('images', imageFile('b.jpg', 'image/jpeg', 2 * MB));
+    const result = normalizeReviewUpdateForm(tooBig);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.images).toBe(PHOTO_TOO_LARGE_MESSAGE);
   });
 });

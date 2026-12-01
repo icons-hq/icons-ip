@@ -16,8 +16,10 @@ import {
   type AdminOrderFormStatus,
 } from '@/lib/admin/orders';
 import {
+  isStatementTimeout,
   parseTrackingImport,
   TRACKING_IMPORT_ROW_LIMIT,
+  TRACKING_IMPORT_TIMEOUT_MESSAGE,
 } from '@/lib/admin/tracking-import';
 import { requireAdminActionAccess } from '@/lib/admin/action-access.server';
 import { parseOrderEmailDedupeKey } from '@/lib/email/dedupe';
@@ -773,6 +775,8 @@ async function registerSeowonReply(parsed: SeowonTrackingParseResult, requestedO
     }))});
     if(result.error?.message&&/^(warehouse_|shipment_pack_|production_|inactive_shipping_carrier$|invalid_tracking_|tracking_number_in_use$|tracking_number_format_mismatch$|shipment_tracking_conflict$|order fulfillment hold$)/.test(result.error.message))
       return {errors:{form:trackingRowReason(result.error.message,registry)}};
+    // 문장 시한에 걸리면 한 줄도 등록되지 않았다. 같은 파일을 다시 올려도 같으므로 줄 수를 줄이라고 안내한다.
+    if(isStatementTimeout(result.error))return {errors:{form:TRACKING_IMPORT_TIMEOUT_MESSAGE}};
     if(result.error||!Array.isArray(result.data)||result.data.length!==match.commands.length)return {errors:{form:'등록 결과를 확인하지 못했습니다. 최신 배송 상태를 확인하고 같은 파일로 다시 시도해주세요.'}};
     // 합배송한 배송 건들은 같은 첫 줄을 공유하므로 결과는 줄이 아니라 배송 건으로 찾는다.
     const outcomes=new Map((result.data as TrackingBatchRow[]).map(row=>[row.reference,row]));
@@ -824,6 +828,8 @@ export async function bulkRegisterAdminOrderTrackingAction(
     const result=await supabase.rpc(command.name,command.args);
     if(result.error?.message&&/^(warehouse_|shipment_pack_|inactive_shipping_carrier$|invalid_tracking_)/.test(result.error.message))
       return {errors:{form:trackingRowReason(result.error.message,registry)}};
+    // 문장 시한에 걸리면 한 줄도 등록되지 않았다. 같은 파일을 다시 올려도 같으므로 줄 수를 줄이라고 안내한다.
+    if(isStatementTimeout(result.error))return {errors:{form:TRACKING_IMPORT_TIMEOUT_MESSAGE}};
     if(result.error||!Array.isArray(result.data)||result.data.length!==command.args.target_rows.length)return {errors:{form:'등록 결과를 확인하지 못했습니다. 최신 배송 상태를 확인하고 같은 파일로 다시 시도해주세요.'}};
     const rows=result.data as TrackingBatchRow[];
     for(const row of rows){

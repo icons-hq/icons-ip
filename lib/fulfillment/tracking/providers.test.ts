@@ -120,8 +120,30 @@ describe('우체국 공식 OpenAPI 어댑터', () => {
   });
 
   it('처리 현황 글을 정규 상태로 바꾼다', () => {
-    expect(['접수', '인수완료', '발송', '도착', '배달준비', '배달완료(배달)', '미배달', '반송', '운송장출력'].map(epostStatus))
+    expect(['접수', '인수완료', '발송', '도착', '배달준비', '배달완료(배달)', '미배달', '반송', '운송장출력'].map(status => epostStatus(status)))
       .toEqual(['accepted', 'accepted', 'in_transit', 'in_transit', 'out_for_delivery', 'delivered', 'exception', 'returned', 'unknown']);
+  });
+
+  it('반송 길의 기록은 배달완료·배달준비라는 글이 함께 있어도 반송으로 읽는다', () => {
+    expect(['배달완료 ( 반송 )', '배달완료(반송)', '반송 배달완료', '반송 배달준비', '반송 도착', '반환'].map(status => epostStatus(status)))
+      .toEqual(['returned', 'returned', 'returned', 'returned', 'returned', 'returned']);
+    // 반송 사유가 상세 칸에만 적힌 응답
+    expect(epostStatus('배달완료', '수취인불명 반송')).toBe('returned');
+    expect(epostStatus('배달준비', '(반송)')).toBe('returned');
+    // 정상 배달의 상세 글(수령인 표시)은 그대로 배달완료다
+    expect(epostStatus('배달완료 ( 배달 )', '(수령인:본인)')).toBe('delivered');
+    expect(epostStatus('배달완료', null)).toBe('delivered');
+  });
+
+  it('상세 칸에만 반송이 적힌 XML 이벤트도 반송으로 남긴다', () => {
+    const returned = `<response><body>
+      <longitudinalCombinedList><date>2026.12.05</date><location>서울광진우체국</location><statue>미배달</statue><remark>수취인불명</remark><time>11:10</time></longitudinalCombinedList>
+      <longitudinalCombinedList><date>2026.12.08</date><location>남양주우체국</location><remark>반송 (수취인불명)</remark><statue>배달완료</statue><time>14:02</time></longitudinalCombinedList>
+      </body></response>`;
+    const lookup = epostOpenApiLookupFromXml(returned);
+    expect(lookup.outcome).toBe('ok');
+    if (lookup.outcome !== 'ok') return;
+    expect(lookup.events.map(event => event.status)).toEqual(['exception', 'returned']);
   });
 
   it('서비스키와 등기번호를 쿼리로 보낸다', async () => {

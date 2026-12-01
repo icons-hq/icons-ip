@@ -205,6 +205,23 @@ describe('MembersSection', () => {
     expect(html).toMatch(/data-tone="neutral"[^>]*>직원</);
     expect(html).not.toMatch(/>(?:user|staff|admin)</);
     expect(html).toContain('2명 표시');
+    expect(html).not.toContain('명 중');
+  });
+
+  /* 목록은 최근 가입순 앞의 일부만 싣는다. 더 있는데 말하지 않으면 21번째 이후 회원을 "없는 회원"으로 읽는다(T2-F05). */
+  it('목록에 다 싣지 못했으면 전체 수와 나머지를 찾는 방법을 알린다', () => {
+    const withTotal = (totalCount: number) => {
+      hooks.searchState = { members: summaries.map((member) => ({ ...member, totalCount })), query: '' };
+      return renderToStaticMarkup(<MembersSection actor={{ id: 'staff-a', role: 'staff' }} initialMembers={hooks.searchState.members} />);
+    };
+    const html = withTotal(1010);
+
+    expect(html).toContain('전체 1,010명 중 2명 표시');
+    expect(html).toContain('나머지 1,008명은 닉네임이나 이메일을 더 자세히 적어 검색하면 나옵니다.');
+
+    const complete = withTotal(2);
+    expect(complete).not.toContain('명 중');
+    expect(complete).toContain('2명 표시');
   });
 
   /* 한 사람이 한 줄이고, 정지 회원은 줄의 배지와 버튼으로 찾는다. '이용 중'은 고객 상세와 같은 배지다(같은 상태는 같은 모양). */

@@ -153,6 +153,52 @@ describe('OverviewSection', () => {
     expect(populated).toContain('recharts-responsive-container');
   });
 
+  /*
+   * 판매 집계·신규 가입·최근 주문은 따로 읽는다(T2-F03). 한 묶음을 읽지 못해도 읽은 칸은 그대로 보이고,
+   * 읽지 못한 칸은 0이 아니라 "확인 필요"나 그 칸의 안내로 보인다.
+   */
+  it('판매 집계만 읽지 못하면 그 칸들만 확인 필요로 보이고 신규 가입·최근 주문은 그대로 보인다', () => {
+    const partial: AdminInsights = {
+      ...insights, revenue: null, paymentCount: null, avgPayment: null, dailyRevenue: null, pipeline: null, topIps: null,
+      recentOrders: [{ id: 'kept-order', kind: 'good', buyerName: '남은주문', total: 13100, status: 'paid', createdAt: '2026-09-08T00:00:00Z' }],
+    };
+    const html = renderToStaticMarkup(<OverviewSection insights={partial} reports={[]} />);
+
+    expect(html).not.toContain('성과 통계를 불러오지 못했습니다');
+    /* 판매 관리의 다섯 단계와 결제 현황 두 줄, 지표 카드 셋이 0이 아니라 확인 필요다. */
+    expect(html).toContain('aria-label="최근 30일 결제 건수 확인 필요"');
+    expect(html).not.toContain('₩0');
+    expect(html).not.toMatch(/>0건</);
+    expect(html.split('확인 필요').length - 1).toBeGreaterThanOrEqual(5 + 2 + 3);
+    expect(html).toContain('매출 추이를 불러오지 못했습니다.');
+    expect(html).toContain('주문 상태별 건수를 불러오지 못했습니다.');
+    expect(html).toContain('IP별 매출을 불러오지 못했습니다.');
+    /* 읽은 칸은 그대로다. */
+    expect(html).toContain('8명');
+    expect(html).toContain('@남은주문');
+    expect(html).toContain('₩13,100');
+    expect(html).not.toContain('최근 주문을 불러오지 못했습니다.');
+  });
+
+  it('신규 가입이나 최근 주문만 읽지 못하면 그 칸만 바뀐다', () => {
+    const html = renderToStaticMarkup(<OverviewSection insights={{ ...insights, signupCount: null, recentOrders: null }} reports={[]} />);
+
+    expect(html).toContain('₩690,000');
+    expect(html).toContain('12건');
+    expect(html).toContain('최근 주문을 불러오지 못했습니다. 새로고침 후 다시 확인해주세요.');
+    expect(html).toMatch(/30일 신규 가입<\/div><div[^>]*>확인 필요<\/div>/);
+    expect(html).not.toContain('매출 추이를 불러오지 못했습니다.');
+    expect(html).not.toContain('성과 통계를 불러오지 못했습니다');
+  });
+
+  it('세 묶음을 모두 읽지 못했을 때만 판매 성과를 통째로 안내한다', () => {
+    const none: AdminInsights = { revenue: null, paymentCount: null, avgPayment: null, signupCount: null, dailyRevenue: null, pipeline: null, recentOrders: null, topIps: null };
+    const html = renderToStaticMarkup(<OverviewSection insights={none} reports={[]} />);
+
+    expect(html).toContain('성과 통계를 불러오지 못했습니다. 새로고침 후 다시 확인해주세요.');
+    expect(html).not.toContain('매출 추이를 불러오지 못했습니다.');
+  });
+
   it('최근 주문에서도 원 단위 금액을 보존한다', () => {
     const html = renderToStaticMarkup(<RecentOrders orders={[{ id: 'exact-order', kind: 'good', buyerName: '운영연습', total: 13100, status: 'paid', createdAt: '2026-09-08T00:00:00Z' }]} />);
     expect(html).toContain('₩13,100');
