@@ -130,7 +130,11 @@ open_goods(); soon()
 race('cart-time', hold(), auth() + cart(), 'goods_sale_not_open')
 assert sql(f"select count(*) from public.cart_items where user_id='{buyer}';") == '0'
 open_goods(); sql('begin;' + auth() + cart() + 'commit;'); soon()
-race('checkout-time', hold(), service() + place(101), 'goods_sale_not_open')
+# 주문 생성은 주문 번호를 채번하기 전에 상품 행을 잠근다(migration 20261201200000). 그래서 가용 수량도 잠금을 기다린 뒤의
+# 시각으로 계산하고, 기다리는 동안 판매기간이 끝난 주문은 기간이 끝난 뒤 들어온 주문과 똑같이 'out of stock'으로 거절된다.
+# (전에는 가용 수량을 기다리기 전 시각으로 계산해 통과시킨 뒤 품목 INSERT 가드가 goods_sale_not_open으로 거절했다.)
+# 주문·재고·장바구니가 그대로인 것은 아래 단언이, 품목 가드와 마지막 공통 시각 검사는 checkout-final-clock이 고정한다.
+race('checkout-time', hold(), service() + place(101), 'out of stock')
 assert sql(f"select count(*) from public.orders where checkout_key='{key(101)}';") == '0'
 assert sql(f"select count(*) from public.cart_items where user_id='{buyer}';") == '1'
 assert sql(f"select stock_qty from public.goods_variants where id='{variant}';") == '20'

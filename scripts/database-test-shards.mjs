@@ -351,6 +351,8 @@ const storefront = [
   sql('admin_payment_test_good', { admin: true }),
   // 결제 대기 주문이 잡은 쿠폰을 새 주문이 그 주문을 닫고 쓴다(QA1 S-D2-08, ADR-0030 확장).
   sql('checkout_unpaid_coupon_handoff', { admin: true, kc: true }),
+  // 주문 생성 잠금 순서(migration 20261201200000): 재주문과 새 주문이 겹쳐도 교착하지 않고, 상품 행(이전 미결제 주문의 상품 포함)을 id 순으로 한 번에 잠근 뒤 주문 번호를 채번한다.
+  script('order_creation_lock_order_concurrency.sh', 'ORDER_LOCK_ORDER_TEST_SCOPE'),
   sql('home_collection_banners', { admin: true }),
   sql('ip_hall_banners', { admin: true }),
   // 캠페인 노출 설정(스펙 C §4.3): EVENT·POP-UP 구분·장소·카드 바로가기. 쓰기는 RPC 하나, draft 캠페인의 행은 비공개, id 변경·삭제는 행이 따라간다.
