@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ReviewComposer } from './ReviewComposer';
 import type { MyReviewTarget } from '@/lib/reviews.server';
 import { PURCHASE_CONFIRMATION_NOTICE } from '@/lib/review-purchase-confirmation';
+import { PHOTO_UPLOAD_HINT } from '@/lib/photo-upload';
 
 /* 폼은 server action을 import한다. 여기서 보는 것은 렌더 결과라 액션 모듈만 대역으로 둔다. */
 vi.mock('@/app/my/reviews/actions', () => ({
@@ -32,6 +33,32 @@ function target(overrides: Partial<MyReviewTarget> = {}): MyReviewTarget {
 function render(value: MyReviewTarget, mode: 'create' | 'edit' = 'create') {
   return renderToStaticMarkup(<ReviewComposer mode={mode} now={NOW} target={value} />);
 }
+
+/* 사진은 서버 액션 본문(3MB)으로 올라가므로 브라우저에서 줄여 올린다. 화면은 실제로 통과하는 기준만 말한다. */
+describe('ReviewComposer — 사진 용량 안내', () => {
+  it('사진 칸 아래에 줄여 올린다는 안내와 합계 기준을 보이고, 옛 장당 5MB 약속은 없다', () => {
+    const html = render(target());
+
+    expect(html).toContain(PHOTO_UPLOAD_HINT);
+    expect(html).toContain('2.5MB');
+    expect(html).not.toMatch(/(?<![\d.])5MB/);
+    expect(html).toMatch(/<input[^>]*name="images"[^>]*type="file"|<input[^>]*type="file"[^>]*name="images"/);
+    expect(html).toContain('최대 5장');
+  });
+
+  it('수정 화면에도 같은 안내를 보인다', () => {
+    const html = render(target({
+      writable: false,
+      editable: true,
+      review: {
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', rating: 4, body: '마감이 깔끔합니다', imagePaths: [], imageUrls: [],
+        status: 'visible', createdAt: '2026-11-11T00:00:00.000Z', editedAt: null, adminReply: null, adminReplyAt: null,
+      },
+    }), 'edit');
+
+    expect(html).toContain(PHOTO_UPLOAD_HINT);
+  });
+});
 
 describe('ReviewComposer — 리뷰 등록 = 구매확정 (1014-079)', () => {
   it('미확정 주문은 확정 안내와 확인 체크를 보이고, 버튼이 확정까지 말한다', () => {

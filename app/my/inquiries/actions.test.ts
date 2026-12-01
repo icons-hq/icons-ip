@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PHOTO_TOO_LARGE_MESSAGE } from '@/lib/photo-upload';
 import { createInquiryAction, createWidgetInquiryAction, replyToInquiryAction } from './actions';
 
 const INQUIRY_ID = '11111111-1111-4111-8111-111111111111';
@@ -135,6 +136,19 @@ describe('createInquiryAction', () => {
     expect(state.errors?.form).toContain('기존 문의에 이어서');
   });
 
+  /* 첨부 합계가 서버 액션 본문 안전선을 넘으면(화면 검사를 거치지 않은 요청) 올리지도 저장하지도 않는다. */
+  it('첨부 합계가 안전선을 넘으면 용량 안내만 돌려주고 아무것도 올리지 않는다', async () => {
+    const formData = createForm();
+    formData.append('images', new File([new Uint8Array(1.5 * 1024 * 1024)], 'a.png', { type: 'image/png' }));
+    formData.append('images', new File([new Uint8Array(1.5 * 1024 * 1024)], 'b.png', { type: 'image/png' }));
+
+    const state = await createInquiryAction({}, formData);
+
+    expect(state.errors?.images).toBe(PHOTO_TOO_LARGE_MESSAGE);
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
   /* 일부만 올라간 채 본문이 저장되면 사용자는 증거 사진이 빠진 사실을 알 수 없다. */
   it('첨부 업로드가 실패하면 본문도 저장하지 않는다', async () => {
     mocks.upload.mockResolvedValue({ error: { message: 'nope' } });
@@ -187,6 +201,16 @@ describe('정지·온보딩 미완료 회원의 계정 문의', () => {
     extra?.(formData);
     return formData;
   }
+
+  it('추가 문의도 첨부 합계가 안전선을 넘으면 올리지 않고 용량 안내만 돌려준다', async () => {
+    const state = await replyToInquiryAction({}, replyForm((formData) => {
+      formData.append('images', new File([new Uint8Array(3 * 1024 * 1024)], 'a.png', { type: 'image/png' }));
+    }));
+
+    expect(state.errors?.images).toBe(PHOTO_TOO_LARGE_MESSAGE);
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
 
   it('정지 회원은 계정 문의를 접수하고 새 스레드로 간다', async () => {
     mocks.suspended = true;

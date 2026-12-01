@@ -13,6 +13,7 @@ import {
   normalizeInquiryForm,
   normalizeInquiryReplyForm,
 } from './inquiries';
+import { PHOTO_TOO_LARGE_MESSAGE, PHOTO_UPLOAD_TOTAL_MAX_BYTES } from './photo-upload';
 
 const INQUIRY_ID = '11111111-1111-4111-8111-111111111111';
 const ORDER_ID = '22222222-2222-4222-8222-222222222222';
@@ -111,6 +112,44 @@ describe('접수 폼 정규화', () => {
       ]),
     );
     expect(overCount.ok).toBe(false);
+  });
+});
+
+/* 첨부는 서버 액션 본문(3MB)으로 온다. 합계가 안전선(2.5MB)을 넘는 요청은 화면이 먼저 막지만,
+   서버도 같은 값으로 거절해 약속과 실제가 어긋나지 않게 한다. */
+describe('첨부 합계 용량', () => {
+  const MB = 1024 * 1024;
+  const base = { body: '내용', category: 'etc', title: '제목' };
+
+  it('안전선 이하는 통과한다', () => {
+    const result = normalizeInquiryForm(form(base, [imageFile('a.png', 'image/png', 1 * MB), imageFile('b.png', 'image/png', PHOTO_UPLOAD_TOTAL_MAX_BYTES - 1 * MB)]));
+    expect(result.ok).toBe(true);
+  });
+
+  it('한 장이 안전선을 넘으면 용량 안내로 거절한다(옛 5MB 약속은 없다)', () => {
+    const result = normalizeInquiryForm(form(base, [imageFile('big.png', 'image/png', 3 * MB)]));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.images).toBe(PHOTO_TOO_LARGE_MESSAGE);
+  });
+
+  it('장당은 작아도 합계가 넘으면 거절한다', () => {
+    const result = normalizeInquiryForm(form(base, [1, 2, 3].map((n) => imageFile(`p${n}.png`, 'image/png', 1 * MB))));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.images).toBe(PHOTO_TOO_LARGE_MESSAGE);
+  });
+
+  it('추가 문의도 같은 합계로 거절하고, 형식 오류는 형식 안내를 받는다', () => {
+    const tooBig = normalizeInquiryReplyForm(form({ body: '추가', inquiryId: INQUIRY_ID }, [imageFile('a.png', 'image/png', 3 * MB)]));
+    expect(tooBig.ok).toBe(false);
+    if (!tooBig.ok) expect(tooBig.errors.images).toBe(PHOTO_TOO_LARGE_MESSAGE);
+
+    const badType = normalizeInquiryReplyForm(form({ body: '추가', inquiryId: INQUIRY_ID }, [imageFile('a.pdf', 'application/pdf')]));
+    expect(badType.ok).toBe(false);
+    if (!badType.ok) {
+      expect(badType.errors.images).toBeTruthy();
+      expect(badType.errors.images).not.toBe(PHOTO_TOO_LARGE_MESSAGE);
+      expect(badType.errors.images).not.toMatch(/(?<![\d.])5MB/);
+    }
   });
 });
 

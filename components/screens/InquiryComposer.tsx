@@ -16,6 +16,8 @@ import {
   RESTRICTED_MEMBER_INQUIRY_CATEGORY,
   type InquiryCategory,
 } from '@/lib/inquiries';
+import { PHOTO_PREPARING_MESSAGE, PHOTO_UPLOAD_HINT } from '@/lib/photo-upload';
+import { usePhotoUploadField } from '@/lib/photo-upload.client';
 
 /* 문의 접수 폼(#253).
  *
@@ -53,6 +55,8 @@ export function InquiryComposer({
   const [title, setTitle] = useState('');
   const [keepOrder, setKeepOrder] = useState(Boolean(link.orderId));
   const [keepGood, setKeepGood] = useState(Boolean(link.goodId));
+  /* 사진은 고르는 순간 줄이고, 합계가 서버 액션 본문 한도를 넘으면 제출 전에 막는다 — 막힌 제출은 서버 액션을 부르지 않아 쓰던 글이 남는다. */
+  const photos = usePhotoUploadField({ maxCount: MAX_INQUIRY_IMAGES });
 
   return (
     <MypageShell active="/my/inquiries">
@@ -71,7 +75,7 @@ export function InquiryComposer({
         </p>
       ) : null}
 
-      <form action={action} className="wc-mypage__form">
+      <form action={action} className="wc-mypage__form" {...photos.formProps}>
         {!restricted && keepOrder && link.orderId ? (
           <input name="orderId" type="hidden" value={link.orderId} />
         ) : null}
@@ -155,8 +159,11 @@ export function InquiryComposer({
             <span className="wc-mypage__field-title">
               이미지 첨부 <small>선택 · 최대 {MAX_INQUIRY_IMAGES}장</small>
             </span>
-            <input accept={INQUIRY_IMAGE_ACCEPT} multiple name="images" type="file" />
-            <FieldError>{state.errors?.images}</FieldError>
+            <input accept={INQUIRY_IMAGE_ACCEPT} multiple name="images" type="file" {...photos.inputProps} />
+            <small className="wc-mypage__hint" role={photos.preparing ? 'status' : undefined}>
+              {photos.preparing ? PHOTO_PREPARING_MESSAGE : PHOTO_UPLOAD_HINT}
+            </small>
+            <FieldError>{photos.error ?? state.errors?.images}</FieldError>
           </label>
         )}
 
@@ -164,7 +171,7 @@ export function InquiryComposer({
 
         <div className="wc-mypage__form-actions">
           <WcButton href="/my/inquiries">취소</WcButton>
-          <WcButton disabled={pending} type="submit" variant="primary">
+          <WcButton disabled={pending || photos.preparing} type="submit" variant="primary">
             {pending ? '접수 중' : '문의 접수'}
           </WcButton>
         </div>

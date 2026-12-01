@@ -13,6 +13,11 @@
  * 보여 주기 위한 것이지 대체하는 것이 아니다. */
 
 import { goodDetailHref, type GoodAddressRef } from './goods-display';
+import {
+  PHOTO_TOO_LARGE_MESSAGE,
+  PHOTO_UPLOAD_TOTAL_MAX_BYTES,
+  photosFitUploadLimit,
+} from './photo-upload';
 
 export const MIN_REVIEW_RATING = 1;
 export const MAX_REVIEW_RATING = 5;
@@ -22,7 +27,9 @@ export type ReviewRating = (typeof REVIEW_RATINGS)[number];
 export const MIN_REVIEW_BODY_LENGTH = 5;
 export const MAX_REVIEW_BODY_LENGTH = 1000;
 export const MAX_REVIEW_IMAGES = 5;
-export const MAX_REVIEW_IMAGE_BYTES = 5 * 1024 * 1024;
+/* 사진은 서버 액션 본문(3MB)으로 올라가므로 한 장도 합계 안전선(2.5MB)을 넘을 수 없다. 화면은 사진을 고르는 순간
+   브라우저에서 줄여 이 안에 맞춘다(lib/photo-upload.client.ts). 본문 한도보다 큰 값을 약속하지 않는다. */
+export const MAX_REVIEW_IMAGE_BYTES = PHOTO_UPLOAD_TOTAL_MAX_BYTES;
 
 /** 작성·수정 기한. DB의 private.review_write_deadline과 같은 값이다. */
 export const REVIEW_WINDOW_DAYS = 90;
@@ -225,7 +232,7 @@ const IMAGE_EXTENSIONS_BY_MIME_TYPE = new Map([
 export const REVIEW_IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
 
 const IMAGE_ERROR =
-  `리뷰 사진은 JPEG, PNG, WebP, GIF 형식의 5MB 이하 파일만 최대 ${MAX_REVIEW_IMAGES}장까지 올릴 수 있습니다.`;
+  `리뷰 사진은 JPEG, PNG, WebP, GIF 형식으로 최대 ${MAX_REVIEW_IMAGES}장까지 올릴 수 있어요.`;
 
 /**
  * 사진 업로드 경로.
@@ -248,9 +255,14 @@ export function buildReviewUploadPath({
 }
 
 function isAcceptedImage(file: File) {
-  return file.size > 0
-    && file.size <= MAX_REVIEW_IMAGE_BYTES
-    && IMAGE_EXTENSIONS_BY_MIME_TYPE.has(file.type);
+  return file.size > 0 && IMAGE_EXTENSIONS_BY_MIME_TYPE.has(file.type);
+}
+
+/** 사진 검사 문구. 장수·형식이 먼저, 그다음 이번에 올리는 사진의 합계 용량이다. */
+function reviewImageError(images: readonly File[], maxCount: number) {
+  if (images.length > maxCount || images.some((image) => !isAcceptedImage(image))) return IMAGE_ERROR;
+  if (!photosFitUploadLimit(images)) return PHOTO_TOO_LARGE_MESSAGE;
+  return null;
 }
 
 /** FormData의 파일 항목만 걸러 낸다. 빈 file input은 크기 0짜리 File로 들어온다. */
@@ -335,9 +347,8 @@ export function normalizeReviewCreateForm(formData: FormData): ReviewCreateFormR
   if (!orderId || !goodId) errors.form = '리뷰를 남길 주문을 찾을 수 없습니다.';
   if (rating === null) errors.rating = '별점을 선택해주세요.';
   validateBody(body, errors);
-  if (images.length > MAX_REVIEW_IMAGES || images.some((image) => !isAcceptedImage(image))) {
-    errors.images = IMAGE_ERROR;
-  }
+  const imageError = reviewImageError(images, MAX_REVIEW_IMAGES);
+  if (imageError) errors.images = imageError;
 
   if (Object.keys(errors).length || !orderId || !goodId || rating === null) {
     return { ok: false, errors };
@@ -368,12 +379,9 @@ export function normalizeReviewUpdateForm(formData: FormData): ReviewUpdateFormR
   if (!reviewId) errors.form = '리뷰를 찾을 수 없습니다.';
   if (rating === null) errors.rating = '별점을 선택해주세요.';
   validateBody(body, errors);
-  if (
-    images.length + keptImagePaths.length > MAX_REVIEW_IMAGES
-    || images.some((image) => !isAcceptedImage(image))
-  ) {
-    errors.images = IMAGE_ERROR;
-  }
+  /* 유지하는 기존 사진은 경로만 오가므로 용량 합계에는 이번에 새로 올리는 사진만 든다. */
+  const imageError = reviewImageError(images, MAX_REVIEW_IMAGES - keptImagePaths.length);
+  if (imageError) errors.images = imageError;
 
   if (Object.keys(errors).length || !reviewId || rating === null) {
     return { ok: false, errors };
