@@ -207,7 +207,7 @@ select pg_temp.picks(5,array['toss']) as pick_b \gset
 -- 뽑힌 시도는 결제사 조회 전에 끝났어도(설정 없음·claim 전 실패) 30분 동안 다시 뽑히지 않는다.
 select pg_temp.picks(5,array['toss','nicepay']) as pick_c \gset
 select pg_temp.picks(5,array['toss','nicepay']) as pick_d \gset
-select pg_temp.expect_error($$select public.service_claim_payment_reconciliation_candidates(31,array['toss'])$$,'invalid_reconciliation_candidate_filter');
+select pg_temp.expect_error($$select public.service_claim_payment_reconciliation_candidates(101,array['toss'])$$,'invalid_reconciliation_candidate_filter');
 select pg_temp.expect_error($$select public.service_claim_payment_reconciliation_candidates(1,array['korpay'])$$,'invalid_reconciliation_candidate_filter');
 select pg_temp.expect_error($$select public.service_claim_payment_reconciliation_candidates(1,null)$$,'invalid_reconciliation_candidate_filter');
 reset role;
@@ -324,5 +324,41 @@ select pg_temp.expect_error($$select public.admin_unresolved_payment_attempts(50
 reset role;
 select 1/case when (select count(*) from public.audit_log where action='admin.payment_attempt.reconcile_requested'
   and actor_id in ('a7000000-0000-4000-8000-000000000002','a7000000-0000-4000-8000-000000000003'))=0 then 1 else 0 end as assert_denied_without_audit;
+
+-- ---------------------------------------------------------------------------
+-- 7. 결제사 증거 없는 확인 필요 시도의 자동 재확인(T3-F02) · 회차당 상한 100(T2-F14)
+-- ---------------------------------------------------------------------------
+-- 굿즈 토스 · needs_review · 결제사 증거·가상계좌 원장·결제 행 없음 · 시도 기한 + 45분 경과만 고른다.
+select pg_temp.attempt(21,'toss','order','needs_review') as bare_review,
+  pg_temp.attempt(22,'toss','order','needs_review') as evidenced_review,
+  pg_temp.attempt(23,'toss','order','needs_review') as early_review,
+  pg_temp.attempt(24,'nicepay','order','needs_review') as nicepay_review,
+  pg_temp.attempt(25,'toss','ticket','needs_review') as ticket_review,
+  pg_temp.attempt(26,'toss','order','needs_review') as account_review \gset
+update public.payment_attempts set expires_at=now()-interval '46 minutes'
+ where id in (:'bare_review',:'evidenced_review',:'nicepay_review',:'ticket_review',:'account_review');
+update public.payment_attempts set expires_at=now()-interval '44 minutes' where id=:'early_review';
+insert into private.payment_provider_evidence(payment_attempt_id,evidence_kind,result_code)
+values(:'evidenced_review','confirm_needs_review','INVALID_API_KEY');
+insert into private.payment_attempt_virtual_accounts(attempt_id,order_id,provider_payment_key,bank_code,account_number,due_at)
+select id,ref_id,'t7-smoke-va-key-26','20','1234567890',now()-interval '46 minutes' from public.payment_attempts where id=:'account_review';
+-- 다른 시험·앞 단계의 후보는 방금 뽑힌 것으로 두어 이 단계의 결과에서 뺀다.
+insert into private.payment_reconciliation_auto_checks(attempt_id,last_picked_at)
+select id,now() from public.payment_attempts
+ where id not in (:'bare_review',:'evidenced_review',:'early_review',:'nicepay_review',:'ticket_review',:'account_review')
+on conflict (attempt_id) do update set last_picked_at=excluded.last_picked_at;
+set local role service_role;
+select pg_temp.picks(100,array['toss','nicepay']) as pick_review \gset
+select pg_temp.picks(100,array['toss','nicepay']) as pick_review_again \gset
+-- 운영자 버튼과 같은 재정합 seam으로 닫힌다: claim(확인 필요 → 확인 중) → 결제사 조회 결과(결제 없음) → DB finalizer.
+select public.claim_goods_payment_reconciliation(:'bare_review','a7000000-0000-4009-8000-000000000021','auto-t7-smoke-review-21')->>'claim_status' as review_claim \gset
+select public.finalize_goods_payment_reconciliation(:'bare_review','a7000000-0000-4009-8000-000000000021','declined') as review_closed \gset
+reset role;
+select 1/case when :'pick_review'::text[]=array[:'bare_review']
+ and cardinality(:'pick_review_again'::text[])=0
+ and :'review_claim'='claimed' and :'review_closed'='declined'
+ and (select state from public.payment_attempts where id=:'bare_review')='declined'
+ and (select state from public.payment_attempts where id=:'evidenced_review')='needs_review'
+then 1 else 0 end as assert_bare_review_auto_candidates;
 
 rollback;

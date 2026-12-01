@@ -4,6 +4,7 @@ import { PARTIAL_CANCEL_UNAVAILABLE_REASON, type PaymentAttempt, type PaymentBal
 import { getPaymentGateway } from '../payments/runtime-gateway';
 import { isVirtualAccountRefundAccountReviewCode } from '../payments/virtual-account-refund-account';
 import { loadVirtualAccountRefundAccount } from '../payments/virtual-account-refund-account.server';
+import { retryRefundCompletion, type OrderRetryOptions, type OrderRpcError } from '../checkout-order-retry';
 import { createServiceClient } from '../supabase/service';
 import { createRuntimeAttemptPaymentGateway } from '../subscriptions/payment-dispatch.server';
 import { parseOrderPartialCancellationServiceRow, type OrderPartialCancellationServiceRow } from './partial-cancellation';
@@ -143,6 +144,26 @@ async function loadTossAttempt(service: ServiceClient, paymentId: string, paymen
   };
 }
 
+/**
+ * 결제사가 확인한 부분 취소를 원장에 적용한다(재고 복원·배송 건 조정 포함). 결제사 부분 취소는 이미 확인됐으므로, 재고를 돌려주는
+ * 잠금이 다른 주문과 겹쳐 실패하면(goods_group_retry 등) 짧게 다시 부른다 — 적용 RPC는 멱등이고, 다 써도 실패하면 던져서 호출부가
+ * 지금처럼 확인 필요(local_finalize_failed)로 남긴다(T3-F01).
+ */
+export async function completeOrderPartialCancellation(
+  service: { rpc(name: string, args: Record<string, unknown>): PromiseLike<{ error: OrderRpcError | null }> },
+  input: { id: string; actorId: string; refundedAmount: number; paymentKey: string; transactionKey: string },
+  retry?: OrderRetryOptions,
+): Promise<void> {
+  const { error } = await retryRefundCompletion(() => service.rpc('service_complete_order_partial_cancellation', {
+    p_id: input.id,
+    p_refunded_amount: input.refundedAmount,
+    p_provider_payment_key: input.paymentKey,
+    p_provider_transaction_key: input.transactionKey,
+    p_actor_id: input.actorId,
+  }), retry);
+  if (error) throw new Error('partial cancellation completion failed');
+}
+
 function createDefaultDependencies(): OrderPartialCancellationDependencies {
   const service = createServiceClient();
   return {
@@ -166,16 +187,7 @@ function createDefaultDependencies(): OrderPartialCancellationDependencies {
       if (error || typeof data !== 'string') throw new Error('partial cancellation retry start failed');
       return data;
     },
-    async complete({ id, actorId, refundedAmount, paymentKey, transactionKey }) {
-      const { error } = await service.rpc('service_complete_order_partial_cancellation', {
-        p_id: id,
-        p_refunded_amount: refundedAmount,
-        p_provider_payment_key: paymentKey,
-        p_provider_transaction_key: transactionKey,
-        p_actor_id: actorId,
-      });
-      if (error) throw new Error('partial cancellation completion failed');
-    },
+    complete: (input) => completeOrderPartialCancellation(service, input),
     async reject({ id, actorId }) {
       const { error } = await service.rpc('service_reject_order_partial_cancellation', {
         p_id: id,

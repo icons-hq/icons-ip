@@ -8,6 +8,7 @@ import { createTossPaymentGateway } from '../payments/toss-gateway.server';
 import { cancellationRefundRequest, reconcileOrderCancellation, type CancellationReconciliationDependencies } from './cancellation-orchestrator.server';
 import type { OrderPartialCancellationServiceRow } from './partial-cancellation';
 import {
+  completeOrderPartialCancellation,
   inspectOrderPartialCancellationResolution,
   ORDER_PARTIAL_CANCEL_REFUND_REASON,
   ORDER_PARTIAL_RETURN_REFUND_REASON,
@@ -403,5 +404,35 @@ describe('같은 결제의 다회 부분 취소(가짜 토스, 잔액 누적)', 
     expect(refundProviderPayment).toHaveBeenCalledWith(expect.objectContaining({
       amount: 40_000, partial: { refundAmount: 19_500, requestId: 'req', expectedBalanceBefore: 22_500 },
     }));
+  });
+});
+
+// T3-F01: 결제사 부분 취소가 확인된 뒤 적용 RPC가 재고 잠금 경합으로 실패하면 짧게 다시 부른다.
+describe('completeOrderPartialCancellation', () => {
+  const input = { id: ID, actorId: ACTOR, refundedAmount: 9_500, paymentKey: PAYMENT_KEY, transactionKey: 'CANCEL00000000000000000000000001' };
+  const instant = { sleep: async () => undefined, random: () => 0.5 };
+  const locked = { error: { code: 'PT409', message: 'goods_group_retry' } };
+
+  it('잠금 경합이 풀리면 같은 증거로 다시 불러 적용한다', async () => {
+    const rpc = vi.fn().mockResolvedValueOnce(locked).mockResolvedValueOnce({ error: { code: '40P01', message: 'deadlock detected' } }).mockResolvedValue({ error: null });
+    await expect(completeOrderPartialCancellation({ rpc }, input, instant)).resolves.toBeUndefined();
+    expect(rpc).toHaveBeenCalledTimes(3);
+    for (const call of rpc.mock.calls) {
+      expect(call).toEqual(['service_complete_order_partial_cancellation', {
+        p_id: ID, p_refunded_amount: 9_500, p_provider_payment_key: PAYMENT_KEY, p_provider_transaction_key: input.transactionKey, p_actor_id: ACTOR,
+      }]);
+    }
+  });
+
+  it('세 번을 다 써도 잠겨 있으면 던진다 — 호출부가 확인 필요(local_finalize_failed)로 남긴다', async () => {
+    const rpc = vi.fn().mockResolvedValue(locked);
+    await expect(completeOrderPartialCancellation({ rpc }, input, instant)).rejects.toThrow('partial cancellation completion failed');
+    expect(rpc).toHaveBeenCalledTimes(4);
+  });
+
+  it('잠금 경합이 아닌 거절은 다시 부르지 않는다', async () => {
+    const rpc = vi.fn().mockResolvedValue({ error: { code: '23514', message: 'partial_cancel_evidence_mismatch' } });
+    await expect(completeOrderPartialCancellation({ rpc }, input, instant)).rejects.toThrow();
+    expect(rpc).toHaveBeenCalledTimes(1);
   });
 });

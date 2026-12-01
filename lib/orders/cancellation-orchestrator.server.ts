@@ -10,6 +10,7 @@ import { depositReversalRefundOutcome } from '../payments/goods-deposit-reversal
 import { createRuntimeDepositReversal, loadOpenDepositReversal } from '../payments/goods-deposit-reversal.runtime.server';
 import { isVirtualAccountRefundAccountReviewCode } from '../payments/virtual-account-refund-account';
 import { loadVirtualAccountRefundAccount } from '../payments/virtual-account-refund-account.server';
+import { retryRefundCompletion } from '../checkout-order-retry';
 import { createServiceClient } from '../supabase/service';
 import { createRuntimeAttemptPaymentGateway } from '../subscriptions/payment-dispatch.server';
 
@@ -533,11 +534,13 @@ function createDefaultDependencies(): CancellationReconciliationDependencies {
       return data;
     },
     async completeRequest({ requestId, actorId, verifiedPaymentKeys }) {
-      const { error } = await service.rpc('complete_order_cancellation_request', {
+      // 결제사 환불은 이미 확인됐다. 재고를 돌려주는 잠금이 다른 주문과 겹쳐 실패하면(goods_group_retry 등) 짧게 다시 부른다 —
+      // 완료 RPC는 멱등이고, 다 써도 실패하면 지금처럼 확인 필요(local_finalize_failed)로 남는다(T3-F01).
+      const { error } = await retryRefundCompletion(() => service.rpc('complete_order_cancellation_request', {
         p_request_id: requestId,
         p_provider_payment_keys: verifiedPaymentKeys,
         p_actor_id: actorId,
-      });
+      }));
       if (error) throw new Error('cancellation completion failed');
     },
     async markNeedsReview({ requestId, actorId, code }) {

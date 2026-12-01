@@ -199,6 +199,31 @@ describe('POST /api/orders/[orderId]/cancel', () => {
 
   /* R7(10/27 회의): 하자·오배송은 받은 뒤의 일이라 취소가 아니라 반품·교환으로 받는다. 고객 화면은
      원래 단순 변심만 보냈고, 열려 있던 API 입력을 닫는다. */
+  it('재고 잠금 경합으로 되돌려진 취소 요청은 짧게 다시 불러 접수한다', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.rpc
+        .mockResolvedValueOnce({ data: null, error: { code: 'PT409', message: 'goods_group_retry' } })
+        .mockResolvedValueOnce({ data: 'requested', error: null });
+      const pending = POST(request(), context());
+      await vi.runAllTimersAsync();
+      const response = await pending;
+
+      expect(response.status).toBe(202);
+      expect(mocks.rpc).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('잠금 경합이 아닌 확정 거절은 다시 부르지 않는다', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: 'PT409', message: 'checkout_payment_in_progress' } });
+    const response = await POST(request(), context());
+
+    expect(response.status).toBe(502);
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+  });
+
   it('취소에는 하자·오배송 사유를 받지 않고 RPC 전에 400으로 막는다', async () => {
     const response = await POST(
       request('https://icons.local', { reasonType: 'defect' }),
