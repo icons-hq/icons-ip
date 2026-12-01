@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   orders: vi.fn(),
+  orderSize: vi.fn(),
   orderItems: vi.fn(),
   unpaid: vi.fn(),
   shipments: vi.fn(),
@@ -14,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/order-delivery.server', () => ({ loadAdminOrderDeliveries: async (ids: string[]) => new Map(ids.map(id => [id, { orderId: id, address: (mocks.tables.orders as Record<string, unknown>[] | undefined)?.find(row => row.id === id)?.address ?? null, isGift: false }])) }));
-vi.mock('./orders.server', () => ({ getAdminOrderRecords: mocks.orders }));
+vi.mock('./orders.server', () => ({ getAdminOrderRecords: mocks.orders, getAdminOrderExportSize: mocks.orderSize }));
 vi.mock('./order-items.server', () => ({ getAdminOrderItemData: mocks.orderItems }));
 vi.mock('./item-allocation.server', () => ({ loadOrderItemAllocations: async () => new Map() }));
 vi.mock('./unpaid.server', () => ({ getAdminUnpaidOrders: mocks.unpaid }));
@@ -164,6 +165,32 @@ describe('화면별 로더 재사용', () => {
     expect(includeRecovery).toBe(false);
     expect(options).toEqual({ pageSize: 50, includeCounts: false });
     expect(sheet.rows[0][sheet.columns.findIndex((column) => column.header === '결제수단')]).toBe('결제사 결제(카드·가상계좌·계좌이체)');
+    /* 크기를 세지 못해도(이 시험의 기본값) 예전처럼 쪽을 읽으며 상한을 확인한다. 세는 조건은 목록과 같은 조건이다. */
+    expect(mocks.orderSize).toHaveBeenCalledWith(expect.objectContaining({ status: 'paid', query: '홍', field: 'recipient', orderId: null }));
+  });
+
+  /* 주문 수는 상한 안이지만 상품 줄이 상한을 넘는 조건은 주문 50건씩 100쪽 넘게 읽은 뒤에야 거절됐다(1만 건에서 71초, T2-F07). */
+  it('주문 통합검색 엑셀은 행 상한을 넘는 조건을 주문을 읽기 전에 행 기준 안내로 거절한다', async () => {
+    mocks.orderSize.mockResolvedValueOnce({ orders: 7_539, rows: 12_372 });
+    const failure = loadAdminListExportSheet('orders', { dateField: 'shipped', from: '2026-11-30', to: '2026-11-30' }, new Date());
+    await expect(failure).rejects.toBeInstanceOf(AdminListExportLimitError);
+    await expect(failure).rejects.toMatchObject({ unit: 'rows', count: 12_372 });
+    expect(mocks.orderSize).toHaveBeenCalledWith(expect.objectContaining({ dateField: 'shipped', from: '2026-11-30', to: '2026-11-30', status: 'all' }));
+    expect(mocks.orders).not.toHaveBeenCalled();
+  });
+
+  it('주문 통합검색 엑셀은 주문 수가 상한을 넘으면 주문을 읽기 전에 건수 기준 안내로 거절한다', async () => {
+    mocks.orderSize.mockResolvedValueOnce({ orders: 10_001, rows: 10_001 });
+    const failure = loadAdminListExportSheet('orders', { status: 'shipping' }, new Date());
+    await expect(failure).rejects.toMatchObject({ unit: 'records', count: 10_001 });
+    expect(mocks.orders).not.toHaveBeenCalled();
+  });
+
+  it('주문 통합검색 엑셀은 상한에 딱 맞는 크기면 그대로 읽는다', async () => {
+    mocks.orderSize.mockResolvedValueOnce({ orders: 0, rows: 10_000 });
+    mocks.orders.mockResolvedValueOnce({ items: [], total: 0, pageSize: 50, filters: {}, carriers: [] });
+    await expect(loadAdminListExportSheet('orders', {}, new Date())).resolves.toMatchObject({ recordCount: 0 });
+    expect(mocks.orders).toHaveBeenCalledTimes(1);
   });
 
   it('미입금 확인은 입금 큐를 읽지 않는다', async () => {

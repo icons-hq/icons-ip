@@ -12,7 +12,7 @@ import { loadOrderShipments } from '@/lib/orders/shipments.server';
 import type { ShipmentRecord } from '@/lib/orders/shipments';
 import type { OrderClaimType } from '@/lib/orders/claims';
 import { normalizeAdminOrderFilters } from './orders';
-import { getAdminOrderRecords } from './orders.server';
+import { getAdminOrderExportSize, getAdminOrderRecords } from './orders.server';
 import { normalizeAdminOrderItemFilters } from './order-items';
 import { getAdminOrderItemData } from './order-items.server';
 import { orderItemsExportSheet } from './order-items-export';
@@ -173,6 +173,14 @@ async function ordersSheet(params: SearchParams) {
     return orderItemsExportSheet(rows, filters, fingerprint ?? '');
   }
   const filters = { ...normalizeAdminOrderFilters(params), orderId: null };
+  /* 상한을 넘는 요청은 주문을 읽기 전에 거절한다. 예전에는 주문 50건씩 읽으며 행을 세어, 주문 수는 상한 안이지만 상품 줄이
+     상한을 넘는 조건이면 100쪽 넘게 읽은 뒤에야 거절했다(1만 건 규모에서 71초 — 라우트 시한 60초를 넘겼다).
+     세지 못했을 때(null)와 세고 난 뒤 주문이 늘어난 경우는 아래 쪽 읽기의 확인이 그대로 막는다. */
+  const size = await getAdminOrderExportSize(filters);
+  if (size) {
+    assertAdminListExportWithinLimit(size.orders);
+    assertAdminListExportWithinLimit(size.rows, ADMIN_LIST_EXPORT_ROW_LIMIT, 'rows');
+  }
   const records = await collectAdminListExportPages(
     ORDER_PAGE_SIZE,
     async (page) => {

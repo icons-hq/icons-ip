@@ -56,6 +56,8 @@ const operators = [
   sql('purchase_confirmation_preview'),
   // 관리자 홈 판매 집계(migration 20261201230000): 앱이 줄을 읽어 더하던 옛 방식과 1·7·30일 기간에서 같은 숫자, 홈 운영자 권한, 집계만 반환.
   sql('admin_home_insights'),
+  // 주문통합검색 조회 모양 변경(migration 20261201230100): 조회기준일·기간·정렬·상태·결제수단·검색 항목 448가지에서 옮기기 전 정의와 같은 목록·건수, 엑셀 크기 세기.
+  sql('admin_order_search_scale'),
   sql('erp_read'),
   // MD(catalog.manage) ERP 품목 반입 권한과 연결 상품 판매가·바코드 반영(1027T-016·1027T-X04).
   sql('erp_linked_goods_apply', { kc: true }),

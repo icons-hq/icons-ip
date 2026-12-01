@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getAdminOrderRecords } from './orders.server';
+import { getAdminOrderExportSize, getAdminOrderRecords } from './orders.server';
 import type { AdminOrderFilters } from './orders';
 
 const ORDER_ID = '11111111-1111-4111-8111-111111111111';
@@ -658,5 +658,35 @@ describe('가상계좌 입금 정보(처리 패널 주문)', () => {
       expect(rpc, JSON.stringify(options)).not.toHaveBeenCalledWith('admin_order_virtual_account', expect.anything());
       expect(result.items[0]).not.toHaveProperty('virtualAccount');
     }
+  });
+});
+
+/* 주문 목록 엑셀의 크기 미리 세기(T2-F07): 목록과 같은 조건을 넘기고, 믿을 수 없는 응답은 "세지 못함"으로 돌려 예전 확인에 맡긴다. */
+describe('getAdminOrderExportSize', () => {
+  const sizeFilters: AdminOrderFilters = { ...filters, query: '', status: 'all', dateField: 'shipped', paymentMethod: 'card' };
+
+  it('목록과 같은 조건(상태·기간·기준일·검색·결제수단)으로 센다', async () => {
+    const rpc = vi.fn(async () => ({ data: { orders: 7539, rows: 12372 }, error: null }));
+    mocks.client = { rpc };
+    await expect(getAdminOrderExportSize(sizeFilters)).resolves.toEqual({ orders: 7539, rows: 12372 });
+    expect(rpc).toHaveBeenCalledWith('admin_sales_order_export_size', {
+      p_status: null, p_from: '2026-07-01', p_to: '2026-07-14', p_query: null, p_field: 'all', p_date_field: 'shipped', p_payment_method: 'card',
+    });
+
+    await getAdminOrderExportSize(filters);
+    expect(rpc).toHaveBeenLastCalledWith('admin_sales_order_export_size', expect.objectContaining({
+      p_status: 'paid', p_query: 'fan@example.test', p_date_field: 'ordered', p_payment_method: null,
+    }));
+  });
+
+  it.each([
+    ['조회 오류', { data: null, error: { message: 'function does not exist' } }],
+    ['빈 응답', { data: null, error: null }],
+    ['글자로 온 건수', { data: { orders: '10', rows: 12 }, error: null }],
+    ['음수', { data: { orders: 1, rows: -1 }, error: null }],
+    ['행 수가 빠진 응답', { data: { orders: 1 }, error: null }],
+  ])('%s이면 세지 못한 것으로 돌려준다', async (_label, response) => {
+    mocks.client = { rpc: vi.fn(async () => response) };
+    await expect(getAdminOrderExportSize(sizeFilters)).resolves.toBeNull();
   });
 });
