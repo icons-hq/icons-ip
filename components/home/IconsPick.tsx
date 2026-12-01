@@ -47,7 +47,8 @@ export function IconsPick({ bands, heartFor }: IconsPickProps) {
                       const { rate } = pdpPriceView(good);
                       return (
                         <li className="wc-x-pick__row" key={good.id}>
-                          <Link className="wc-x-pick__link" href={good.href}>
+                          {/* 상품 상세 링크는 ProductCard와 같이 미리 받지 않는다(T9-F04). */}
+                          <Link className="wc-x-pick__link" href={good.href} prefetch={false}>
                             <span aria-hidden className="wc-x-pick__thumb" style={{ background: goodsImageBackground(good.imageBg) }} />
                             <span className="wc-x-pick__text">
                               {good.brand ? <><span className="wc-x-pick__brand">{good.brand}</span>{' '}</> : null}
