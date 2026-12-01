@@ -10,6 +10,7 @@ import {
   prepareGoodsPaymentAction,
   type PrepareGoodsPaymentActionState,
 } from '@/app/checkout/actions';
+import { PAYMENT_PAUSED_COPY } from '@/lib/payments/payment-pause';
 import { ReorderAction } from '@/components/checkout/ReorderAction';
 import { CheckoutDirectRetryButton } from './CheckoutDirectRetryButton';
 import { CheckoutRetryButton } from './CheckoutRetryButton';
@@ -56,11 +57,13 @@ const prepareErrorCopy: Record<NonNullable<PrepareGoodsPaymentActionState['error
   goods_sale_not_open: '상품의 판매기간이 시작되지 않았거나 종료되어 결제할 수 없습니다.',
   payment_closed: '이 주문으로는 다시 결제할 수 없어요. 주문 상태를 새로 불러오고 있어요.',
   payment_unavailable: '결제 환경을 준비 중입니다. 잠시 후 다시 시도해주세요.',
+  /* 결제 일시정지(관리자 비상 스위치). 주문은 결제 대기로 남아 있어 스위치가 꺼지면 같은 주문으로 다시 시도할 수 있다. */
+  payment_paused: PAYMENT_PAUSED_COPY,
 };
 
 /** 같은 주문으로 결제 준비를 다시 시도할 만한 실패인지. 일시적인 결제 환경 문제만 해당한다. */
 export function prepareRetryable(error: NonNullable<PrepareGoodsPaymentActionState['error']>): boolean {
-  return error === 'payment_unavailable';
+  return error === 'payment_unavailable' || error === 'payment_paused';
 }
 
 export function effectiveGoodsCheckoutExpiry(

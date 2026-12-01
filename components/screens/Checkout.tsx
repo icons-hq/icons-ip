@@ -61,6 +61,7 @@ import {
   type CheckoutClaimRestrictions,
 } from '@/lib/checkout-acknowledgement';
 import { mergePendingOrderCauses, pendingOrderCausesFromQuote, quoteMayBeBlockedByPendingOrder } from '@/lib/checkout-selection';
+import { PAYMENT_PAUSED_COPY } from '@/lib/payments/payment-pause';
 
 /* 결제 대기 주문의 최소 결제 금액. DB 트리거(orders_korpay_minimum_amount)가 같은 값으로
    막는다 — 쿠폰·적립금은 그 아래로 깎지 않으므로 굿즈 금액+배송비가 기준이다. */
@@ -77,6 +78,8 @@ export const checkoutActionErrorCopy = {
   auth_required: '로그인이 만료됐어요. 다시 로그인해주세요.',
   onboarding_required: '프로필 설정을 먼저 완료해주세요.',
   payment_unavailable: '현재 결제 환경을 확인 중이에요. 잠시 후 다시 시도해주세요.',
+  /* 결제 일시정지(관리자 비상 스위치) — 만든 주문이 없으니 스위치가 꺼진 뒤 다시 누르면 된다. */
+  payment_paused: PAYMENT_PAUSED_COPY,
   bank_transfer_blocked: '무통장 입금을 쓸 수 없는 상품이 담겨 있어요. 카드로 결제해주세요.',
   card_payment_blocked: '카드 결제를 쓸 수 없는 상품이 담겨 있어요. 결제수단을 다시 확인해주세요.',
   purchase_limit_not_configured: goodsPurchaseReasonMessage('purchase_limit_not_configured'),
@@ -155,6 +158,8 @@ interface CheckoutProps {
   virtualAccountEnabled?: boolean;
   /** 동의 체크의 시작값. 화면은 항상 false로 시작한다 — 서버 렌더 시험이 체크 뒤 상태를 보려고만 쓴다. */
   initialAcknowledged?: boolean;
+  /** 결제 일시정지 중인지(서버가 주문서를 열 때 읽은 값). 켜져 있으면 안내를 보이고 결제 버튼을 잠근다 — 주문 액션과 DB가 다시 판정한다. */
+  paymentPaused?: boolean;
 }
 
 const addressFieldOrder: CheckoutAddressField[] = [
@@ -229,6 +234,7 @@ export function Checkout({
   claimRestrictions = EMPTY_CHECKOUT_CLAIM_RESTRICTIONS,
   virtualAccountEnabled = false,
   initialAcknowledged = false,
+  paymentPaused = false,
 }: CheckoutProps) {
   const router = useRouter();
   const { items: cartItems, ready, mode, pending: cartPending, error: cartError, refresh } = useCart();
@@ -511,6 +517,7 @@ export function Checkout({
           <h1 className="wc-receipt__title">배송지와 결제 금액을 확인해주세요</h1>
           <p className="wc-receipt__subcopy">{checkoutSubcopy(draft?.source ?? null, paymentMethod)}</p>
           {paymentFailNotice}
+          {paymentPaused ? <p className="checkout-error" role="status">{PAYMENT_PAUSED_COPY}</p> : null}
           {draftStale ? (
             <p className="checkout-error" role="alert">
               {SELECTION_CART_CHANGED_COPY} <Link href={draftReturnHref}>장바구니로 돌아가기</Link>
@@ -680,7 +687,7 @@ export function Checkout({
           <CheckoutPendingOrderRelease causes={pendingOrderCauses} onReleased={retryAfterRelease} />
           {/* 판매기간 밖 굿즈 안내(salePeriodNotice)가 떠 있으면 서버 재견적을 기다리지 않고 함께 잠근다 — 안내와 버튼이 어긋나지 않게(원장 재작업 후속 7). */}
           <PurchaseAcknowledgement checked={acknowledged} disabled={submitting} hasRestrictedGoods={restrictedGoods.length > 0} claimUnavailable={claimRestrictions === null} onChange={setAcknowledged} />
-          <button className="btn btn-holo checkout-submit" disabled={!acknowledged || submitting || cartPending || couponPending || unavailable || Boolean(salePeriodNotice) || !methodAvailable || !shippingReady || !shipping.sales || Boolean(purchaseProblem) || !creditReady || couponSelectionChanged || draftStale || Boolean(blockingOrderId)}>
+          <button className="btn btn-holo checkout-submit" disabled={!acknowledged || submitting || cartPending || couponPending || unavailable || Boolean(salePeriodNotice) || !methodAvailable || !shippingReady || !shipping.sales || Boolean(purchaseProblem) || !creditReady || couponSelectionChanged || draftStale || Boolean(blockingOrderId) || paymentPaused}>
             {submitting
               ? submitBusy ? '주문이 많아 처리 중이에요' : '재고를 확인하는 중'
               : selectedPaymentMethod === 'bank_transfer' ? '주문하고 입금 안내 받기' : '결제하기'}

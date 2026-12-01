@@ -93,7 +93,9 @@ function render({
   acknowledged = true,
   claimRestrictions,
   virtualAccountEnabled = false,
+  paymentPaused,
 }: {
+  paymentPaused?: boolean;
   virtualAccountEnabled?: boolean;
   acknowledged?: boolean;
   claimRestrictions?: CheckoutClaimRestrictions | null;
@@ -129,6 +131,7 @@ function render({
       claimRestrictions={claimRestrictions}
       virtualAccountEnabled={virtualAccountEnabled}
       initialAcknowledged={acknowledged}
+      paymentPaused={paymentPaused}
     />,
   );
 }
@@ -543,6 +546,16 @@ describe('Checkout 안내 정리', () => {
     }
     expect(visible).toMatch(/<button[^>]*checkout-submit[^>]*>/);
   });
+});
+
+/* 결제 일시정지(관리자 비상 스위치, migration 20261201130000). */
+it('결제 일시정지 중에는 안내를 보이고 결제 버튼을 잠근다 — 꺼지면 같은 화면이 다시 열린다', () => {
+  const paused = render({ paymentAvailable: true, bankTransferAvailable: true, paymentPaused: true });
+  expect(paused).toContain('지금은 결제를 잠시 멈췄어요. 잠시 뒤 다시 시도해 주세요.');
+  expect(submitButton(paused)).toContain('disabled');
+  const open = render({ paymentAvailable: true, bankTransferAvailable: true });
+  expect(open).not.toContain('지금은 결제를 잠시 멈췄어요');
+  expect(submitButton(open)).not.toContain('disabled');
 });
 
 /* QA1 S-D2-11: 주문서를 연 채 판매기간이 끝나면 '재고가 변경된 굿즈' 공통 안내만 두 번 보였다. */
