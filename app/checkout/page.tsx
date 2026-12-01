@@ -19,6 +19,7 @@ import { checkoutDraftHref, checkoutDraftReturnHref, isClosedCheckoutDraft, norm
 import { loadCheckoutDraft } from '@/lib/checkout-draft.server';
 import { loadCheckoutClaimRestrictions, loadUserCartGoodIds } from '@/lib/checkout-acknowledgement.server';
 import { loadGoodsTransactionRuntimeMode } from '@/lib/checkout-transaction.server';
+import { loadPaymentPaused } from '@/lib/payments/payment-pause.server';
 import { GoodsTransactionCheckout } from '@/components/screens/GoodsTransactionCheckout';
 import Link from 'next/link';
 
@@ -89,7 +90,7 @@ export default async function Page({ searchParams }: PageProps) {
   const draft = draftView;
 
   const userId = auth.user.id;
-  const [catalog, addressPrefill, resumeOrderId, couponState, transactionMode, couponPolicy, claimRestrictions, testGood] = await Promise.all([
+  const [catalog, addressPrefill, resumeOrderId, couponState, transactionMode, couponPolicy, claimRestrictions, testGood, paymentPaused] = await Promise.all([
     getAdultGoodsAccess().then(adultGoods => getCatalogSnapshot({ adultGoods })),
     loadCheckoutAddressPrefill(auth.user.id, addressBookOpenFor(auth)),
     loadLatestPendingCheckoutOrderId(auth.user.id),
@@ -103,6 +104,8 @@ export default async function Page({ searchParams }: PageProps) {
       return goodIds ? loadCheckoutClaimRestrictions(goodIds) : null;
     })(),
     draft?.baseGoodId === ADMIN_PAYMENT_TEST_GOOD_ID ? loadAdminPaymentTestGood() : null,
+    /* 결제 일시정지(관리자 비상 스위치) — 매 요청 DB에서 읽는다. 켜져 있으면 안내를 보이고 결제 버튼을 잠근다. */
+    loadPaymentPaused(),
   ]);
   if (draft?.baseGoodId === ADMIN_PAYMENT_TEST_GOOD_ID && !testGood) return <DraftUnavailable draft={null} error={false} />;
   const checkoutGoods = testGood ? [...catalog.goods, testGood] : catalog.goods;
@@ -124,7 +127,7 @@ export default async function Page({ searchParams }: PageProps) {
   if (transactionMode === 'unavailable') return <main className="wc-root checkout-page"><div className="wrap card"><h1>주문 조건을 확인하지 못했어요</h1><p>잠시 후 다시 확인해주세요.</p><Link href="/cart">장바구니로 돌아가기</Link></div></main>;
   if (transactionMode === 'transaction') return <GoodsTransactionCheckout key={auth.user.id} accountId={auth.user.id} catalog={{ goods: checkoutGoods, ips: catalog.ips }} addressPrefill={addressPrefill}
     resumeOrderId={resumeOrderId} paymentAvailable={paymentAvailable} bankTransferAvailable={await bankTransferCheckoutEnabled()} virtualAccountEnabled={virtualAccountEnabled}
-    userCouponId={couponState.selectedUserCouponId} coupons={couponState.coupons} couponPolicy={couponPolicy} paymentFailCode={paymentFailCode} draft={draft} claimRestrictions={claimRestrictions} />;
+    userCouponId={couponState.selectedUserCouponId} coupons={couponState.coupons} couponPolicy={couponPolicy} paymentFailCode={paymentFailCode} draft={draft} claimRestrictions={claimRestrictions} paymentPaused={paymentPaused} />;
 
   return (
     <Checkout
@@ -141,6 +144,7 @@ export default async function Page({ searchParams }: PageProps) {
       paymentFailCode={paymentFailCode}
       draft={draft}
       claimRestrictions={claimRestrictions}
+      paymentPaused={paymentPaused}
     />
   );
 }

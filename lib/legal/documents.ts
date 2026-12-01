@@ -9,6 +9,7 @@ import {
   legalDocumentHref,
   type LegalDocumentSlug,
 } from './links';
+import { MINOR_ORDER_CANCELLATION_NOTICE } from './minor-order-notice';
 import { socialLoginWords } from './social-login';
 import { DEMOGRAPHIC_NOTICE } from '../customer-demographics';
 
@@ -241,6 +242,8 @@ const terms: LegalDocument = {
       paragraphs: [
         '회사는 제9조의 구매신청에 대해 수신확인통지를 합니다. 수신확인통지가 이용자에게 도달한 때에 계약이 성립합니다.',
         '회사는 신청 내용에 허위·기재누락·오기가 있거나, 미성년자가 법정대리인의 동의 없이 계약한 경우, 판매 가능한 할당 재고를 초과한 경우 승낙하지 않을 수 있습니다.',
+        /* 주문서 결제 동의 영역·주문 확인 메일과 같은 문장이다(lib/legal/minor-order-notice.ts). 오픈 전 최초 판의 본문이라 개정 이력은 두지 않는다. */
+        MINOR_ORDER_CANCELLATION_NOTICE,
         '구매신청 시점에 상품의 판매 수량이 선점되며, 정해진 시간 안에 결제가 완료되지 않으면 주문은 자동으로 만료되고 선점된 수량은 복원됩니다.',
       ],
     },

@@ -13,11 +13,12 @@ import { bindStoreAnalyticsOrder } from '@/lib/store-analytics.server';
 import { loadGoodsTransactionOffers } from '@/lib/goods-transaction-offers.server';
 import type { GoodsTransactionOffer } from '@/lib/goods-transaction-offers';
 import { loadGoodsTransactionRuntimeMode } from '@/lib/checkout-transaction.server';
+import { loadPaymentPaused } from '@/lib/payments/payment-pause.server';
 import { loadCheckoutDraft } from '@/lib/checkout-draft.server';
 import { isClosedCheckoutDraft } from '@/lib/checkout-draft';
 import { loadUserCartGoodIds, recordOrderPurchaseAcknowledgement, verifyClaimNotice } from '@/lib/checkout-acknowledgement.server';
 
-export type CartTransactionError = 'invalid_request' | 'order_too_large' | 'auth_changed' | 'account_unavailable' | 'checkout_unavailable' | 'payment_unavailable' | 'cart_changed' | 'coupon_changed' | 'quote_changed' | 'checkout_conflict' | 'payment_in_progress'
+export type CartTransactionError = 'payment_paused' | 'invalid_request' | 'order_too_large' | 'auth_changed' | 'account_unavailable' | 'checkout_unavailable' | 'payment_unavailable' | 'cart_changed' | 'coupon_changed' | 'quote_changed' | 'checkout_conflict' | 'payment_in_progress'
   /** 바로구매 초안(ADR-0030)이 만료됐거나 이 계정의 것이 아니다. */
   | 'draft_expired'
   /**
@@ -107,6 +108,8 @@ export async function placeCartTransactionAction(value: unknown): Promise<CartTr
   /* 결제 전 확인 동의(PAY-015) — 화면 체크를 건너뛴 요청은 주문을 만들기 전에 거절한다. 카드·무통장 공통이다. */
   if (input.purchaseAcknowledged !== true || !input.claimNotice) return { ok: false, error: 'acknowledgement_required', uncertain: false };
   if (await loadGoodsTransactionRuntimeMode() !== 'transaction') return { ok: false, error: 'checkout_unavailable', uncertain: false };
+  /* 결제 일시정지 중에는 새 주문을 받지 않는다(app/checkout/actions.ts와 같은 앞단). 만든 주문이 없어 다시 누르면 된다. */
+  if (await loadPaymentPaused()) return { ok: false, error: 'payment_paused', uncertain: false };
   let available: boolean;
   try {
     // 카드 gate는 카트 구성으로 파생한 provider의 것이다 — 19금 굿즈가 섞이면 나이스페이다.

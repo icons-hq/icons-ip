@@ -17,6 +17,11 @@ const nextConfig: NextConfig = {
     '/ip-popups/aouad/hyosan/\\[...asset\\]': ['./private/ip-popups/aouad/**/*'],
   },
   // 옛 /gacha → /packs 영구 이동은 2026-11-24 카드팩 화면 삭제(ADR-0052)와 함께 지웠다 — 두 주소 모두 404 다.
+  // 회사 소개(/about)는 2026-12-01 오픈 점검(T7-F01)에서 닫았다 — 시연용 팬 수·후기·타사 IP 이미지가 실려 있었다. 검색 결과·사이트맵·북마크로
+  // 남은 주소는 홈으로 영구 이동(308)한다. 페이지 안의 redirect()는 Next 16에서 200 + meta refresh(soft)라 반드시 이 설정으로 한다.
+  async redirects() {
+    return [{ source: '/about', destination: '/', permanent: true }];
+  },
   // 이 UA에는 메타데이터(OG 포함)를 본문으로 스트리밍하지 않고 첫 응답의 <head>에 넣는다. JS를 실행하지 않는
   // 수집기는 본문으로 늦게 오는 메타를 못 읽을 수 있다. 지정하면 Next 기본 목록을 대체하므로 기본 정규식 뒤에 덧붙인다.
   // kakaotalk-scrap: 카카오톡 링크 미리보기 스크랩 서버의 공식 식별자(https://devtalk.kakao.com/t/scrap/33984).

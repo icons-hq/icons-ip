@@ -29,6 +29,7 @@ import { loadCheckoutDraft } from '@/lib/checkout-draft.server';
 import { isCheckoutAcknowledged, normalizeClaimNotice } from '@/lib/checkout-acknowledgement';
 import { recordOrderPurchaseAcknowledgement, verifyClaimNotice } from '@/lib/checkout-acknowledgement.server';
 import { isTransientOrderError, retryTransientOrderErrors } from '@/lib/checkout-order-retry';
+import { loadPaymentPaused } from '@/lib/payments/payment-pause.server';
 
 /* 결제가 몰릴 때 자동 재시도를 남긴다 — 고객·주문 정보 없이 시도 횟수와 오류 코드만. */
 const logOrderBusyRetry = (attempt: number, code: string) => console.warn(`[checkout] 주문 생성 혼잡, 자동 재시도 ${attempt}회 (${code})`);
@@ -42,7 +43,9 @@ type PlaceOrderActionError =
   | 'claim_notice_changed'
   | 'auth_required'
   | 'onboarding_required'
-  | 'payment_unavailable';
+  | 'payment_unavailable'
+  /** 결제 일시정지 중이다(관리자 비상 스위치). 주문을 만들지 않았다 — 스위치가 꺼지면 같은 화면에서 다시 누르면 된다. */
+  | 'payment_paused';
 
 export type PlaceOrderActionResult =
   | { ok: true; orderId: string }
@@ -59,7 +62,9 @@ export interface PrepareGoodsPaymentActionState {
    * 없다(승인 거절·결제 준비 시간 경과·처리 중인 취소 요청). "잠시 후 다시 시도"로
    * 안내하면 같은 실패만 반복되므로 결제 환경 문제(`payment_unavailable`)와 나눈다.
    */
-  readonly error?: 'auth_required' | 'not_found' | 'not_payable' | 'goods_sale_not_open' | 'payment_closed' | 'payment_unavailable';
+  readonly error?: 'auth_required' | 'not_found' | 'not_payable' | 'goods_sale_not_open' | 'payment_closed' | 'payment_unavailable'
+    /** 결제 일시정지 중이라 DB가 결제 준비를 거절했다. 주문은 그대로 결제 대기다. */
+    | 'payment_paused';
 }
 
 function orderStillPayable(order: CheckoutOrderSnapshot, now: number) {
@@ -124,6 +129,7 @@ export async function prepareGoodsPaymentAction(
     return { prepared };
   } catch (error) {
     if (error instanceof GoodsPaymentRepositoryError && error.code === 'goods_sale_not_open') return { error: 'goods_sale_not_open' };
+    if (error instanceof GoodsPaymentRepositoryError && error.code === 'payment_paused') return { error: 'payment_paused' };
     return { error: await classifyPrepareFailure(auth.user.id, order.id) };
   }
 }
@@ -158,6 +164,9 @@ export async function placeOrderAction(
   /* 동의와 화면이 보인 제한 고지 둘 다 있어야 한다 — 하나라도 빠지거나 형식이 틀리면 거절한다. */
   const claimNotice = normalizeClaimNotice(claimNoticeValue);
   if (!isCheckoutAcknowledged(acknowledgedValue) || !claimNotice) return { ok: false, error: 'acknowledgement_required' };
+  /* 결제 일시정지 중에는 새 주문을 받지 않는다(카드·무통장 공통). 결제 자체는 DB가 따로 막는다 — 여기는 재고를 잡는
+     미결제 주문이 쌓이지 않게 하는 앞단이다. 상태를 읽지 못하면 막지 않는다(loadPaymentPaused). */
+  if (await loadPaymentPaused()) return { ok: false, error: 'payment_paused' };
 
   const address = normalizeCheckoutAddress(addressValue);
   if (!address) return { ok: false, error: 'invalid_address' };
@@ -254,6 +263,9 @@ async function placeDraftOrder(
   if (!isOnboarded(auth.profile, auth.user.email)) return { ok: false, error: 'onboarding_required' };
   const claimNotice = normalizeClaimNotice(claimNoticeValue);
   if (!isCheckoutAcknowledged(acknowledgedValue) || !claimNotice) return { ok: false, error: 'acknowledgement_required' };
+  /* 결제 일시정지 중에는 새 주문을 받지 않는다(카드·무통장 공통). 결제 자체는 DB가 따로 막는다 — 여기는 재고를 잡는
+     미결제 주문이 쌓이지 않게 하는 앞단이다. 상태를 읽지 못하면 막지 않는다(loadPaymentPaused). */
+  if (await loadPaymentPaused()) return { ok: false, error: 'payment_paused' };
 
   const draftId = normalizeCheckoutDraftId(draftIdValue);
   const address = normalizeCheckoutAddress(addressValue);
