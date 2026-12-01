@@ -29,6 +29,12 @@ const cart = vi.hoisted(() => ({
 
 vi.mock('@/components/shell/CartProvider', () => ({ useCart: () => cart }));
 
+/* 경계 새로고침은 아무것도 그리지 않는 잎 부품이다 — 상세가 어떤 시각을 어떤 폭으로 넘기는지만 받아 적는다. */
+const boundaryRefresh = vi.hoisted(() => ({ calls: [] as { nextChangeAt: string | number | null; spread?: string; recheck?: boolean }[] }));
+vi.mock('@/components/shop/ProductDetailRefresh', () => ({
+  ProductDetailRefresh: (props: { nextChangeAt: string | number | null; spread?: string; recheck?: boolean }) => { boundaryRefresh.calls.push(props); return null; },
+}));
+
 const navigation = vi.hoisted(() => ({ search: '' }));
 
 vi.mock('next/navigation', () => ({
@@ -342,6 +348,18 @@ describe('GoodDetail', () => {
     expect(html).toContain('>장바구니<');
     expect(html).toContain('>구매하기<');
     expect(html).not.toContain('재입고 알림 받기');
+  });
+
+  /* T9-F03 — 판매 시작을 기다리는 화면이다. 자기 상품의 다음 전환 시각을 좁은 폭(purchase)으로 흩뿌리는 경계 새로고침에 넘긴다. */
+  it('hands its own next sale-period change to the narrow-spread boundary refresh, and not at all when embedded', () => {
+    const startsAt = '2026-12-02T02:00:00Z';
+    const scheduled = { ...good, salePeriod: { state: 'scheduled' as const, startsAt, endsAt: '2026-12-31T00:00:00Z', calculatedAt: '2026-12-01T00:00:00Z', nextChangeAt: startsAt } };
+    boundaryRefresh.calls = []; render({ good: scheduled });
+    expect(boundaryRefresh.calls.filter(call => call.spread === 'purchase')).toEqual([{ nextChangeAt: Date.parse(startsAt), spread: 'purchase' }]);
+    boundaryRefresh.calls = []; render();
+    expect(boundaryRefresh.calls.filter(call => call.spread === 'purchase')).toEqual([{ nextChangeAt: null, spread: 'purchase' }]);
+    boundaryRefresh.calls = []; renderToStaticMarkup(<GoodDetailView detail={{ ...detail, good: scheduled }} embedded />);
+    expect(boundaryRefresh.calls.filter(call => call.spread === 'purchase')).toEqual([]);
   });
 
   /* R-04 §4 — 품절이면 CTA 자리만 재입고 알림으로 바뀌고 수량·합계는 남는다. */

@@ -10,6 +10,7 @@ vi.mock('react', async () => ({ ...await vi.importActual<typeof import('react')>
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 import { HomeAnnouncementPopup } from './HomeAnnouncementPopup';
+import { ScheduledHomeRefresh } from './ScheduledHomeRefresh';
 const item: HomeAnnouncementPopupItem = { id: '00000000-0000-4000-8000-000000062211', dismissKey: '00000000-0000-4000-8000-000000062212', title: '공지', body: '안내', format: 'plain', device: 'all', important: false, startsAt: '2026-10-14T00:00:00Z', endsAt: '2026-10-16T00:00:00Z' };
 let cleanups: (() => void)[] = [];
 let storage: Map<string, string>; let listeners: Record<string, () => void>;
@@ -31,10 +32,17 @@ beforeEach(() => {
   vi.stubGlobal('window', { matchMedia: () => media, localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) }, addEventListener: vi.fn((name, fn) => { listeners[name] = fn; }), removeEventListener: vi.fn() });
 });
 afterEach(() => { cleanups.forEach(fn => fn()); cleanups = []; vi.useRealTimers(); vi.unstubAllGlobals(); });
-it('종료 시각에 서버 응답 없이 바로 닫고 공개 내용을 갱신한다', () => {
+it('종료 시각에 서버 응답 없이 바로 닫는다', () => {
   render({ ...item, endsAt: '2026-10-14T15:00:00Z' }); expect(dialog.open).toBe(true);
   expect(document.body.style.overflow).toBe('hidden');
-  vi.advanceTimersByTime(1000); expect(dialog.open).toBe(false); expect(document.body.style.overflow).toBe(''); expect(refresh).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(1000); expect(dialog.open).toBe(false); expect(document.body.style.overflow).toBe('');
+  /* 종료 뒤 새 내용은 팝업이 직접 읽지 않는다 — 같은 순간 두 번 읽지 않도록 바깥의 경계 새로고침 하나가 맡는다. */
+  vi.advanceTimersByTime(60_000); expect(refresh).not.toHaveBeenCalled();
+});
+it('서버가 준 다음 전환 시각(늦어도 팝업 종료 시각)을 경계 새로고침에 넘긴다', () => {
+  const endsAt = '2026-10-14T15:00:00Z';
+  const children = HomeAnnouncementPopup({ data: { item: { ...item, endsAt }, nextChangeAt: endsAt } }).props.children as ReactElement<{ at: string }>[];
+  expect(children[0].type).toBe(ScheduledHomeRefresh); expect(children[0].props.at).toBe(endsAt);
 });
 it('기기 표시 조건이 바뀌면 팝업을 닫고 해당 기기로 돌아오면 다시 연다', () => {
   render({ ...item, device: 'pc' }); expect(dialog.open).toBe(true);

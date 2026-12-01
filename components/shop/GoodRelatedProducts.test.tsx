@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { GoodRelatedProducts } from './GoodRelatedProducts';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('@/app/shop/actions', () => ({ toggleWishlistAction: vi.fn() }));
+const boundaryRefresh = vi.hoisted(() => ({ calls: [] as { nextChangeAt: string | number | null; spread?: string; recheck?: boolean }[] }));
+vi.mock('./ProductDetailRefresh', () => ({ ProductDetailRefresh: (props: { nextChangeAt: string | number | null }) => { boundaryRefresh.calls.push(props); return null; } }));
 describe('연관상품 공개 목록', () => {
   it('지정 제목·가격·상세 링크를 보여주며 구매 입력을 만들지 않는다', () => {
     const html = renderToStaticMarkup(<GoodRelatedProducts data={{ nextChangeAt: null, groups: [{ id: 'group-a', kind: 'similar', title: '유사한 상품', goods: [{ id: 'good-b', name: '연관 상품', ip: 'ip', price: 3000, priceMax: 5000, badge: null, img: '', stock: 'ok', stockQty: 5 }] }] }} />);
@@ -22,6 +24,17 @@ describe('연관상품 공개 목록', () => {
     expect(html).toContain('평점 5점 만점에 4.6점, 리뷰 7개');
     /* 위시 상태를 받지 않은 자리(어드민 미리보기)는 하트가 없다. */
     expect(renderToStaticMarkup(<GoodRelatedProducts data={data} />)).not.toContain('wc-list-heart');
+  });
+  /* T9-F03 — 연관 상품이 같은 시각에 열려도 따로 새로고침하지 않는다: 가장 이른 전환 시각을 화면 공용 경계 새로고침(기본 폭)에 넘긴다. */
+  it('연관 상품의 가장 이른 전환 시각을 경계 새로고침에 넘긴다', () => {
+    const period = (nextChangeAt: string) => ({ state: 'scheduled' as const, startsAt: nextChangeAt, endsAt: '2026-12-31T00:00:00Z', calculatedAt: '2026-12-01T00:00:00Z', nextChangeAt });
+    const goods = [['good-b', '2026-12-02T03:00:00Z'], ['good-c', '2026-12-02T02:00:00Z']].map(([id, at]) => ({ id, name: id, ip: 'ip', price: 3000, badge: null, img: '', stock: 'ok' as const, stockQty: 5, salePeriod: period(at) }));
+    boundaryRefresh.calls = [];
+    renderToStaticMarkup(<GoodRelatedProducts data={{ nextChangeAt: '2026-12-05T00:00:00Z', groups: [{ id: 'group-a', kind: 'similar', title: '유사한 상품', goods }] }} />);
+    expect(boundaryRefresh.calls).toEqual([{ nextChangeAt: Date.parse('2026-12-02T02:00:00Z') }]);
+    boundaryRefresh.calls = [];
+    renderToStaticMarkup(<GoodRelatedProducts data={{ groups: [], nextChangeAt: null, unavailable: true }} />);
+    expect(boundaryRefresh.calls).toEqual([{ nextChangeAt: null }]);
   });
   it('비어 있으면 영역을 숨기고 읽기 실패는 별도로 알린다', () => {
     expect(renderToStaticMarkup(<GoodRelatedProducts data={{ groups: [], nextChangeAt: null }} />)).toBe('');
