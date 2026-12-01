@@ -19,6 +19,7 @@ authority:
   target-design: DESIGN.md
   target-code:
     foundation: app/styles/wc-foundation.css
+    typography: app/styles/pretendard-font.css  # 본문 글꼴 Pretendard 1.3.9 정적 6종(400~900)을 우리 서버에서 싣는다(font-display: swap) — §3
     chrome: app/styles/wc-chrome.css
     store-branding: app/styles/wc-store-branding.css
     home: app/styles/wc-home.css
@@ -57,7 +58,7 @@ authority:
     surfaces: app/styles/wc-admin-surfaces.css  # 공개 상품 상세 미리보기 보정·데이터 속성 색만
     components: components/admin/kit/  # shadcn CLI 복사 소스(Base UI)
     boundary: .wc-admin
-  global-plumbing: app/globals.css  # Tailwind·Pretendard·element 리셋·공용 구조 유틸, 그리고 셸 고정 크롬을 따르는 html scroll-padding-top(해시 착지선)·화면 아래 고정 층을 따르는 scroll-padding-bottom(하단 착지선)만 소유
+  global-plumbing: app/globals.css  # Tailwind·element 리셋·공용 구조 유틸, 그리고 셸 고정 크롬을 따르는 html scroll-padding-top(해시 착지선)·화면 아래 고정 층을 따르는 scroll-padding-bottom(하단 착지선)만 소유
   retained-legacy-surfaces: []      # 의도적으로 구 조판을 보존하는 공개 표면 — 지금은 없다(마지막이던 /about은 2026-12-01 오픈 점검 T7-F01에서 홈으로 영구 이동하며 격리 CSS와 함께 지웠다)
   route-map: lib/routes.ts
   note: >
@@ -180,6 +181,7 @@ loyalty:
 ## 3. 타이포그래피
 
 - **Pretendard 단일 서체**(영문 포함). `html` 루트 10px 기법은 **채택하지 않는다**(Tailwind rem 스케일 충돌) — 수치는 px 직접 지정.
+- **글꼴 싣기**: Pretendard 1.3.9 정적 파일 여섯 굵기(400·500·600·700·800·900, 원본 그대로)를 `app/fonts/pretendard/`에 두고 `app/styles/pretendard-font.css`의 `@font-face`(`font-display: swap`)로 싣는다. 빌드가 파일을 `/_next/static/media`의 해시 주소로 옮겨 길게 캐시한다. **다른 서버의 CSS를 `@import` 하지 않는다** — 그 서버가 느리면 모든 화면이 빈 채로 멈춘다(2026-12-01 오픈 점검 T7-F03, 6초 지연 재현). 글꼴이 오기 전에는 `--wc-font`의 시스템 글꼴로 먼저 그린다. 100~300 굵기는 싣지 않았으니 쓰려면 파일·규칙·`docs/licenses/pretendard-source.json`을 함께 더한다(`app/pretendard-font.test.ts`). 서브셋·dynamic-subset·가변 글꼴로 바꾸면 드문 글자의 글꼴이나 줄바꿈이 달라지므로 화면 비교 뒤에만 바꾼다.
 - 국문 letter-spacing은 음수가 기본(-0.2~-0.8px). 본문·폼 라벨은 -0.2px까지만.
 
 ```yaml

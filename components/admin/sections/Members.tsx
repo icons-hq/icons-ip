@@ -292,6 +292,8 @@ export function MembersSection({
     ? detailState.member
     : null;
   const suspendedCount = searchState.members.filter((member) => member.suspendedAt).length;
+  /* 같은 검색에 맞지만 목록에 싣지 않은 회원 수. 조회가 전체 수를 주지 않으면 0이다(전체 수를 지어내지 않는다). */
+  const hiddenMemberCount = Math.max(0, (searchState.members[0]?.totalCount ?? 0) - searchState.members.length);
   /* 지금 읽은 목록만 거른다(서버 재조회·URL 변경 없음). 정지 회원이 없는 검색 결과로 바뀌면 자동으로 풀린다. */
   const [suspendedOnly, setSuspendedOnly] = useState(false);
   const showingSuspended = suspendedOnly && suspendedCount > 0;
@@ -342,12 +344,14 @@ export function MembersSection({
         </ConsoleFilterActions>
       </form>
 
-      {/* 검색 결과 상한이 있어 전체 회원 수가 아니라 지금 보이는 건수를 말한다. 정지 건수는 누르면 그 회원만 남기는 버튼이다. */}
+      {/* 목록은 최근 가입순으로 앞의 일부만 싣는다. 더 있으면 전체 수와 함께 알려 "없는 회원"으로 읽히지 않게 한다. 정지 건수는 누르면 그 회원만 남기는 버튼이다. */}
       <ConsoleListCard
         actions={suspendedCount ? <Button aria-pressed={showingSuspended} className={ROW_DANGER_BUTTON_CLASS} onClick={() => setSuspendedOnly((value) => !value)} size="sm" type="button" variant="outline">{showingSuspended ? '전체 회원 보기' : `정지 ${suspendedCount.toLocaleString('ko-KR')}명만 보기`}</Button> : undefined}
         aria-label="회원 검색 결과"
-        description="이메일은 일부만 보입니다. 전체 이메일과 운영 정보는 상세에서 확인합니다."
-        title={<>회원 목록 <span className="text-sm font-normal text-muted-foreground tabular-nums">{searchState.members.length.toLocaleString('ko-KR')}명 표시</span></>}
+        description={hiddenMemberCount > 0
+          ? `최근 가입한 순서로 ${searchState.members.length.toLocaleString('ko-KR')}명만 보입니다. 나머지 ${hiddenMemberCount.toLocaleString('ko-KR')}명은 닉네임이나 이메일을 더 자세히 적어 검색하면 나옵니다. 이메일은 일부만 보이고, 전체 이메일과 운영 정보는 상세에서 확인합니다.`
+          : '이메일은 일부만 보입니다. 전체 이메일과 운영 정보는 상세에서 확인합니다.'}
+        title={<>회원 목록 <span className="text-sm font-normal text-muted-foreground tabular-nums">{`${hiddenMemberCount > 0 ? `전체 ${(searchState.members.length + hiddenMemberCount).toLocaleString('ko-KR')}명 중 ` : ''}${searchState.members.length.toLocaleString('ko-KR')}명 표시`}</span></>}
       >
         {searchState.members.length ? <div aria-label="회원 목록 가로 스크롤" className={`${CONSOLE_TABLE_FRAME_CLASS} [&>[data-slot=table-container]]:overflow-visible`} role="region" tabIndex={0}><Table className="min-w-[44rem]"><caption className="sr-only">회원 목록</caption>
           {/* 한 사람이 한 줄이다 — 이메일·가입일을 위아래로 나란히 훑어본다. */}

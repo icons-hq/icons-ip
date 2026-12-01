@@ -38,7 +38,8 @@ export function ProductShippingSavings({ goodId, option, quantity, wishlist }: {
       : result.unavailable ? <p role="alert">배송비를 불러오지 못했습니다. 옵션을 다시 선택하거나 새로고침해주세요.</p>
       : result.selectionUnavailable ? <p>선택한 수량으로 구매할 수 있는지 먼저 확인해주세요.</p>
       : !result.items.length ? <p>현재 선택에서는 배송비를 줄일 수 있는 묶음 상품이 없습니다.</p>
-      : <><ProductDetailRefresh nextChangeAt={result.nextChangeAt} /><div className="wc-pdp-shipping-savings__products">{result.items.map(item => {
+      /* 후보는 서버 액션으로 읽은 값이라 화면 새로고침으로 경계가 바뀌지 않는다 — 다시 확인하지 않는다. */
+      : <><ProductDetailRefresh nextChangeAt={result.nextChangeAt} recheck={false} /><div className="wc-pdp-shipping-savings__products">{result.items.map(item => {
         const good = item.good; if (!good) return null; const candidateOption = good.options?.find(value => value.id === item.variantId);
         /* 카드의 판매가는 후보 옵션 가격이므로 취소선 정가도 그 옵션의 정가여야 한다 — 상품 단위 정가를 옵션 가격에 대면 할인율이 틀린다(cartOptionGood 이 옵션 정가를 파생한다). */
         const compareAtPrice = candidateOption ? cartOptionGood(good, candidateOption.id)?.compareAtPrice : good.compareAtPrice;

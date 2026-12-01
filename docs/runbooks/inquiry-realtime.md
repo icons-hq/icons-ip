@@ -88,7 +88,7 @@ node supabase/tests/inquiry_realtime_delivery.mjs
 
 ### 상담 사진·파일 보관함
 
-상담창은 한 글자 답변과 본문 없는 사진·파일 메시지를 허용한다. 본문과 확인된 첨부가 모두 없으면 전송할 수 없다. 한 메시지에는 최대 3개, 파일당 20MB를 첨부한다. 운영자는 보관함에서 파일명 검색·등록·첨부·다운로드·삭제를 할 수 있고, 활성 보관함 전체 한도는 100개다. JPG/JPEG·PNG·WebP·GIF·MP4·PDF·TXT·XLS·XLSX·PPT·DOC·DOCX·HWP를 지원한다. 기존 고객 문의 작성/추가 답글의 사진 계약은 최대 3장·각 5MB를 유지한다.
+상담창은 한 글자 답변과 본문 없는 사진·파일 메시지를 허용한다. 본문과 확인된 첨부가 모두 없으면 전송할 수 없다. 한 메시지에는 최대 3개, 파일당 20MB를 첨부한다. 운영자는 보관함에서 파일명 검색·등록·첨부·다운로드·삭제를 할 수 있고, 활성 보관함 전체 한도는 100개다. JPG/JPEG·PNG·WebP·GIF·MP4·PDF·TXT·XLS·XLSX·PPT·DOC·DOCX·HWP를 지원한다. 기존 고객 문의 작성/추가 답글의 사진은 최대 3장이다. 이 사진은 서버 액션 본문(`next.config.ts`의 `serverActions.bodySizeLimit` 3MB)으로 올라가므로, 고르는 순간 브라우저가 긴 변 1,600px 안팎의 JPEG로 줄이고(작은 JPEG·PNG·WebP와 GIF는 그대로) 줄인 뒤 합계가 2.5MB를 넘으면 보내기 전에 막는다(`lib/photo-upload.ts`·`lib/photo-upload.client.ts`, 서버 검사도 같은 값). 리뷰 사진(최대 5장)도 같은 규칙이고, 이 한도를 올리려면 Vercel 요청 본문 한도(4.5MB)와 위 안전선·화면 안내를 함께 본다.
 
 `inquiry-files-private`은 비공개 버킷이다. 서버가 현재 `cs.manage`와 로그인 세션을 확인해 업로드 ID·경로·이름·MIME·크기를 준비하고 브라우저가 Storage로 직접 업로드한다. 파일 바이트를 Next Server Action 본문으로 보내거나 전역 요청 크기 제한을 늘리지 않는다. 업로드 후 서버가 Storage 정보와 실제 바이트를 읽어 크기·내용·SHA-256을 확인한다. 사진은 sharp로 실제 형식, 한 변 12,000px, 전체 4천만 화소, 최대 100프레임을 확인하고 디코딩한다. 문서·MP4는 서명과 크기를 검사하며 문서 내용 실행·압축 해제나 백신 검사를 수행했다고 표시하지 않는다. 파일명 확장자는 검증 MIME과 같아야 하고 JPEG는 `.jpg`/`.jpeg`를 함께 허용한다.
 

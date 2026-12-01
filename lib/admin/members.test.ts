@@ -57,6 +57,14 @@ describe('admin member form normalization', () => {
     expect(parseAdminMemberSummary(record)).toMatchObject({ id });
     expect(parseAdminMemberSummary({ ...record, profile_id: 'not-a-uuid' })).toBeNull();
   });
+  /* 회원 검색 조회는 줄마다 같은 검색의 전체 회원 수를 함께 준다. 목록이 일부만 실렸는지 알리는 데 쓴다(T2-F05). */
+  it('검색에 맞는 전체 회원 수를 읽고, 믿을 수 없는 값이면 전체 수를 지어내지 않는다', () => {
+    const record = { profile_id: '019ceabc-def0-7123-8abc-0123456789ab', nickname: '합성 회원', masked_email: 't***@example.test', role: 'user', created_at: '2026-10-13T00:00:00Z', suspended_at: null };
+    expect(parseAdminMemberSummary({ ...record, total_count: 1010 })).toMatchObject({ totalCount: 1010 });
+    for (const total of [undefined, null, '1010', -1, 1.5]) {
+      expect(parseAdminMemberSummary({ ...record, total_count: total })).not.toHaveProperty('totalCount');
+    }
+  });
 });
 
 describe('canModerateAdminMember', () => {

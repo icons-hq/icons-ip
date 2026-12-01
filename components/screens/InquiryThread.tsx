@@ -17,6 +17,8 @@ import {
 } from '@/lib/inquiries';
 import type { InquiryThreadView } from '@/lib/inquiries.server';
 import { orderReferenceLabel } from '@/lib/orders';
+import { PHOTO_PREPARING_MESSAGE, PHOTO_UPLOAD_HINT } from '@/lib/photo-upload';
+import { usePhotoUploadField } from '@/lib/photo-upload.client';
 import { InquiryLiveUpdates } from './InquiryLiveUpdates';
 import { InquiryMessageBody } from './InquiryMessageBody';
 import { InquiryMessageFiles } from './InquiryMessageFiles';
@@ -67,6 +69,8 @@ export function InquiryThread({ inquiry, satisfaction, restricted = false }: {
   inquiry: InquiryThreadView; satisfaction?: InquirySatisfactionLoad; restricted?: boolean;
 }) {
   const [state, action, pending] = useActionState(replyToInquiryAction, EMPTY_STATE);
+  /* 사진은 고르는 순간 줄이고, 합계가 서버 액션 본문 한도를 넘으면 제출 전에 막는다. */
+  const photos = usePhotoUploadField({ maxCount: MAX_INQUIRY_IMAGES });
   const closed = inquiry.status === 'closed';
 
   return (
@@ -109,6 +113,7 @@ export function InquiryThread({ inquiry, satisfaction, restricted = false }: {
             action={action}
             className="wc-mypage__form"
             key={state.resultKey ?? 'draft'}
+            {...photos.formProps}
           >
             <input name="inquiryId" type="hidden" value={inquiry.id} />
             <label className="wc-mypage__field">
@@ -129,11 +134,14 @@ export function InquiryThread({ inquiry, satisfaction, restricted = false }: {
                 <span className="wc-mypage__field-title">
                   이미지 첨부 <small>선택 · 최대 {MAX_INQUIRY_IMAGES}장</small>
                 </span>
-                <input accept={INQUIRY_IMAGE_ACCEPT} multiple name="images" type="file" />
+                <input accept={INQUIRY_IMAGE_ACCEPT} multiple name="images" type="file" {...photos.inputProps} />
+                <small className="wc-mypage__hint" role={photos.preparing ? 'status' : undefined}>
+                  {photos.preparing ? PHOTO_PREPARING_MESSAGE : PHOTO_UPLOAD_HINT}
+                </small>
               </label>
             )}
-            {state.errors?.images ? (
-              <span className="wc-auth__error" role="alert">{state.errors.images}</span>
+            {photos.error ?? state.errors?.images ? (
+              <span className="wc-auth__error" role="alert">{photos.error ?? state.errors?.images}</span>
             ) : null}
             {state.errors?.form ? (
               <span className="wc-auth__error" role="alert">{state.errors.form}</span>
@@ -143,7 +151,7 @@ export function InquiryThread({ inquiry, satisfaction, restricted = false }: {
             ) : null}
 
             <div className="wc-mypage__form-actions">
-              <WcButton disabled={pending} type="submit" variant="primary">
+              <WcButton disabled={pending || photos.preparing} type="submit" variant="primary">
                 {pending ? '등록 중' : '추가 문의 보내기'}
               </WcButton>
             </div>

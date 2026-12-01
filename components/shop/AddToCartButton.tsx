@@ -47,7 +47,8 @@ export function AddToCartButton({ good, variant = 'card' }: { good: Good; varian
             ? `${good.name}, 장바구니 ${quantity}개, 한 개 더 담기`
             : `${good.name} 장바구니에 한 개 담기`;
 
-  if (!saleLabel && (good.customInputs?.enabled || (good.options?.length ?? 0) > 1 || (good.orderQuantityLimitEnabled && (good.minOrderQty ?? 1) > 1))) return <Link className="wc-btn shop-cart-button" href={goodDetailHref(good)}>{(good.orderQuantityLimitEnabled && (good.minOrderQty ?? 1) > 1) ? '수량 선택' : '옵션 선택'}</Link>;
+  /* 상품 카드 안의 상세 링크라 ProductCard와 같이 미리 받지 않는다(T9-F04) — 켜 두면 이 링크가 같은 상세를 대신 미리 받는다. */
+  if (!saleLabel && (good.customInputs?.enabled || (good.options?.length ?? 0) > 1 || (good.orderQuantityLimitEnabled && (good.minOrderQty ?? 1) > 1))) return <Link className="wc-btn shop-cart-button" href={goodDetailHref(good)} prefetch={false}>{(good.orderQuantityLimitEnabled && (good.minOrderQty ?? 1) > 1) ? '수량 선택' : '옵션 선택'}</Link>;
   return (
     <button
       aria-label={saleLabel ? `${good.name} ${saleLabel}` : conditionProblem ? `${good.name} ${conditionProblem}` : ariaLabel}

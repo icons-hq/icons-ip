@@ -221,6 +221,28 @@ function buyerName(value: string | null, userId: string) {
 }
 
 /**
+ * 주문 목록 엑셀에 담길 주문 수와 행 수(주문의 상품 줄 수, 상품 줄이 없는 주문은 1행)를 주문을 읽기 전에 센다.
+ * 목록(`admin_search_orders_console`)과 같은 조건·같은 권한이다. 상한을 넘는 요청을 여러 쪽을 읽은 뒤에야 거절하지 않게 한다.
+ * 세지 못하면 null을 돌려준다 — 부르는 쪽은 쪽을 읽으며 하던 상한 확인을 그대로 한다(상한 자체는 그 확인이 지킨다).
+ */
+export async function getAdminOrderExportSize(filters: AdminOrderFilters): Promise<{ orders: number; rows: number } | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('admin_sales_order_export_size', {
+    p_status: filters.status === 'all' ? null : filters.status,
+    p_from: filters.from,
+    p_to: filters.to,
+    p_query: filters.query || null,
+    p_field: filters.field,
+    p_date_field: filters.dateField ?? 'ordered',
+    p_payment_method: filters.paymentMethod ?? null,
+  });
+  if (error || !data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const { orders, rows } = data as { orders?: unknown; rows?: unknown };
+  const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  return count(orders) && count(rows) ? { orders: orders as number, rows: rows as number } : null;
+}
+
+/**
  * 화면의 목록 수와 출력의 페이지 크기를 모두 RPC 상한(100건) 안에서 적용한다.
  */
 export async function getAdminOrderRecords(
