@@ -6,6 +6,8 @@ import { HashLanding } from '@/components/shell/HashLanding';
 import { CustomerConfirmHost } from '@/components/shell/CustomerConfirmHost';
 import { Space_Grotesk, Space_Mono } from 'next/font/google';
 import './globals.css';
+/* 본문 글꼴 Pretendard 는 우리 서버에서 싣는다 — 외부 CDN의 CSS를 @import 하면 그 서버가 느릴 때 모든 화면이 빈 채로 멈춘다(T7-F03). */
+import './styles/pretendard-font.css';
 import './styles/wc-foundation.css';
 import './styles/wc-admin-surfaces.css';
 import './styles/wc-admin.css';
