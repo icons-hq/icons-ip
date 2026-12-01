@@ -1,6 +1,6 @@
 import 'server-only';
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
-import sharp from 'sharp';
+import sharp from '@/lib/sharp.server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { documentIdentity, OVERSEAS_UPLOAD_LIMIT, type DocumentIdentity } from './overseas-adult';
 
