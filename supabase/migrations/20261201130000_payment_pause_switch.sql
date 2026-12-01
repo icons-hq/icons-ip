@@ -91,10 +91,14 @@ revoke all on function public.admin_set_payment_pause(boolean, text) from public
 grant execute on function public.admin_set_payment_pause(boolean, text) to authenticated;
 
 -- 새 결제 준비. 정지 중이면 시도를 만들기 전에 거절한다(진실원). 나머지는 20261020085302와 같다.
+-- 정기결제 자동 청구(service_prepare_goods_subscription_work)도 이 함수를 부르지만, 그 주기의 주문을 먼저
+-- goods_subscription_cycles.order_id에 적은 뒤 부른다. 일시정지는 고객이 결제창에서 하는 결제만 멈추고 정기결제는
+-- 자체 운영 스위치(goods_subscription_runtime.charge_enabled)를 따르므로, 정기결제 주기에 묶인 주문은 건너뛴다.
 create or replace function public.prepare_goods_payment_attempt(p_user_id uuid,p_order_id uuid,p_provider public.payment_provider) returns jsonb
 language plpgsql volatile security definer set search_path='' as $$
 declare result jsonb;begin
- if private.payment_pause_active() then
+ if private.payment_pause_active()
+  and not exists (select 1 from private.goods_subscription_cycles as cycle where cycle.order_id=p_order_id) then
   raise object_not_in_prerequisite_state using message='payment_paused';end if;
  -- Delegate first to retain all user/provider/TTL checks and the existing
  -- order -> attempt locks. A closed period rolls the prepared attempt back.

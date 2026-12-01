@@ -69,6 +69,11 @@ select set_config('request.jwt.claim.role','service_role',true);
 select pg_temp.expect_subscription_transaction_error($q$select public.service_prepare_goods_subscription_work('b1714000-0000-4000-8000-000000000002','b1714000-0000-4000-8000-000000000030',null,0,'b1714000-0000-4000-8000-000000000020','fake-v1')$q$,'subscription_claim_stale');
 select pg_temp.expect_subscription_transaction_error($q$select public.service_finish_goods_subscription_work('b1714000-0000-4000-8000-000000000002','b1714000-0000-4000-8000-000000000030',null,0,'approved')$q$,'subscription_claim_stale');
 select pg_temp.expect_subscription_transaction_error($q$select public.service_finish_billing_credential_revocation('b1714000-0000-4000-8000-000000000002','b1714000-0000-4000-8000-000000000023',null,0,'revoked')$q$,'billing_credential_claim_stale');
+reset role;
+-- 결제 일시정지(20261201130000) 중에도 정기결제 자동 청구는 자체 스위치를 따라 그대로 준비된다.
+update private.payment_pause_settings set paused=true where singleton;
+set local role service_role;
+select set_config('request.jwt.claim.role','service_role',true);
 select public.service_claim_goods_subscription_work('b1714000-0000-4000-8000-000000000040','b1714000-0000-4000-8000-000000000030') as claimed \gset
 select public.service_prepare_goods_subscription_work('b1714000-0000-4000-8000-000000000002','b1714000-0000-4000-8000-000000000030',
  'b1714000-0000-4000-8000-000000000040',(:'claimed'::jsonb->>'fence')::bigint,'b1714000-0000-4000-8000-000000000020','fake-v1') as work \gset
@@ -79,6 +84,7 @@ select 1/case when :'work'::jsonb->>'kind'='charge' and :'work'::jsonb#>>'{attem
 select public.service_finish_goods_subscription_work('b1714000-0000-4000-8000-000000000002','b1714000-0000-4000-8000-000000000030',
  'b1714000-0000-4000-8000-000000000040',(:'claimed'::jsonb->>'fence')::bigint,'approved','fake_payment_subscription_tx','fake_approval_subscription_tx','12345678','DONE','카드','43301234****123*',clock_timestamp());
 reset role;
+update private.payment_pause_settings set paused=false where singleton;
 select 1/case when (select state='active' and next_slot=1 and last_cycle_number=2 and next_run_at>clock_timestamp() from private.goods_subscription_plans where id=:'plan_id')
  and (select count(*)=2 from private.goods_subscription_cycles where plan_id=:'plan_id')
  and (select status='paid' and total=11000 from public.orders where id=(:'confirmed'::jsonb->>'orderId')::uuid)
