@@ -83,6 +83,8 @@ const operators = [
   sql('delivery_tracking_auto_complete'),
   // 택배 추적 실시간 표시(20261130100000): 고객·운영자 배송 진행 읽기 권한, 배송 출발 알림, 배송 확인 필요, 즉시 조회·변경 알림 대상.
   sql('delivery_tracking_live_surfaces'),
+  // 출고·배송 대량 처리 규모 회귀(20261201220000~220200): 배송 건 8,000개에서 운송장 1,000줄 반입, 배송 중 5,400건의 추적 대상·판정, 자동 거래확정 순서.
+  sql('fulfillment_scale'),
   script('delivery_tracking_concurrency.sh', 'DELIVERY_TRACKING_TEST_SCOPE'),
   script('tracking_number_integrity_concurrency.sh', 'TRACKING_INTEGRITY_TEST_SCOPE'),
   // 배송완료·발송 되돌리기와 택배사 도착 일시(ADR-0045), 되돌리기 대 자동 구매확정·반품 접수 경합.

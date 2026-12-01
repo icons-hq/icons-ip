@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeTrackingAdapter, trackingAdapterFromEnvironment } from './adapter.server';
-import { runDeliveryTrackingTick, type DeliveryTrackingRepository } from './run';
+import { DELIVERY_TRACKING_CONCURRENCY, DELIVERY_TRACKING_TARGET_LIMIT, runDeliveryTrackingTick, type DeliveryTrackingRepository } from './run';
+import { CRON_JOBS } from '@/lib/system-health/cron-jobs';
 import { normalizeTrackingEvents, trackingErrorCode, type TrackingAdapter } from './types';
 
 describe('추적 이벤트 정규화', () => {
@@ -94,6 +95,27 @@ describe('추적 cron 한 회차', () => {
     expect(adapterFor).not.toHaveBeenCalled();
     expect(repo.record).not.toHaveBeenCalled();
     expect(repo.complete).not.toHaveBeenCalled();
+  });
+  it('회차 상한은 주기 조회가 우체국 API 하루 8,000회를 넘지 않는 값이고 기본값으로 쓰인다', async () => {
+    const ticksPerDay = Math.floor((24 * 60) / CRON_JOBS['delivery-tracking'].intervalMinutes);
+    expect(ticksPerDay).toBe(144);
+    expect(DELIVERY_TRACKING_TARGET_LIMIT * ticksPerDay).toBeLessThanOrEqual(8000);
+    // 상한을 한 칸만 올려도 넘는다 — 주기 안에서 쓸 수 있는 가장 큰 값이다.
+    expect((DELIVERY_TRACKING_TARGET_LIMIT + 1) * ticksPerDay).toBeGreaterThan(8000);
+    // DB 함수가 받는 상한(1~200) 안이다.
+    expect(DELIVERY_TRACKING_TARGET_LIMIT).toBeLessThanOrEqual(200);
+    const repo = repository({ targets: vi.fn(async () => ({ enabled: true as const, provider: 'fake', targets: [] })) });
+    await runDeliveryTrackingTick({ repository: repo, adapterFor: () => ({ configured: true, adapter: adapter(vi.fn()) }) });
+    expect(repo.targets).toHaveBeenCalledWith(55);
+  });
+  it('동시 조회 수만큼만 한꺼번에 조회한다', async () => {
+    const targets = Array.from({ length: 20 }, (_, index) => ({ carrier: 'epost', trackingNumber: `60000000000${String(index).padStart(2, '0')}` }));
+    const repo = repository({ targets: vi.fn(async () => ({ enabled: true as const, provider: 'fake', targets })) });
+    let running = 0, peak = 0;
+    const lookup = vi.fn(async () => { running += 1; peak = Math.max(peak, running); await new Promise(resolve => setTimeout(resolve, 2)); running -= 1; return { outcome: 'not_found' as const }; });
+    const result = await runDeliveryTrackingTick({ repository: repo, adapterFor: () => ({ configured: true, adapter: adapter(lookup) }) });
+    expect(result.polled).toBe(20);
+    expect(peak).toBe(DELIVERY_TRACKING_CONCURRENCY);
   });
   it('조회 결과를 운송장별로 기록한 뒤 DB 판정을 부른다', async () => {
     const repo = repository();

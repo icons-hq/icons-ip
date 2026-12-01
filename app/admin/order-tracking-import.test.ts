@@ -420,6 +420,19 @@ describe('bulk tracking action', () => {
     expect((await bulkRegisterAdminOrderTrackingAction({}, data)).errors?.form).toContain('송장번호 열');
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
+  it('문장 시한에 걸린 일괄 등록은 한 줄도 등록하지 않았다고 말하고 파일을 나누라고 안내한다', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+    const result = await bulkRegisterAdminOrderTrackingAction({}, form('00000001,hanjin,12345678'));
+    expect(result.errors?.form).toBe('등록이 제한 시간 안에 끝나지 않아 한 줄도 등록하지 않았습니다. 파일을 절반으로 나눠(500줄 이하) 다시 올려주세요.');
+    expect(result.report).toBeUndefined(); expect(mocks.enqueue).not.toHaveBeenCalled();
+    // 남양주(서원) 회신도 같은 안내다(대조 후보 조회는 성공, 등록만 시한 초과).
+    mocks.rpc.mockImplementation(async (name: string) => name === 'admin_origin_tracking_candidates'
+      ? { error: null, data: { defaultCarrier: 'epost', truncated: false, shipments: [seowonCandidate()], usedTracking: [] } }
+      : { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+    const seowon = await bulkRegisterAdminOrderTrackingAction({}, await seowonForm([seowonRow('합성 키링_빨강', 2, '6012345678901'), seowonRow('합성 엽서_', 1, '6012345678901')]));
+    expect(seowon.errors?.form).toBe('등록이 제한 시간 안에 끝나지 않아 한 줄도 등록하지 않았습니다. 파일을 절반으로 나눠(500줄 이하) 다시 올려주세요.');
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+  });
   it('reports an indeterminate batch response without claiming any rows succeeded', async () => {
     mocks.rpc.mockResolvedValue({ error: null, data: [] });
     const result = await bulkRegisterAdminOrderTrackingAction({}, form('00000001,hanjin,12345678'));

@@ -35,14 +35,23 @@ select 1 / case when (
 ) then 1 else 0 end as assert_settlement_rpc_is_service_only;
 
 -- pg_cron 등록이 마이그레이션에 남아 있어야 재적용/새 환경에서도 확정이 돈다.
+-- 야간 작업은 1,000건 묶음을 남은 건이 없을 때까지(묶음마다 커밋, 안전 상한 100묶음) 잇는 프로시저를 부른다(20261201220200).
+-- 프로시저는 cron(postgres)만 부르고, 트랜잭션 제어를 쓰므로 SECURITY DEFINER·SET 절이 없다.
 select 1 / case when (
   exists (
     select 1
     from cron.job
     where jobname = 'settle-delivered-orders'
       and schedule = '0 18 * * *'
-      and command = 'select public.settle_delivered_orders()'
+      and command = 'call private.settle_delivered_orders_until_done()'
   )
+  and (select p.prokind = 'p' and not p.prosecdef and p.proconfig is null
+         and p.prosrc like '%settled := public.settle_delivered_orders();%' and p.prosrc like '%commit;%'
+         and p.prosrc like '%exit when settled = 0 or batches >= p_max_batches;%'
+       from pg_proc p where p.oid = 'private.settle_delivered_orders_until_done(integer)'::regprocedure)
+  and not has_function_privilege('anon', 'private.settle_delivered_orders_until_done(integer)', 'execute')
+  and not has_function_privilege('authenticated', 'private.settle_delivered_orders_until_done(integer)', 'execute')
+  and not has_function_privilege('service_role', 'private.settle_delivered_orders_until_done(integer)', 'execute')
 ) then 1 else 0 end as assert_settlement_job_is_scheduled;
 
 -- ---------------------------------------------------------------------------
