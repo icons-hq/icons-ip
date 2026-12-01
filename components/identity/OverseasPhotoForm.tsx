@@ -3,11 +3,11 @@
 import { FileImage, FileUp, LockKeyhole, X } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { OVERSEAS_METHOD, OVERSEAS_UPLOAD_LIMIT } from '@/lib/identity/overseas-adult';
+import { OVERSEAS_DOMESTIC_MEMBER, OVERSEAS_METHOD, OVERSEAS_REASON_HEADER, OVERSEAS_UPLOAD_LIMIT } from '@/lib/identity/overseas-adult';
 import type { DocumentCopy } from './overseas-document-copy';
 
 const supported = ['image/jpeg', 'image/png', 'image/webp'];
-type Issue = 'missingFile' | 'invalidFile' | 'numberNeeded' | 'tooLarge' | 'invalidForm' | 'limit' | 'failed';
+type Issue = 'missingFile' | 'invalidFile' | 'numberNeeded' | 'tooLarge' | 'invalidForm' | 'limit' | 'failed' | 'domesticMember';
 type SelectedPhoto = { blob: Blob; filename: string; preview: string };
 
 export function OverseasPhotoForm({ copy: t, onRefresh, statusButton, feedback, reviewNotice, checking }: {
@@ -96,7 +96,9 @@ export function OverseasPhotoForm({ copy: t, onRefresh, statusButton, feedback, 
           'X-Document-Number-Consent': numbers ? 'allow' : 'not-present' },
       });
       if (!response.ok) {
-        setIssue(response.status === 429 ? 'limit' : response.status === 422 ? 'invalidForm' : 'failed');
+        // 국내 회원(거주 국가 한국·인증 번호 +82)은 접수를 받지 않는다. 안내 문구를 보이고 상태를 다시 읽어 휴대폰 본인확인으로 이끈다.
+        const domestic = response.status === 403 && response.headers.get(OVERSEAS_REASON_HEADER) === OVERSEAS_DOMESTIC_MEMBER;
+        setIssue(domestic ? 'domesticMember' : response.status === 429 ? 'limit' : response.status === 422 ? 'invalidForm' : 'failed');
         if (response.status === 409 || response.status === 403) onRefresh();
         return;
       }
