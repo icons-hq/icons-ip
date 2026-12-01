@@ -192,16 +192,12 @@ describe('White Catalog global chrome wiring', () => {
 
 describe('White Catalog home wiring', () => {
   it('loads the home band layer after the chrome', () => {
-    /* 홈 밴드는 크롬 위에 얹히고, 보존 전시용 about-legacy는 그 뒤에서 자기 지면만 덮는다.
-     * 순서가 뒤집히면 홈이 조용히 프리미티브 기본값으로 돌아가거나 about 스타일이 홈까지 끌고 간다. */
+    /* 홈 밴드는 크롬 위에 얹힌다. 순서가 뒤집히면 홈이 조용히 프리미티브 기본값으로 돌아간다. */
     const layout = read('./layout.tsx');
 
     expect(layout).toContain("'./styles/wc-home.css'");
     expect(layout.indexOf("'./styles/wc-home.css'")).toBeGreaterThan(
       layout.indexOf("'./styles/wc-chrome.css'"),
-    );
-    expect(layout.indexOf("'./styles/about-legacy.css'")).toBeGreaterThan(
-      layout.indexOf("'./styles/wc-home.css'"),
     );
   });
 
@@ -238,16 +234,12 @@ describe('White Catalog home wiring', () => {
 describe('White Catalog catalog wiring', () => {
   it('loads the catalog layer after the home bands', () => {
     /* 컬렉션·PDP·카트는 홈 밴드가 쓰는 프리미티브를 지면별로 다시 조율한다 —
-     * 홈보다 먼저 로드되면 같은 특정성에서 그 조율이 통째로 밀린다.
-     * 보존 전시용 about-legacy는 여전히 맨 뒤에서 자기 지면만 덮는다. */
+     * 홈보다 먼저 로드되면 같은 특정성에서 그 조율이 통째로 밀린다. */
     const layout = read('./layout.tsx');
 
     expect(layout).toContain("'./styles/wc-catalog.css'");
     expect(layout.indexOf("'./styles/wc-catalog.css'")).toBeGreaterThan(
       layout.indexOf("'./styles/wc-home.css'"),
-    );
-    expect(layout.indexOf("'./styles/about-legacy.css'")).toBeGreaterThan(
-      layout.indexOf("'./styles/wc-catalog.css'"),
     );
   });
 
@@ -405,16 +397,12 @@ describe('White Catalog catalog wiring', () => {
 describe('White Catalog discovery wiring', () => {
   it('loads the discovery layer after the catalog', () => {
     /* 디렉토리·관·카드팩·바인더·커뮤니티는 카탈로그가 조율한 프리미티브 위에 얹힌다 —
-     * 카탈로그보다 먼저 로드되면 같은 특정성에서 그 조율이 통째로 밀린다.
-     * 보존 전시용 about-legacy는 여전히 맨 뒤에서 자기 지면만 덮는다. */
+     * 카탈로그보다 먼저 로드되면 같은 특정성에서 그 조율이 통째로 밀린다. */
     const layout = read('./layout.tsx');
 
     expect(layout).toContain("'./styles/wc-discovery.css'");
     expect(layout.indexOf("'./styles/wc-discovery.css'")).toBeGreaterThan(
       layout.indexOf("'./styles/wc-catalog.css'"),
-    );
-    expect(layout.indexOf("'./styles/about-legacy.css'")).toBeGreaterThan(
-      layout.indexOf("'./styles/wc-discovery.css'"),
     );
   });
 
@@ -435,16 +423,12 @@ describe('White Catalog discovery wiring', () => {
 describe('White Catalog account-commerce wiring', () => {
   it('loads the account-commerce layer after the discovery bands', () => {
     /* 인증·마이·주문·티켓 지면은 카탈로그·디스커버리가 조율한 프리미티브 위에 얹힌다 —
-     * 디스커버리보다 먼저 로드되면 같은 특정성에서 그 조율이 통째로 밀린다.
-     * 보존 전시용 about-legacy는 여전히 맨 뒤에서 자기 지면만 덮는다. */
+     * 디스커버리보다 먼저 로드되면 같은 특정성에서 그 조율이 통째로 밀린다. */
     const layout = read('./layout.tsx');
 
     expect(layout).toContain("'./styles/wc-account-commerce.css'");
     expect(layout.indexOf("'./styles/wc-account-commerce.css'")).toBeGreaterThan(
       layout.indexOf("'./styles/wc-discovery.css'"),
-    );
-    expect(layout.indexOf("'./styles/about-legacy.css'")).toBeGreaterThan(
-      layout.indexOf("'./styles/wc-account-commerce.css'"),
     );
   });
 
@@ -493,16 +477,12 @@ describe('White Catalog account-commerce wiring', () => {
 describe('White Catalog campaign wiring', () => {
   it('loads the campaign layer after the account-commerce bands', () => {
     /* 캠페인 지면은 파운데이션의 탭·슬라이더·상품 카드 프리미티브를 자기 수치로 재조율한다 —
-     * account-commerce 보다 먼저 로드되면 같은 특정성에서 그 조율이 통째로 밀린다.
-     * 보존 전시용 about-legacy는 여전히 맨 뒤에서 자기 지면만 덮는다. */
+     * account-commerce 보다 먼저 로드되면 같은 특정성에서 그 조율이 통째로 밀린다. */
     const layout = read('./layout.tsx');
 
     expect(layout).toContain("'./styles/wc-campaign.css'");
     expect(layout.indexOf("'./styles/wc-campaign.css'")).toBeGreaterThan(
       layout.indexOf("'./styles/wc-account-commerce.css'"),
-    );
-    expect(layout.indexOf("'./styles/about-legacy.css'")).toBeGreaterThan(
-      layout.indexOf("'./styles/wc-campaign.css'"),
     );
   });
 
@@ -557,7 +537,7 @@ describe('White Catalog campaign wiring', () => {
 });
 
 describe('White Catalog offline popup wiring', () => {
-  it('loads the offline popup layer after the campaign layer and before the retained about surface', () => {
+  it('loads the offline popup layer after the campaign layer', () => {
     /* 오프라인 팝업은 캠페인 카드 문법(R-06 §1.4)과 파운데이션 버튼·스테퍼를 자기 수치로 조율한다 —
      * 앞선 레이어보다 먼저 로드되면 같은 특정성에서 그 조율이 밀린다. */
     const layout = read('./layout.tsx');
@@ -565,9 +545,6 @@ describe('White Catalog offline popup wiring', () => {
     expect(layout).toContain("'./styles/wc-offline-popups.css'");
     expect(layout.indexOf("'./styles/wc-offline-popups.css'")).toBeGreaterThan(
       layout.indexOf("'./styles/wc-campaign.css'"),
-    );
-    expect(layout.indexOf("'./styles/about-legacy.css'")).toBeGreaterThan(
-      layout.indexOf("'./styles/wc-offline-popups.css'"),
     );
   });
 
@@ -594,15 +571,12 @@ describe('White Catalog offline popup wiring', () => {
 });
 
 describe('White Catalog document-page wiring', () => {
-  it('loads the document layer after the campaign layer and before the retained about surface', () => {
+  it('loads the document layer after the campaign layer', () => {
     const layout = read('./layout.tsx');
 
     expect(layout).toContain("'./styles/wc-document.css'");
     expect(layout.indexOf("'./styles/wc-document.css'")).toBeGreaterThan(
       layout.indexOf("'./styles/wc-campaign.css'"),
-    );
-    expect(layout.indexOf("'./styles/about-legacy.css'")).toBeGreaterThan(
-      layout.indexOf("'./styles/wc-document.css'"),
     );
   });
 

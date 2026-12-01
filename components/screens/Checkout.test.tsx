@@ -8,7 +8,7 @@ import type { UserCouponSummary } from '@/lib/coupons';
 import type { CartCouponState } from '@/lib/coupons.server';
 import { Checkout, checkoutMethodAvailable, checkoutSubcopy, checkoutSubmitCaption } from './Checkout';
 import type { CheckoutDraft } from '@/lib/checkout-draft';
-import type { CheckoutClaimRestrictions } from '@/lib/checkout-acknowledgement';
+import { CHECKOUT_MINOR_CANCELLATION_NOTICE, type CheckoutClaimRestrictions } from '@/lib/checkout-acknowledgement';
 
 const mocks = vi.hoisted(() => ({ items: [] as CartItem[], sales: null as AddressGoodsSalesQuote | null }));
 
@@ -617,6 +617,17 @@ describe('Checkout 결제 전 확인 동의', () => {
       expect(html).toContain('주문 상품·수량·결제 금액·배송지를 확인했으며, 구매 조건과 결제에 동의합니다.');
       expect(html.indexOf('name="purchaseAcknowledgement"')).toBeLessThan(html.indexOf('checkout-submit'));
       expect(submitButton(html)).toContain('disabled');
+    }
+  });
+
+  /* 2026-12-01 오픈 점검(T6-F03): 만 14~18세 회원도 살 수 있어 결제 전에 취소권을 알린다. 체크 여부와 무관하게 늘 보인다. */
+  it('체크박스 아래 결제 버튼 위에 만 19세 미만 회원의 주문 취소 고지가 항상 보인다', () => {
+    expect(CHECKOUT_MINOR_CANCELLATION_NOTICE).toBe('만 19세 미만 회원이 법정대리인의 동의 없이 주문한 경우, 본인 또는 법정대리인이 주문을 취소할 수 있습니다.');
+    for (const acknowledged of [false, true]) {
+      const html = render({ paymentAvailable: true, bankTransferAvailable: true, acknowledged });
+      expect(html).toContain(CHECKOUT_MINOR_CANCELLATION_NOTICE);
+      expect(html.indexOf('name="purchaseAcknowledgement"')).toBeLessThan(html.indexOf(CHECKOUT_MINOR_CANCELLATION_NOTICE));
+      expect(html.indexOf(CHECKOUT_MINOR_CANCELLATION_NOTICE)).toBeLessThan(html.indexOf('checkout-submit'));
     }
   });
 
