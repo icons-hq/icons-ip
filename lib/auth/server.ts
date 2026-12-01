@@ -89,6 +89,8 @@ export async function getCurrentAuthState(): Promise<CurrentAuthState> {
 export interface PasswordUpdateState {
   user: { id: string; email: string | null } | null;
   access: PasswordUpdateAccess;
+  /** 계정 기록(identities)의 가입 수단(apple·google·kakao·email …) — SNS 계정 안내가 실제 가입 수단을 짚는다. */
+  providers?: string[];
 }
 
 /** /update-password 화면 판정 — 로그인 사용자와 그 세션이 새 비밀번호를 받을 수 있는지. 서버 action은 같은 판정을 자기 클라이언트로 한다. */
@@ -102,6 +104,7 @@ export async function getPasswordUpdateState(): Promise<PasswordUpdateState> {
 
   return {
     user: { id: data.user.id, email: data.user.email ?? null },
+    providers: (data.user.identities ?? []).flatMap((identity) => identity.provider ? [identity.provider] : []),
     access: await passwordUpdateAccess(
       supabase,
       data.user,

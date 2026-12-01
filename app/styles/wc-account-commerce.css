@@ -324,6 +324,15 @@
   color: #FFFFFF;
 }
 
+/* SNS 계정 안내(/update-password)가 "이 버튼을 누르세요"로 보여 주는 견본 — 누를 수 없는 그림이다. */
+.wc-auth__social-btn--sample {
+  cursor: default;
+}
+
+.wc-auth__panel > .wc-auth__social-row {
+  margin: 4px 0 20px;
+}
+
 /* 약관·안내 잔글 */
 .wc-auth__legal {
   margin: 20px 0 0;

@@ -146,6 +146,7 @@ describe('getPasswordUpdateState', () => {
 
     await expect(getPasswordUpdateState()).resolves.toEqual({
       access: 'allowed',
+      providers: ['email'],
       user: { id: 'user-1', email: 'fan@icons.gg' },
     });
   });
@@ -160,7 +161,7 @@ describe('getPasswordUpdateState', () => {
   it('refuses a social-only account even with a recovery proof', async () => {
     signedInAs([{ provider: 'kakao' }]);
 
-    await expect(getPasswordUpdateState()).resolves.toMatchObject({ access: 'no_email_identity' });
+    await expect(getPasswordUpdateState()).resolves.toMatchObject({ access: 'no_email_identity', providers: ['kakao'] });
     expect(mocks.getClaims).not.toHaveBeenCalled();
   });
 

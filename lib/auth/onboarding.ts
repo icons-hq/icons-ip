@@ -31,6 +31,8 @@ interface AuthErrorLike {
 
 export const AUTH_CALLBACK_PATH = '/auth/callback';
 export const AUTH_RECOVERY_CALLBACK_PATH = '/auth/recovery/callback';
+/* 요청하지 않은 브라우저(메일 앱 안 브라우저 등)에서 연 재설정 링크가 거치는 확인 화면. */
+export const AUTH_RECOVERY_CONFIRM_PATH = '/auth/recovery/confirm';
 export const ACCOUNT_SUSPENDED_PATH = '/account-suspended';
 export const ACCOUNT_DELETION_PATH = '/settings/delete-account';
 /**
@@ -272,7 +274,7 @@ export function passwordResetErrorMessage(code: string | null | undefined): stri
     case 'exchange_failed':
     case 'pkce_code_verifier_not_found':
     case 'browser_mismatch':
-      return '이 브라우저에서 비밀번호 재설정을 완료할 수 없습니다. 재설정 메일을 요청한 브라우저에서 최신 링크를 열거나 새 메일을 요청해주세요.';
+      return '비밀번호 재설정 링크를 확인하지 못했습니다. 가장 최근에 받은 재설정 메일의 링크를 다시 열거나 새 메일을 요청해주세요.';
     case 'missing_code':
       return '비밀번호 재설정 링크가 올바르게 열리지 않았습니다. 로그인 화면에서 새 재설정 메일을 요청해주세요.';
     case 'session_expired':
@@ -315,6 +317,14 @@ export function updatePasswordPath(next: string = '/') {
   const url = new URL(UPDATE_PASSWORD_PATH, 'https://icons.local');
   const safeNext = safeNextPath(next);
   if (safeNext !== '/') url.searchParams.set('next', safeNext);
+  return `${url.pathname}${url.search}`;
+}
+
+/* token_hash는 메일 링크에 이미 실린 값이다 — 확인 화면이 같은 값을 POST로 콜백에 돌려준다. next는 싣지 않는다. */
+export function recoveryLinkConfirmPath(tokenHash: string) {
+  const url = new URL(AUTH_RECOVERY_CONFIRM_PATH, 'https://icons.local');
+  url.searchParams.set('token_hash', tokenHash);
+  url.searchParams.set('type', 'recovery');
   return `${url.pathname}${url.search}`;
 }
 

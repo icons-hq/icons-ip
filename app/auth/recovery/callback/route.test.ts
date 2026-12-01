@@ -4,7 +4,7 @@ import {
   passwordRecoveryProofFromCookie,
   signedAuthNextCookieValue,
 } from '../../../../lib/auth/recovery.server';
-import { GET } from './route';
+import { GET, POST } from './route';
 
 const AUTH_NEXT_COOKIE_NAME = 'icons_auth_recovery_next';
 const RECOVERY_PROOF_COOKIE_NAME = 'icons_auth_recovery_proof';
@@ -50,6 +50,22 @@ vi.mock('@supabase/ssr', () => ({
 function request(path: string, cookieValue?: string) {
   return new NextRequest(new URL(path, 'https://iconsip.com'), {
     headers: cookieValue ? { cookie: `${AUTH_NEXT_COOKIE_NAME}=${cookieValue}` } : undefined,
+  });
+}
+
+function confirmPost(
+  fields: Record<string, string>,
+  headers: Record<string, string> = { origin: 'https://iconsip.com', 'sec-fetch-site': 'same-origin' },
+  cookieValue?: string,
+) {
+  return new NextRequest(new URL('/auth/recovery/callback', 'https://iconsip.com'), {
+    method: 'POST',
+    body: new URLSearchParams(fields),
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      ...headers,
+      ...(cookieValue ? { cookie: `${AUTH_NEXT_COOKIE_NAME}=${cookieValue}` } : {}),
+    },
   });
 }
 
@@ -221,16 +237,126 @@ describe('GET /auth/recovery/callback', () => {
     expect(mocks.verifyOtp).not.toHaveBeenCalled();
   });
 
-  it('does not consume a token hash when the requesting-browser state is missing', async () => {
+  it('sends a link opened in another browser to the confirm screen without consuming the token hash', async () => {
     const response = await GET(request(
       '/auth/recovery/callback?token_hash=recovery-token-hash&type=recovery',
     ));
 
+    expect(response.status).toBe(307);
     expect(locationPath(response)).toBe(
-      '/login?mode=reset&reset_error=browser_mismatch',
+      '/auth/recovery/confirm?token_hash=recovery-token-hash&type=recovery',
     );
     expect(mocks.verifyOtp).not.toHaveBeenCalled();
     expect(mocks.getUser).not.toHaveBeenCalled();
+  });
+
+  it('verifies the token hash from the confirm screen in a browser that did not request the reset', async () => {
+    mocks.verifyOtp.mockImplementationOnce(async () => {
+      mocks.setAll?.([
+        {
+          name: 'sb-local-auth-token',
+          value: 'session-value',
+          options: { httpOnly: true, path: '/', sameSite: 'lax' },
+        },
+      ], {});
+      return {
+        data: { session: { access_token: 'redacted' }, user: { id: 'user-1' } },
+        error: null,
+      };
+    });
+
+    const response = await POST(confirmPost({ token_hash: 'recovery-token-hash', type: 'recovery' }));
+
+    expect(mocks.verifyOtp).toHaveBeenCalledWith({ token_hash: 'recovery-token-hash', type: 'recovery' });
+    expect(response.status).toBe(303);
+    expect(locationPath(response)).toBe('/update-password?session_ready=1');
+    expect(response.headers.get('set-cookie')).toContain('sb-local-auth-token=session-value');
+    expect(passwordRecoveryProofFromCookie(
+      response.cookies.get(RECOVERY_PROOF_COOKIE_NAME)?.value,
+      Date.now(),
+      SECRET,
+    )).toMatchObject({ sessionId: 'recovery-session-1', userId: 'user-1' });
+  });
+
+  it('accepts the confirm form from the host the customer opened even behind a proxy address', async () => {
+    mocks.verifyOtp.mockResolvedValueOnce({
+      data: { session: { access_token: 'redacted' }, user: { id: 'user-1' } },
+      error: null,
+    });
+
+    const response = await POST(confirmPost(
+      { token_hash: 'recovery-token-hash', type: 'recovery' },
+      { origin: 'https://www.xsquare.kr', 'x-forwarded-host': 'www.xsquare.kr', 'x-forwarded-proto': 'https', 'sec-fetch-site': 'same-origin' },
+    ));
+
+    expect(locationPath(response)).toBe('/update-password?session_ready=1');
+    expect(mocks.verifyOtp).toHaveBeenCalledOnce();
+  });
+
+  it('accepts an opaque origin only when the browser marks the post as same-origin', async () => {
+    mocks.verifyOtp.mockResolvedValueOnce({
+      data: { session: { access_token: 'redacted' }, user: { id: 'user-1' } },
+      error: null,
+    });
+
+    const response = await POST(confirmPost(
+      { token_hash: 'recovery-token-hash', type: 'recovery' },
+      { origin: 'null', 'sec-fetch-site': 'same-origin' },
+    ));
+
+    expect(locationPath(response)).toBe('/update-password?session_ready=1');
+  });
+
+  it('keeps the requesting browser next path when the confirm screen posts with the signed state', async () => {
+    mocks.verifyOtp.mockResolvedValueOnce({
+      data: { session: { access_token: 'redacted' }, user: { id: 'user-1' } },
+      error: null,
+    });
+
+    const response = await POST(confirmPost(
+      { token_hash: 'recovery-token-hash', type: 'recovery' },
+      undefined,
+      signedRecoveryCookie(),
+    ));
+
+    expect(locationPath(response)).toBe('/update-password?session_ready=1&next=%2Fcommunity%3Fsort%3Dhot');
+  });
+
+  it.each([
+    ['a cross-site form', { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' }],
+    ['an untrusted origin', { origin: 'https://evil.example' }],
+    ['an origin that differs from the requested host', { origin: 'https://evil.example', host: 'xsquare.kr' }],
+    ['an opaque origin', { origin: 'null' }],
+    ['an opaque origin from another site', { origin: 'null', 'sec-fetch-site': 'cross-site' }],
+    ['no origin or fetch metadata', {}],
+  ])('rejects %s without consuming the token hash', async (_label, headers) => {
+    const response = await POST(confirmPost({ token_hash: 'recovery-token-hash', type: 'recovery' }, headers));
+
+    expect(response.status).toBe(303);
+    expect(locationPath(response)).toBe('/login?mode=reset&reset_error=browser_mismatch');
+    expect(mocks.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it('rejects a confirm post without a recovery token hash', async () => {
+    const missing = await POST(confirmPost({ type: 'recovery' }));
+    expect(locationPath(missing)).toBe('/login?mode=reset&reset_error=missing_code');
+
+    const wrongType = await POST(confirmPost({ token_hash: 'recovery-token-hash', type: 'signup' }));
+    expect(locationPath(wrongType)).toBe('/login?mode=reset&reset_error=browser_mismatch');
+    expect(mocks.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it('routes an expired token hash from the confirm screen through the recovery error UX', async () => {
+    mocks.verifyOtp.mockResolvedValueOnce({
+      data: { session: null, user: null },
+      error: { code: 'otp_expired', message: 'private token detail' },
+    });
+
+    const response = await POST(confirmPost({ token_hash: 'reused-token-hash', type: 'recovery' }));
+
+    expect(response.status).toBe(303);
+    expect(locationPath(response)).toBe('/login?mode=reset&reset_error=link_expired_or_used');
+    expect(response.cookies.get(RECOVERY_PROOF_COOKIE_NAME)).toBeUndefined();
   });
 
   it('normalizes an expired provider link before attempting verification', async () => {

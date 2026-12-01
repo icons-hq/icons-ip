@@ -170,8 +170,8 @@ describe("signInWithEmailAction '로그인 상태 유지'", () => {
     mocks.cookies.set('icons_auth_session_only', '1');
     mocks.signInWithPassword.mockResolvedValue({ data: { user: null }, error: { message: 'invalid' } });
 
-    await expect(signInWithEmailAction({}, keepForm(true))).resolves.toEqual({ errors: { form: '이메일 또는 비밀번호를 확인해주세요.' } });
-    await expect(signInWithEmailAction({}, keepForm(false))).resolves.toEqual({ errors: { form: '이메일 또는 비밀번호를 확인해주세요.' } });
+    await expect(signInWithEmailAction({}, keepForm(true))).resolves.toEqual({ errors: { form: '이메일 또는 비밀번호를 확인해주세요. Google·카카오·Apple로 가입했다면 비밀번호가 없으니 아래 SNS 버튼으로 로그인해주세요.' } });
+    await expect(signInWithEmailAction({}, keepForm(false))).resolves.toEqual({ errors: { form: '이메일 또는 비밀번호를 확인해주세요. Google·카카오·Apple로 가입했다면 비밀번호가 없으니 아래 SNS 버튼으로 로그인해주세요.' } });
 
     expect(mocks.cookieSets).toEqual([]);
     expect(mocks.cookieDeletes).toEqual([]);
