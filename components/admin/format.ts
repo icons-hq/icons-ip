@@ -20,8 +20,9 @@ export function formatKrwExact(value: number) {
 
 export type MetricChangeType = 'positive' | 'negative' | 'neutral';
 
-export function metricChange(metric: AdminMetricWindow): { change: string; changeType: MetricChangeType } {
-  if (!metric.previous) {
+/** 읽지 못한 지표(null)와 직전 기간 값이 없는 지표는 증감을 내지 않는다. */
+export function metricChange(metric: AdminMetricWindow | null): { change: string; changeType: MetricChangeType } {
+  if (!metric?.previous) {
     return { change: '—', changeType: 'neutral' };
   }
   const pct = ((metric.current - metric.previous) / metric.previous) * 100;

@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PublicGoodsAnnouncement } from '@/lib/admin/goods-announcements';
 import { GoodAnnouncements } from './GoodAnnouncements';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const boundaryRefresh = vi.hoisted(() => ({ calls: [] as { nextChangeAt: string | number | null }[] }));
+vi.mock('./ProductDetailRefresh', () => ({ ProductDetailRefresh: (props: { nextChangeAt: string | number | null }) => { boundaryRefresh.calls.push(props); return null; } }));
 const notice = (fields: Partial<PublicGoodsAnnouncement> = {}): PublicGoodsAnnouncement => ({ id: 'notice', title: '배송 일정', body: '금요일 출고', format: 'plain',
   category: 'shipping', device: 'all', placement: 'top', important: false, ...fields });
 describe('공개 상품 공지', () => {
@@ -14,6 +16,14 @@ describe('공개 상품 공지', () => {
   it('공지 없음과 조회 실패를 구별한다', () => {
     expect(renderToStaticMarkup(<GoodAnnouncements data={{ items: [], nextChangeAt: null }} />)).toBe('');
     expect(renderToStaticMarkup(<GoodAnnouncements data={{ items: [], nextChangeAt: null, unavailable: true }} />)).toContain('불러오지 못했습니다');
+  });
+  it('공지 전환 시각은 상단 한 곳만 경계 새로고침에 넘긴다(보여 줄 공지가 없거나 조회에 실패해도)', () => {
+    const nextChangeAt = '2026-12-02T02:00:00Z';
+    for (const data of [{ nextChangeAt, items: [notice()] }, { nextChangeAt, items: [] }, { nextChangeAt, items: [], unavailable: true }]) {
+      boundaryRefresh.calls = [];
+      renderToStaticMarkup(<><GoodAnnouncements data={data} /><GoodAnnouncements data={data} placement="bottom" /></>);
+      expect(boundaryRefresh.calls).toEqual([{ nextChangeAt }]);
+    }
   });
   /* 1027T-005: 같은 조회 결과를 위치마다 나눠 그린다. 조회 실패 안내는 상단 한 곳만 말한다. */
   it('상단은 상단 공지만 상품 공지사항으로, 하단은 하단 공지만 상품 안내로 그린다', () => {

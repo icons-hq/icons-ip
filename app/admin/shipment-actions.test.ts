@@ -359,6 +359,13 @@ describe('발송 대기 행 운송장·배송 방법 액션 (S36-072·S36-X04)',
     expect(mocks.refresh).toHaveBeenCalledWith('/admin/sales/dispatch');
     expect(mocks.refresh).toHaveBeenCalledWith('/admin/sales/orders/[orderId]', 'page');
   });
+  it('행 운송장 등록이 문장 시한에 걸리면 한 건도 등록하지 않았다고 말하고 나눠 등록하라고 안내한다', async () => {
+    mocks.auth.mockResolvedValue({ operatorAccess: legacyOperatorAccessFixture(), isConfigured: true, user: { id: 'staff' }, isStaff: true, role: 'staff' });
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+    expect(await registerShipmentTrackingAction([{ shipmentId: ID, carrier: 'hanjin', trackingNumber: '123456789012' }]))
+      .toEqual({ ok: false, error: '등록이 제한 시간 안에 끝나지 않아 한 건도 등록하지 않았습니다. 배송 건을 절반으로 나눠 다시 등록해주세요.' });
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+  });
 
   it('이미 다른 운송장으로 발송된 건은 덮어쓰지 않고 행 사유로 돌려주며, 메일 대기열 실패는 경고로 남긴다', async () => {
     mocks.rpc.mockResolvedValue({ data: [{ line: 1, reference: ID, ok: false, error: 'shipment_tracking_conflict' }], error: null });

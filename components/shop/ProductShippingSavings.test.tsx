@@ -19,6 +19,7 @@ vi.mock('@/lib/supabase/config', () => ({ getSupabaseConfig: () => ({ isConfigur
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ rpc: mocks.rpc }) }));
 
 import { ProductCard } from '@/components/wc/ProductCard';
+import { ProductDetailRefresh } from './ProductDetailRefresh';
 import { ProductShippingSavings } from './ProductShippingSavings';
 
 const option: GoodOption = { id: '92200000-0000-4000-8000-000000000001', name: '기본', code: 'BASE', price: 12000, stockQty: 5, isDefault: true, attributes: {} };
@@ -75,6 +76,23 @@ describe('ProductShippingSavings listing cards', () => {
 
     hooks.state[0] = { key: `g13:${option.id}:1`, value: savings };
     expect(cardProps(render()).map(card => card.action)).toEqual([undefined, undefined]);
+  });
+});
+
+/* T9-F11 — 후보의 전환 시각은 서버 액션으로 읽은 값이라 화면 새로고침으로 바뀌지 않는다. 같은 경계가 남아도 다시 확인하지 않게 넘긴다. */
+describe('ProductShippingSavings boundary refresh', () => {
+  it('후보의 전환 시각을 다시 확인 없이 한 번만 새로 읽도록 넘긴다', () => {
+    hooks.state[0] = { key: `g13:${option.id}:1`, value: { ...savings, nextChangeAt: '2026-12-02T02:00:00Z' } };
+    const found: unknown[] = [];
+    const visit = (value: unknown) => {
+      if (Array.isArray(value)) { value.forEach(visit); return; }
+      if (!value || typeof value !== 'object') return;
+      const element = value as { type?: unknown; props?: Record<string, unknown> };
+      if (element.type === ProductDetailRefresh) found.push(element.props);
+      if (element.props?.children !== undefined) visit(element.props.children);
+    };
+    visit(render());
+    expect(found).toEqual([{ nextChangeAt: '2026-12-02T02:00:00Z', recheck: false }]);
   });
 });
 

@@ -13,6 +13,9 @@ import { productCardUnavailableLabel, type ProductCardChip } from '@/lib/product
 
 export type { ProductCardChip, ProductCardChipKind } from '@/lib/product-card-chips';
 
+/* 카드의 상세 링크(4곳)는 prefetch={false}다 — 화면에 보이는 카드마다 상세를 미리 받으면, 판매 시작 순간 열려 있던 탭이 자동으로 새로 읽을 때
+   그 수만큼의 미리 받기가 서버(신원 확인·조회)로 한꺼번에 몰려 요청이 배로 불어난다(T9-F04). 상세는 누를 때 받는다. */
+
 export interface ProductCardProps {
   href: string;
   name: string;
@@ -68,7 +71,7 @@ function MaskedProductCard({ action, className, href, name, price, priceMax, bra
   return (
     <article className={`wc-product-card wc-product-card--masked${className ? ` ${className}` : ''}`}>
       <div className="wc-product-card__media">
-        <Link aria-hidden className="wc-product-card__media-link" href={href} tabIndex={-1}>
+        <Link aria-hidden className="wc-product-card__media-link" href={href} prefetch={false} tabIndex={-1}>
           <div className="wc-product-card__image wc-product-card__adult-cover">
             <span className="wc-product-card__adult-mark">19</span>
           </div>
@@ -78,7 +81,7 @@ function MaskedProductCard({ action, className, href, name, price, priceMax, bra
       <div className="wc-product-card__info">
         {brand ? <p className="wc-product-card__brand">{brand}</p> : null}
         <h3 className="wc-product-card__name">
-          <Link className="wc-product-card__name-link" href={href}>{name}</Link>
+          <Link className="wc-product-card__name-link" href={href} prefetch={false}>{name}</Link>
         </h3>
         <p className="wc-product-card__adult-note">성인 인증 후 볼 수 있어요</p>
         <PriceBlock price={price} priceMax={priceMax} variant="inline" />
@@ -140,7 +143,7 @@ export function ProductCard({
   return (
     <article className={`wc-product-card${className ? ` ${className}` : ''}`} data-list-shape={configured ? imageShape ?? listing.imageShape : undefined}>
       <div className="wc-product-card__media">
-        <Link aria-hidden className="wc-product-card__media-link" href={href} tabIndex={-1}>
+        <Link aria-hidden className="wc-product-card__media-link" href={href} prefetch={false} tabIndex={-1}>
           {image ?? <div className="wc-product-card__image" style={{ background: goodsImageBackground(selectedImage) }} />}
           {availabilityLabel ? (
             <div className="wc-product-card__soldout"><span>{saleLabel ?? 'SOLD OUT'}</span></div>
@@ -152,7 +155,7 @@ export function ProductCard({
       <div className="wc-product-card__info">
         {brand ? <p className="wc-product-card__brand">{brand}</p> : null}
         <h3 className="wc-product-card__name">
-          <Link className="wc-product-card__name-link" href={href}>{name}</Link>
+          <Link className="wc-product-card__name-link" href={href} prefetch={false}>{name}</Link>
           {availabilityLabel ? <span className="wc-sr-only"> ({availabilityLabel})</span> : null}
         </h3>
         {configured && listing.showColors && listingAppearance?.colors.length ? <ul className="wc-product-card__colors" aria-label="상품 색상">{listingAppearance.colors.map(chip => <li key={chip.label} title={chip.label}><span style={{ backgroundColor: chip.hex }} /><span className="wc-sr-only">{chip.label}</span></li>)}</ul> : null}

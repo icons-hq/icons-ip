@@ -11,6 +11,18 @@ import {
 /** Shipment UUID is canonical; a single-shipment order also accepts its order reference. */
 export const TRACKING_IMPORT_ROW_LIMIT = 1000;
 
+/**
+ * 운송장 일괄 등록이 DB 문장 시한에 걸렸을 때(Postgres 57014)의 안내.
+ * 등록은 한 트랜잭션이라 시한에 걸리면 한 줄도 남지 않는다 — 같은 파일을 다시 올려도 결과가 같으므로, 줄 수를 줄이라고 말한다.
+ */
+export const TRACKING_IMPORT_TIMEOUT_MESSAGE = '등록이 제한 시간 안에 끝나지 않아 한 줄도 등록하지 않았습니다. 파일을 절반으로 나눠(500줄 이하) 다시 올려주세요.';
+/** 선택한 배송 건의 운송장 등록(발송관리 목록)이 같은 시한에 걸렸을 때의 안내. */
+export const TRACKING_SELECTION_TIMEOUT_MESSAGE = '등록이 제한 시간 안에 끝나지 않아 한 건도 등록하지 않았습니다. 배송 건을 절반으로 나눠 다시 등록해주세요.';
+/** DB가 문장 시한 초과로 답했는가. 응답이 끊겨 결과를 모르는 경우(코드 없음)와 가른다. */
+export function isStatementTimeout(error: { code?: string | null } | null | undefined): boolean {
+  return error?.code === '57014';
+}
+
 export interface TrackingImportRow {
   /** 원본 줄 번호(1-based). 실패 리포트가 "몇 번째 줄"을 말할 수 있어야 한다. */
   line: number;

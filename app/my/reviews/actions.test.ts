@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PHOTO_TOO_LARGE_MESSAGE } from '@/lib/photo-upload';
 import { createReviewAction, updateReviewAction } from './actions';
 
 const ORDER_ID = '11111111-1111-4111-8111-111111111111';
@@ -43,6 +44,12 @@ vi.mock('next/navigation', () => ({
 function imageFile(name: string) {
   const file = new File(['x'], name, { type: 'image/jpeg' });
   Object.defineProperty(file, 'size', { value: 2048 });
+  return file;
+}
+
+function sizedImage(name: string, size: number) {
+  const file = new File(['x'], name, { type: 'image/jpeg' });
+  Object.defineProperty(file, 'size', { value: size });
   return file;
 }
 
@@ -193,6 +200,19 @@ describe('createReviewAction', () => {
     expect(mocks.remove.mock.calls[0][0]).toHaveLength(1);
   });
 
+  /* 사진 합계가 서버 액션 본문 안전선을 넘으면(화면 검사를 거치지 않은 요청) 사진도 올리지 않고 RPC도 부르지 않는다. */
+  it('사진 합계가 안전선을 넘으면 용량 안내만 돌려주고 아무것도 올리지 않는다', async () => {
+    const formData = createForm();
+    formData.append('images', sizedImage('a.jpg', 1.5 * 1024 * 1024));
+    formData.append('images', sizedImage('b.jpg', 1.5 * 1024 * 1024));
+
+    const state = await createReviewAction({}, formData);
+
+    expect(state.errors?.images).toBe(PHOTO_TOO_LARGE_MESSAGE);
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
   it('업로드가 실패하면 RPC를 부르지 않는다', async () => {
     mocks.upload.mockResolvedValue({ error: { message: 'storage down' } });
     const formData = createForm();
@@ -239,6 +259,17 @@ describe('updateReviewAction', () => {
     await updateReviewAction({}, formData);
 
     expect(mocks.remove).toHaveBeenCalledWith([dropped]);
+  });
+
+  it('수정에서도 새 사진 합계가 안전선을 넘으면 용량 안내만 돌려주고 올리지 않는다', async () => {
+    const formData = updateForm();
+    formData.append('images', sizedImage('big.jpg', 3 * 1024 * 1024));
+
+    const state = await updateReviewAction({}, formData);
+
+    expect(state.errors?.images).toBe(PHOTO_TOO_LARGE_MESSAGE);
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
   it('블라인드된 리뷰 수정 거절을 그대로 옮긴다', async () => {

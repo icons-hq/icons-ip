@@ -15,7 +15,8 @@ export function ProductMosaic({ band }: { band: HomeMosaicBand }) {
       {band.heading || band.subtitle ? <header>{band.heading ? <h3>{band.heading}</h3> : null}{band.subtitle ? <p>{band.subtitle}</p> : null}</header> : null}
       <div className="wc-product-mosaic__scroll" tabIndex={0} role="region" aria-label={`${band.title} 상품 이미지, 가로로 스크롤`}>
         <ol className="wc-product-mosaic__grid">{band.tiles.map((tile, index) => <li key={index} data-slot={index + 1} data-empty={!tile}>
-          {tile ? <Link href={tile.good.href} aria-label={`${tile.good.name}${tileStatus(tile.good) ? ` · ${tileStatus(tile.good)}` : ''}`}>
+          {/* 상품 상세 링크는 ProductCard와 같이 미리 받지 않는다(T9-F04). */}
+          {tile ? <Link href={tile.good.href} prefetch={false} aria-label={`${tile.good.name}${tileStatus(tile.good) ? ` · ${tileStatus(tile.good)}` : ''}`}>
             {/* Validated uploaded art is served from the catalog media store. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={tile.imageUrl} alt={tile.good.name} loading="lazy" />

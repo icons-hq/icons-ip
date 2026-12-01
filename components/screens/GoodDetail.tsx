@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { GoodBuyBars, GoodPurchasePanel, GoodRailBuyBox, purchaseSheetAvailable, useAddToCartResult, useGoodPurchase } from '@/components/shop/GoodPurchasePanel';
 import { useGiftPurchaseAvailable } from '@/components/gifts/GiftPurchaseEntry';
@@ -35,6 +35,7 @@ import type { PublicGoodMedia } from '@/lib/goods-media';
 import { cartOptionGood, variantSearchForSelection, variantSyncDefault } from '@/lib/goods-options';
 import { GoodSizeChart } from '@/components/shop/GoodSizeChart';
 import { goodsVolumeBoundary } from '@/lib/goods-transaction-presentation';
+import { ProductDetailRefresh } from '@/components/shop/ProductDetailRefresh';
 import { GoodAdditionalInfo } from '@/components/shop/GoodAdditionalInfo';
 
 /*
@@ -188,7 +189,6 @@ export function GoodDetailView({
 }: GoodDetailViewProps) {
   const { good, ip } = detail;
   const searchParams = useSearchParams();
-  const router = useRouter();
   const tabsRef = useRef<HTMLDivElement>(null);
   const railEndRef = useRef<HTMLSpanElement>(null);
   const [panelsInView, setPanelsInView] = useState(false);
@@ -246,27 +246,6 @@ export function GoodDetailView({
       return Number.isFinite(time) ? Math.min(earliest ?? time, time) : earliest;
     }, next);
   }, null) ?? null;
-  useEffect(() => {
-    if (embedded || nextPriceChange === null) return;
-    const refreshAtBoundary = () => {
-      if (document.visibilityState !== 'hidden' && Date.now() >= nextPriceChange) router.refresh();
-    };
-    let timer: ReturnType<typeof setTimeout>;
-    const scheduleBoundary = () => {
-      timer = setTimeout(() => {
-        if (Date.now() < nextPriceChange) scheduleBoundary();
-        else refreshAtBoundary();
-      }, Math.min(2_147_483_647, Math.max(100, nextPriceChange - Date.now() + 25)));
-    };
-    scheduleBoundary();
-    window.addEventListener('focus', refreshAtBoundary);
-    document.addEventListener('visibilitychange', refreshAtBoundary);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('focus', refreshAtBoundary);
-      document.removeEventListener('visibilitychange', refreshAtBoundary);
-    };
-  }, [embedded, nextPriceChange, router]);
 
   /* 데스크톱 레일 박스는 레일 안 sticky 라 탭 섹션이 화면에 있는 동안 화면 하단에 붙고,
      레일 끝이 화면에 들어오면 레일과 함께 밀려 올라간다. 문의 런처가 그 박스와 겹치지 않도록
@@ -388,6 +367,8 @@ export function GoodDetailView({
 
   return (
     <Root className={`wc-root wc-pdp${embedded ? ' is-embedded' : ''}`} data-rail-box={embedded ? undefined : railBox}>
+      {/* 이 상품의 판매 시작·종료, 가격·예약 전환 시각이 지나면 새로 읽는다. 구매를 기다리는 화면이라 흩뿌리는 폭을 좁게 둔다(lib/boundary-refresh). */}
+      {!embedded ? <ProductDetailRefresh nextChangeAt={nextPriceChange} spread="purchase" /> : null}
       <div className="wc-container">
         <div className="wc-pdp__layout">
           {promotionBanner && !embedded ? <div className="wc-pdp__gallery-column">{promotionBanner}<PdpGallery key={`${good.id}:${media?.settings.priority}:${media?.video?.id}:${media?.shortclip?.id}`} frames={frames} goodName={good.name} overlay={purchaseMessages} media={media} selectedReviews={selectedReviews} /></div> : <PdpGallery key={`${good.id}:${media?.settings.priority}:${media?.video?.id}:${media?.shortclip?.id}`} frames={frames} goodName={good.name} overlay={!embedded ? purchaseMessages : undefined} media={!embedded ? media : undefined} selectedReviews={!embedded ? selectedReviews : undefined} />}

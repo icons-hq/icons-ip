@@ -1,17 +1,15 @@
 'use client';
-import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-export function ProductDetailRefresh({ nextChangeAt, onRefresh }: { nextChangeAt: string | null; onRefresh?: () => void }) {
-  const router = useRouter();
-  useEffect(() => {
-    const boundary = nextChangeAt ? Date.parse(nextChangeAt) : NaN;
-    if (!Number.isFinite(boundary)) return;
-    let refreshed = false;
-    const refresh = () => { if (!refreshed && document.visibilityState !== 'hidden' && Date.now() >= boundary) { refreshed = true; if (onRefresh) onRefresh(); else router.refresh(); } };
-    let timer: ReturnType<typeof setTimeout>;
-    const schedule = () => { timer = setTimeout(() => { if (Date.now() < boundary) schedule(); else refresh(); }, Math.min(2147483647, Math.max(100, boundary - Date.now() + 50))); };
-    schedule(); window.addEventListener('focus', refresh); document.addEventListener('visibilitychange', refresh);
-    return () => { clearTimeout(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
-  }, [nextChangeAt, onRefresh, router]);
+import type { BoundaryRefreshSpread } from '@/lib/boundary-refresh';
+import { useBoundaryRefresh } from './useBoundaryRefresh';
+
+/** 다음 전환 시각이 지나면 서버 속성(또는 onRefresh의 목록)을 새로 읽는다. 지연·다시 확인·중복 방지는 useBoundaryRefresh가 맡는다. */
+export function ProductDetailRefresh({ nextChangeAt, onRefresh, spread, recheck }: {
+  /** 다음 전환 시각(ISO 문자열 또는 epoch ms). */
+  nextChangeAt: string | number | null;
+  onRefresh?: () => void;
+  spread?: BoundaryRefreshSpread;
+  recheck?: boolean;
+}) {
+  useBoundaryRefresh(nextChangeAt, { onRefresh, spread, recheck });
   return null;
 }
