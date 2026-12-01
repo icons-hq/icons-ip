@@ -57,6 +57,16 @@ export interface DeliveryTrackingTickOptions {
 
 const EMPTY = { polled: 0, failed: 0, unsupported: 0, recorded: 0, duplicates: 0, ignored: 0, invalid: 0, completed: 0, held: 0, skipped: 0 };
 
+/**
+ * 한 회차에 조회하는 운송장 수(외부 호출 상한). cron은 10분마다(하루 144회차) 돌므로 55개면 하루 최대 7,920회다 — 우체국 종적 조회
+ * 개발계정 한도(하루 10,000회)에서 주기 조회가 8,000회를 넘지 않게 잡은 값이고, 남는 2,080회는 운영자 [택배사 기록 다시 확인]과
+ * 재시도 여유다. 시간당 330개라, 배송 중 우체국 운송장이 330개를 넘으면 실제 조회 간격은 설정(60분)이 아니라
+ * 운송장 수 ÷ 330시간이 된다. 한도·주기를 바꾸면 docs/runbooks/delivery-tracking.md의 계산과 시험(tracking.test.ts)을 함께 고친다.
+ */
+export const DELIVERY_TRACKING_TARGET_LIMIT = 55;
+/** 동시에 조회하는 수. 상한을 올린 만큼 올려, 느린 조회가 겹쳐도 회차가 전과 같은 묶음 수(10묶음) 안에 끝나게 한다. */
+export const DELIVERY_TRACKING_CONCURRENCY = 6;
+
 async function lookupWithTimeout(adapter: TrackingAdapter, target: TrackingTarget, timeoutMs: number): Promise<TrackingPollResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -75,7 +85,8 @@ async function lookupWithTimeout(adapter: TrackingAdapter, target: TrackingTarge
 
 /**
  * 택배사가 지원하지 않는 운송장(어댑터가 그 택배사를 조회하지 못함)의 조회 오류 코드. 조회 실패가 아니라 설정 문제라 503으로 세지 않고
- * `unsupported`로 따로 센다. 조회 기록(polls)은 남겨 다른 운송장이 조회 차례를 잃지 않게 한다.
+ * `unsupported`로 따로 센다. 조회 기록(polls)은 남긴다 — DB(`service_delivery_tracking_targets`)는 이 답을 받은 택배사의 운송장을
+ * 하루 동안 대상에서 빼, 조회할 수 없는 택배사가 매시간 차례를 차지하지 않게 한다(하루 뒤 한 회차만큼 다시 물어본다).
  */
 export const CARRIER_UNSUPPORTED = 'carrier_unsupported';
 
@@ -104,7 +115,8 @@ export async function refreshDeliveryTracking(options: {
 }
 
 export async function runDeliveryTrackingTick(options: DeliveryTrackingTickOptions): Promise<DeliveryTrackingTickResult> {
-  const { repository, adapterFor, targetLimit = 40, completeLimit = 100, concurrency = 4, lookupTimeoutMs = 6000, budgetMs = 35_000, now = Date.now } = options;
+  const { repository, adapterFor, targetLimit = DELIVERY_TRACKING_TARGET_LIMIT, completeLimit = 100, concurrency = DELIVERY_TRACKING_CONCURRENCY,
+    lookupTimeoutMs = 6000, budgetMs = 35_000, now = Date.now } = options;
   const started = now();
   const failedStages: DeliveryTrackingStage[] = [];
   let selection: Awaited<ReturnType<DeliveryTrackingRepository['targets']>> | null = null;
