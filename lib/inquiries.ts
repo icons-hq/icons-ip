@@ -8,6 +8,12 @@
  * (supabase/migrations/20260818100001_inquiry_threads.sql). 한쪽만 넓히면
  * 새 값이 화면에는 뜨는데 저장이 거절되거나, 저장된 값이 화면에서 사라진다. */
 
+import {
+  PHOTO_TOO_LARGE_MESSAGE,
+  PHOTO_UPLOAD_TOTAL_MAX_BYTES,
+  photosFitUploadLimit,
+} from './photo-upload';
+
 export const INQUIRY_CATEGORIES = [
   { id: 'order', label: '주문/배송' },
   /* "취소/반품/교환"에 관한 질문이다. 클레임 레코드 자체가 아니다 —
@@ -78,7 +84,9 @@ export function isInquiryStatus(value: unknown): value is InquiryStatus {
 export const MAX_INQUIRY_TITLE_LENGTH = 80;
 export const MAX_INQUIRY_BODY_LENGTH = 2000;
 export const MAX_INQUIRY_IMAGES = 3;
-export const MAX_INQUIRY_IMAGE_BYTES = 5 * 1024 * 1024;
+/* 사진은 서버 액션 본문(3MB)으로 올라가므로 한 장도 합계 안전선(2.5MB)을 넘을 수 없다. 화면은 사진을 고르는 순간
+   브라우저에서 줄여 이 안에 맞춘다(lib/photo-upload.client.ts). 본문 한도보다 큰 값을 약속하지 않는다. */
+export const MAX_INQUIRY_IMAGE_BYTES = PHOTO_UPLOAD_TOTAL_MAX_BYTES;
 
 /** 자동 종결까지의 시간. DB의 close_stale_answered_inquiries와 같은 값이다. */
 export const INQUIRY_AUTO_CLOSE_DAYS = 7;
@@ -96,7 +104,7 @@ const IMAGE_EXTENSIONS_BY_MIME_TYPE = new Map([
 export const INQUIRY_IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
 
 const IMAGE_ERROR =
-  `첨부 이미지는 JPEG, PNG, WebP, GIF 형식의 5MB 이하 파일만 최대 ${MAX_INQUIRY_IMAGES}장까지 올릴 수 있습니다.`;
+  `첨부 이미지는 JPEG, PNG, WebP, GIF 형식으로 최대 ${MAX_INQUIRY_IMAGES}장까지 올릴 수 있어요.`;
 
 /**
  * 첨부 업로드 경로.
@@ -119,9 +127,14 @@ export function buildInquiryUploadPath({
 }
 
 function isAcceptedImage(file: File) {
-  return file.size > 0
-    && file.size <= MAX_INQUIRY_IMAGE_BYTES
-    && IMAGE_EXTENSIONS_BY_MIME_TYPE.has(file.type);
+  return file.size > 0 && IMAGE_EXTENSIONS_BY_MIME_TYPE.has(file.type);
+}
+
+/** 사진 검사 문구. 장수·형식이 먼저, 그다음 이번에 올리는 사진의 합계 용량이다. */
+function inquiryImageError(images: readonly File[]) {
+  if (images.length > MAX_INQUIRY_IMAGES || images.some((image) => !isAcceptedImage(image))) return IMAGE_ERROR;
+  if (!photosFitUploadLimit(images)) return PHOTO_TOO_LARGE_MESSAGE;
+  return null;
 }
 
 /** FormData의 파일 항목만 걸러 낸다. 빈 file input은 크기 0짜리 File로 들어온다. */
@@ -188,9 +201,8 @@ export function normalizeInquiryForm(formData: FormData): InquiryFormResult {
   else if (body.length > MAX_INQUIRY_BODY_LENGTH) {
     errors.body = `문의 내용은 ${MAX_INQUIRY_BODY_LENGTH}자 이내로 입력해주세요.`;
   }
-  if (images.length > MAX_INQUIRY_IMAGES || images.some((image) => !isAcceptedImage(image))) {
-    errors.images = IMAGE_ERROR;
-  }
+  const imageError = inquiryImageError(images);
+  if (imageError) errors.images = imageError;
 
   if (Object.keys(errors).length || !isInquiryCategory(category)) {
     return { ok: false, errors };
@@ -230,9 +242,8 @@ export function normalizeInquiryReplyForm(formData: FormData): InquiryReplyFormR
   else if (body.length > MAX_INQUIRY_BODY_LENGTH) {
     errors.body = `문의 내용은 ${MAX_INQUIRY_BODY_LENGTH}자 이내로 입력해주세요.`;
   }
-  if (images.length > MAX_INQUIRY_IMAGES || images.some((image) => !isAcceptedImage(image))) {
-    errors.images = IMAGE_ERROR;
-  }
+  const imageError = inquiryImageError(images);
+  if (imageError) errors.images = imageError;
 
   if (!inquiryId || Object.keys(errors).length) return { ok: false, errors };
 

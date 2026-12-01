@@ -18,6 +18,8 @@ import { formatInquiryDateTime, INQUIRY_CATEGORIES, INQUIRY_IMAGE_ACCEPT, INQUIR
   MAX_INQUIRY_IMAGES, MAX_INQUIRY_TITLE_LENGTH, type InquiryCategory } from '@/lib/inquiries';
 import type { InquiryListItem, InquiryThreadView } from '@/lib/inquiries.server';
 import { observeInquiryChanges, type InquiryRealtimeClient } from '@/lib/inquiry-realtime';
+import { PHOTO_PREPARING_MESSAGE, PHOTO_UPLOAD_HINT } from '@/lib/photo-upload';
+import { usePhotoUploadField, type PhotoUploadField } from '@/lib/photo-upload.client';
 import { createClient } from '@/lib/supabase/client';
 import { getSupabaseConfig } from '@/lib/supabase/config';
 import { FaqSuggestionList } from './FaqSuggestions';
@@ -120,17 +122,23 @@ function WidgetFeedback({ state }: { state: InquiryActionState }) {
   return <>{Object.entries(state.errors ?? {}).map(([key, value]) => value ? <p key={key} role="alert">{value}</p> : null)}
     {state.message ? <p role="status">{state.message}</p> : null}</>;
 }
-function WidgetImages() {
-  return <label className="wc-inquiry-widget__field">이미지 첨부 · 최대 {MAX_INQUIRY_IMAGES}장
-    <input type="file" name="images" accept={INQUIRY_IMAGE_ACCEPT} multiple />
-  </label>;
+function WidgetImages({ field }: { field: PhotoUploadField }) {
+  return <>
+    <label className="wc-inquiry-widget__field">이미지 첨부 · 최대 {MAX_INQUIRY_IMAGES}장
+      <input type="file" name="images" accept={INQUIRY_IMAGE_ACCEPT} multiple {...field.inputProps} />
+      <small role={field.preparing ? 'status' : undefined}>{field.preparing ? PHOTO_PREPARING_MESSAGE : PHOTO_UPLOAD_HINT}</small>
+    </label>
+    {field.error ? <p role="alert">{field.error}</p> : null}
+  </>;
 }
 function WidgetInquiryComposer({ onCreated }: { onCreated: (inquiryId: string) => void }) {
   const [state, action, pending] = useActionState(createWidgetInquiryAction, EMPTY);
+  /* 사진은 고르는 순간 줄이고, 합계가 서버 액션 본문 한도를 넘으면 제출 전에 막는다. */
+  const photos = usePhotoUploadField({ maxCount: MAX_INQUIRY_IMAGES });
   const [title, setTitle] = useState(''); const [body, setBody] = useState('');
   const [category, setCategory] = useState<InquiryCategory>('etc');
   useEffect(() => { if (state.inquiryId) onCreated(state.inquiryId); }, [onCreated, state.inquiryId]);
-  return <form action={action} className="wc-inquiry-widget__form">
+  return <form action={action} className="wc-inquiry-widget__form" {...photos.formProps}>
     <h3>새 문의</h3><p>영업일 기준 24시간 안에 첫 답변을 드립니다.</p>
     <fieldset disabled={pending}>
       <label className="wc-inquiry-widget__field">문의 유형<select name="category" value={category} onChange={(event) => setCategory(event.target.value as InquiryCategory)}>
@@ -138,14 +146,15 @@ function WidgetInquiryComposer({ onCreated }: { onCreated: (inquiryId: string) =
       </select></label>
       <label className="wc-inquiry-widget__field">제목<input name="title" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={MAX_INQUIRY_TITLE_LENGTH} /></label>
       <label className="wc-inquiry-widget__field">문의 내용<textarea name="body" value={body} onChange={(event) => setBody(event.target.value)} required maxLength={MAX_INQUIRY_BODY_LENGTH} rows={5} /></label>
-      <WidgetImages />
+      <WidgetImages field={photos} />
     </fieldset>
-    <WidgetFeedback state={state} /><WcButton type="submit" variant="primary" disabled={pending}>{pending ? '접수 중' : '문의 접수'}</WcButton>
+    <WidgetFeedback state={state} /><WcButton type="submit" variant="primary" disabled={pending || photos.preparing}>{pending ? '접수 중' : '문의 접수'}</WcButton>
   </form>;
 }
 
 export function WidgetInquiryConversation({ inquiry, onSaved }: { inquiry: InquiryThreadView; onSaved: () => void }) {
   const [state, action, pending] = useActionState(replyToInquiryAction, EMPTY);
+  const photos = usePhotoUploadField({ maxCount: MAX_INQUIRY_IMAGES });
   const [body, setBody] = useState(''); const [completed, setCompleted] = useState<string>();
   if (state.resultKey && state.resultKey !== completed) { setCompleted(state.resultKey); setBody(''); }
   useEffect(() => { if (state.resultKey) onSaved(); }, [onSaved, state.resultKey]);
@@ -160,12 +169,12 @@ export function WidgetInquiryConversation({ inquiry, onSaved }: { inquiry: Inqui
       </li>)}
     </ol>
     {inquiry.status === 'closed' ? <p role="status">종결된 문의입니다. 더 궁금한 점은 새 문의로 남겨주세요.</p> :
-      <form action={action} className="wc-inquiry-widget__form" key={state.resultKey ?? inquiry.id}>
+      <form action={action} className="wc-inquiry-widget__form" key={state.resultKey ?? inquiry.id} {...photos.formProps}>
         <input type="hidden" name="inquiryId" value={inquiry.id} />
         <fieldset disabled={pending}><label className="wc-inquiry-widget__field">추가 문의
           <textarea name="body" value={body} onChange={(event) => setBody(event.target.value)} maxLength={MAX_INQUIRY_BODY_LENGTH} rows={3} />
-        </label><WidgetImages /></fieldset>
-        <WidgetFeedback state={state} /><WcButton type="submit" variant="primary" disabled={pending}>{pending ? '보내는 중' : '추가 문의 보내기'}</WcButton>
+        </label><WidgetImages field={photos} /></fieldset>
+        <WidgetFeedback state={state} /><WcButton type="submit" variant="primary" disabled={pending || photos.preparing}>{pending ? '보내는 중' : '추가 문의 보내기'}</WcButton>
       </form>}
   </section>;
 }
