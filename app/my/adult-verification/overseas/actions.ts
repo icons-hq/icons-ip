@@ -9,7 +9,8 @@ export async function readOwnOverseasRequest(): Promise<OverseasRequestStatus | 
   const { data, error } = await (await createClient()).rpc('my_overseas_adult_request');
   if (error || !data?.intakeStatus) return null;
   return {
-    intakeStatus: data.domesticVerified ? 'domestic' : data.intakeStatus,
+    // 국내 인증이 이미 유효하면 'domestic', 거주 국가가 한국이거나 인증한 번호가 +82면 'domestic_member'(휴대폰 본인확인으로 안내)다.
+    intakeStatus: data.domesticVerified ? 'domestic' : data.domesticMember ? 'domestic_member' : data.intakeStatus,
     request: data.request ?? null,
     checkedAt: new Date().toISOString(),
   };

@@ -10,6 +10,7 @@ import { adultVerificationReturnPath } from '@/lib/identity/adult-verification.s
 import { ADULT_VERIFICATION_PATH, adultVerificationHref } from '@/lib/identity/adult-verification-routes';
 import { loadMyAdultVerification } from '@/lib/identity/adult-verification-status.server';
 import { adultVerificationEnabledFor } from '@/lib/identity/kcp-cert-config';
+import { readOwnOverseasRequest } from './overseas/actions';
 
 export const metadata: Metadata = {
   title: '성인 인증 — 엑스스퀘어',
@@ -29,13 +30,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   if (!auth.user) redirect(`/login?next=${encodeURIComponent(selfHref)}`);
   if (!isOnboarded(auth.profile, auth.user.email)) redirect(onboardingPath(selfHref));
 
-  const status = await loadMyAdultVerification();
+  /* 국내 회원(거주 국가 한국·인증 번호 +82)에게는 해외 신분증 신청을 보이지 않는다. 판정은 DB가 하고(접수도 DB가 거절한다),
+     읽지 못하면 신청 링크를 그대로 둔다 — 링크를 눌러도 접수는 DB가 막는다. */
+  const [status, overseas] = await Promise.all([loadMyAdultVerification(), readOwnOverseasRequest().catch(() => null)]);
 
   return (
     <AdultVerification
       eligibleBirthYear={kstCalendarDate(new Date()).year - ADULT_AGE_YEARS}
       enabled={adultVerificationEnabledFor(auth.user.id)}
       next={next}
+      overseasAvailable={overseas?.intakeStatus !== 'domestic_member'}
       status={status}
     />
   );

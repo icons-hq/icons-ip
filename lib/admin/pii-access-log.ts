@@ -48,6 +48,7 @@ export const PII_ACCESS_SURFACE_LABELS = {
   'export.review_events': '리뷰이벤트 응모 엑셀',
   'export.settled': '거래확정 엑셀',
   access_log: '접속기록 점검',
+  overseas_adult: '해외 신분증 심사',
 } as const;
 export type PiiAccessSurface = keyof typeof PII_ACCESS_SURFACE_LABELS;
 
