@@ -307,16 +307,31 @@ describe('TossPayments v2 gateway', () => {
       expect(outcome.evidence?.maskedPaymentMethod).toBe('토스페이');
     });
 
-    it('successUrl 금액이 서버 저장 금액과 다르면 승인 API를 호출하지 않는다', async () => {
+    // T3-F02: 승인 API를 부르기 전 검증 실패는 돈이 움직이지 않았으므로 확인 필요가 아니라 결제 없음으로 닫는다.
+    it('successUrl 금액이 서버 저장 금액과 다르면 승인 API를 호출하지 않고 결제 없음(declined)으로 닫는다', async () => {
       const fetchImpl = vi.fn();
       const { gateway: tossGateway } = gateway({ fetch: fetchImpl as unknown as typeof fetch });
-      const input = await confirmInput({ amount: String(ATTEMPT.amount + 1) });
+      const input = await confirmInput({ amount: String(ATTEMPT.amount - 1) });
 
       const outcome = await tossGateway.confirm(input);
 
       expect(fetchImpl).not.toHaveBeenCalled();
-      expect(outcome.outcome).toBe('needs_review');
+      expect(outcome.outcome).toBe('declined');
       expect(outcome.reasonCode).toBe('provider_amount_mismatch');
+      // 결제사를 부르지 않았으니 결제사 증거도 없다.
+      expect(outcome.evidence).toBeUndefined();
+    });
+
+    it('콜백 본문이 객체가 아니면 승인 API를 호출하지 않고 결제 없음(declined)으로 닫는다', async () => {
+      const fetchImpl = vi.fn();
+      const { gateway: tossGateway } = gateway({ fetch: fetchImpl as unknown as typeof fetch });
+      const input = { ...(await confirmInput()), providerPayload: 'paymentKey=x' as unknown as Record<string, unknown> };
+
+      const outcome = await tossGateway.confirm(input);
+
+      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(outcome.outcome).toBe('declined');
+      expect(outcome.reasonCode).toBe('provider_invalid_callback');
     });
 
     it.each([
@@ -330,7 +345,7 @@ describe('TossPayments v2 gateway', () => {
       const outcome = await tossGateway.confirm(input);
 
       expect(fetchImpl).not.toHaveBeenCalled();
-      expect(outcome.outcome).toBe('needs_review');
+      expect(outcome.outcome).toBe('declined');
       expect(outcome.reasonCode).toBe('provider_identity_mismatch');
     });
 
@@ -342,6 +357,7 @@ describe('TossPayments v2 gateway', () => {
       const outcome = await tossGateway.confirm(input);
 
       expect(fetchImpl).not.toHaveBeenCalled();
+      expect(outcome.outcome).toBe('declined');
       expect(outcome.reasonCode).toBe('provider_identity_mismatch');
     });
 
@@ -353,11 +369,11 @@ describe('TossPayments v2 gateway', () => {
       const outcome = await tossGateway.confirm(input);
 
       expect(fetchImpl).not.toHaveBeenCalled();
-      expect(outcome.outcome).toBe('needs_review');
+      expect(outcome.outcome).toBe('declined');
       expect(outcome.reasonCode).toBe('provider_invalid_callback');
     });
 
-    it('승인 응답의 결제 identity가 다르면 needs_review로 격리한다', async () => {
+    it('승인 응답의 결제 identity가 다르면 needs_review로 격리한다 — 승인 API를 부른 뒤의 불일치는 닫지 않는다', async () => {
       const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(200, donePayment({
         totalAmount: ATTEMPT.amount + 1,
       })));
@@ -365,6 +381,7 @@ describe('TossPayments v2 gateway', () => {
 
       const outcome = await tossGateway.confirm(await confirmInput());
 
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
       expect(outcome.outcome).toBe('needs_review');
       expect(outcome.reasonCode).toBe('provider_identity_mismatch');
     });

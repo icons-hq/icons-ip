@@ -4,6 +4,8 @@ import { transactionActor, transactionInput, transactionOrder, transactionQuote,
 const mocks = vi.hoisted(() => ({ auth: null as CurrentAuthState | null, rpc: vi.fn(), offers: vi.fn(), analytics: vi.fn(), card: true, bank: true, runtime: 'transaction',
   cardProviders: [] as Array<string | undefined>, cartProvider: vi.fn(), userCartProvider: vi.fn() }));
 vi.mock('@/lib/auth/server', () => ({ getCurrentAuthState: () => mocks.auth }));
+const pause = vi.hoisted(() => ({ paused: false }));
+vi.mock('@/lib/payments/payment-pause.server', () => ({ loadPaymentPaused: async () => pause.paused }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ rpc: mocks.rpc }) }));
 vi.mock('@/lib/goods-transaction-offers.server', () => ({ loadGoodsTransactionOffers: mocks.offers }));
 vi.mock('@/lib/store-analytics.server', () => ({ bindStoreAnalyticsOrder: mocks.analytics }));
@@ -25,6 +27,13 @@ beforeEach(() => {
   mocks.auth = { isConfigured: true, user: { id: transactionActor, email: 'qa@example.test' }, profile: { email: 'qa@example.test', nickname: '구매자', birth_date: '2000-01-01', consents: { terms: true, privacy: true }, onboarded_at: '2026-01-01T00:00:00Z' }, isStaff: false };
   acknowledgement.record.mockResolvedValue(true); acknowledgement.verify.mockResolvedValue('ok'); acknowledgement.cart.mockResolvedValue(['transaction-good']);
   mocks.rpc.mockResolvedValue({ data: transactionOrder, error: null }); mocks.offers.mockResolvedValue([]); mocks.analytics.mockResolvedValue(undefined);
+});
+it('결제 일시정지 중에는 새 주문을 만들지 않는다(만든 주문이 없으므로 결과 불명이 아니다)', async () => {
+  pause.paused = true;
+  try {
+    expect(await placeCartTransactionAction(placeInput)).toEqual({ ok: false, error: 'payment_paused', uncertain: false });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  } finally { pause.paused = false; }
 });
 it('서버 인증된 계정과 일치하지 않는 요청은 RPC 전에 거절한다', async () => {
   expect(await placeCartTransactionAction({ ...placeInput, expectedActorId: transactionOrder })).toMatchObject({ ok: false, error: 'auth_changed', uncertain: false });

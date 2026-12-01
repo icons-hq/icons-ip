@@ -11,6 +11,7 @@ import {
   PENDING_PROCESSOR_LABEL,
   type LegalDocument,
 } from './documents';
+import { MINOR_ORDER_CANCELLATION_NOTICE } from './minor-order-notice';
 import { PRIVACY_ADDRESS_BOOK_REVISION, kstToday, koreanLegalDate } from './privacy-address-book-revision';
 import { CHINA_SMS_PRIVACY_EFFECTIVE_DATE, CONTACT_CHANNELS_PRIVACY_EFFECTIVE_DATE, KAKAO_ALIMTALK_PRIVACY_EFFECTIVE_DATE } from '../auth/contact-channels';
 import { SOCIAL_LOGIN_LABELS } from './social-login';
@@ -245,6 +246,23 @@ describe('이용약관', () => {
 
   it('공급받은 날부터 7일 청약철회를 명시한다', () => {
     expect(text).toMatch(/공급받은 날부터 7일/);
+  });
+
+  /* 2026-12-01 오픈 점검(T6-F03): 가입은 만 14세부터라 만 14~18세 회원도 주문한다. 주문서·주문 확인 메일과 같은 문장을 제10조에 둔다.
+     오픈(2026-12-02) 전의 최초 판 본문 정리라 시행일을 바꾸거나 개정 안내·이전 판을 만들지 않는다. */
+  it('제10조는 만 19세 미만 회원의 주문 취소 고지를 최초 판 본문에 싣는다', () => {
+    const contract = article(terms, '제10조 ');
+    expect(contract.heading).toBe('제10조 (계약의 성립)');
+    expect(contract.paragraphs).toContain('만 19세 미만 회원이 법정대리인의 동의 없이 주문한 경우, 본인 또는 법정대리인이 주문을 취소할 수 있습니다.');
+    expect(contract.paragraphs).toContain(MINOR_ORDER_CANCELLATION_NOTICE);
+    /* 기존 승낙 거절 문장이 먼저 오고, 고지가 그 뒤에 이어진다. */
+    const refusal = contract.paragraphs!.findIndex((paragraph) => paragraph.includes('미성년자가 법정대리인의 동의 없이 계약한 경우'));
+    expect(refusal).toBeGreaterThanOrEqual(0);
+    expect(contract.paragraphs![refusal + 1]).toBe(MINOR_ORDER_CANCELLATION_NOTICE);
+    expect(terms.effectiveDate).toBe('2026-11-25');
+    expect(terms.pendingRevision).toBeUndefined();
+    expect(terms.previousVersion).toBeUndefined();
+    expect(terms.revisionChanges).toBeUndefined();
   });
 
   /* #188 · ADR-0009 — 게이트가 생겼다. 앱 폼과 profiles 트리거가 만 14세 미만 생년월일

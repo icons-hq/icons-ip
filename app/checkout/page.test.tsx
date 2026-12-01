@@ -34,6 +34,8 @@ vi.mock('@/lib/coupons.server', () => ({ loadCartCouponState: async () => mocks.
 vi.mock('@/lib/coupon-combinations.server', () => ({ loadCouponCombinationPolicy: async () => null }));
 vi.mock('@/lib/checkout-transaction.server', () => ({ loadGoodsTransactionRuntimeMode: async () => mocks.transactionMode }));
 vi.mock('@/lib/payments/bank-transfer.server', () => ({ bankTransferCheckoutEnabled: async () => true }));
+const pause = vi.hoisted(() => ({ paused: false }));
+vi.mock('@/lib/payments/payment-pause.server', () => ({ loadPaymentPaused: async () => pause.paused }));
 vi.mock('@/lib/payments/goods-checkout-availability', () => ({ goodsCheckoutPaymentsEnabled: () => true }));
 vi.mock('@/lib/checkout-draft.server', () => ({ loadCheckoutDraft: async (...args: unknown[]) => { mocks.loadDraft(...args); return mocks.draft; } }));
 vi.mock('@/lib/payments/goods-sale-restriction.server', () => ({
@@ -64,6 +66,20 @@ beforeEach(() => {
   mocks.deriveGoods.mockClear();
   mocks.deriveUser.mockClear();
   mocks.couponState = { selectedUserCouponId: null, coupons: [] };
+});
+
+/* 결제 일시정지(관리자 비상 스위치): 주문서를 열 때 읽은 값을 두 주문서 화면 모두에 넘긴다. */
+describe('/checkout page — 결제 일시정지', () => {
+  it.each([true, false])('지금 상태(%s)를 주문서에 넘긴다', async (paused) => {
+    pause.paused = paused;
+    try {
+      renderToStaticMarkup(await Page({}));
+      expect(mocks.checkout.mock.calls[0][0].paymentPaused).toBe(paused);
+      mocks.transactionMode = 'transaction';
+      renderToStaticMarkup(await Page({}));
+      expect(mocks.transactionCheckout.mock.calls.at(-1)?.[0].paymentPaused).toBe(paused);
+    } finally { pause.paused = false; }
+  });
 });
 
 /* R25(D3①): 운영 주문서는 장바구니와 같은 보유 쿠폰 목록·선택을 받아야 장바구니에서 고르지 않은 쿠폰도 고를 수 있다. */

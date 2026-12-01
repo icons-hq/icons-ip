@@ -49,18 +49,18 @@ select pg_temp.err($q$select public.service_consume_auth_mail_attempt('signup', 
 select pg_temp.err($q$select public.service_consume_auth_mail_attempt('signup', null, 'victim@example.test')$q$, 'invalid_auth_mail_attempt');
 select pg_temp.err($q$select public.service_consume_auth_mail_attempt('signup', null, null)$q$, 'invalid_auth_mail_attempt');
 
--- IP 한도: 같은 IP는 이메일이 달라도, 종류가 달라도 합쳐 시간당 15번까지.
+-- IP 한도: 같은 IP는 이메일이 달라도, 종류가 달라도 합쳐 시간당 60번까지(20261201120000이 15에서 올렸다).
 select pg_temp.keep('ip'||n, pg_temp.try((array['signup','resend','reset'])[1 + n % 3], 'ip a', 'mail ip '||n))
- from generate_series(1,15) n;
-select pg_temp.keep('ip16', pg_temp.try('signup','ip a','mail ip 16'));
-select pg_temp.keep('ip_other', pg_temp.try('signup','ip b','mail ip 17'));
-select 1/case when (select bool_and((value->>'ok')::boolean) from abuse_results where name ~ '^ip[0-9]+$' and name <> 'ip16')
- and not (pg_temp.r('ip16')->>'ok')::boolean
- and pg_temp.r('ip16')->>'reason'='rate_limited' and pg_temp.r('ip16')->>'scope'='ip'
- and (pg_temp.r('ip16')->>'retryAfterSeconds')::integer between 1 and 3600
+ from generate_series(1,60) n;
+select pg_temp.keep('ip61', pg_temp.try('signup','ip a','mail ip 61'));
+select pg_temp.keep('ip_other', pg_temp.try('signup','ip b','mail ip 62'));
+select 1/case when (select bool_and((value->>'ok')::boolean) from abuse_results where name ~ '^ip[0-9]+$' and name <> 'ip61')
+ and not (pg_temp.r('ip61')->>'ok')::boolean
+ and pg_temp.r('ip61')->>'reason'='rate_limited' and pg_temp.r('ip61')->>'scope'='ip'
+ and (pg_temp.r('ip61')->>'retryAfterSeconds')::integer between 1 and 3600
  and (pg_temp.r('ip_other')->>'ok')::boolean
- -- 막힌 시도는 기록하지 않는다(15+1행이 아니라 15행).
- and (select count(*) from private.auth_mail_abuse_attempts where ip_digest=pg_temp.d('ip a'))=15
+ -- 막힌 시도는 기록하지 않는다(60+1행이 아니라 60행).
+ and (select count(*) from private.auth_mail_abuse_attempts where ip_digest=pg_temp.d('ip a'))=60
  then 1 else 0 end as ip_hour_limit;
 
 -- 이메일 한도: 같은 이메일은 IP가 달라도 시간당 5번까지. IP를 알 수 없어도(null) 이메일 한도는 적용된다.
@@ -96,13 +96,16 @@ select 1/case when not (pg_temp.r('b6')->>'ok')::boolean
  and (pg_temp.r('b6')->>'retryAfterSeconds')::integer between 1 and 3600
  then 1 else 0 end as email_block_is_at_most_one_hour;
 
--- IP는 하루 40: 시간 창을 밀어 가며 40행을 채우면 이후엔 하루 한도로 막힌다.
+-- IP는 하루 200: 시간 창을 밀어 가며 200행(60+60+60+20)을 채우면 이후엔 하루 한도로 막힌다.
 update private.auth_mail_abuse_attempts set created_at = created_at - interval '2 hours' where ip_digest=pg_temp.d('ip a');
-select pg_temp.keep('d'||n, pg_temp.try('signup','ip a','day mail '||n)) from generate_series(1,15) n;
+select pg_temp.keep('d'||n, pg_temp.try('signup','ip a','day mail '||n)) from generate_series(1,60) n;
 update private.auth_mail_abuse_attempts set created_at = created_at - interval '2 hours' where ip_digest=pg_temp.d('ip a');
-select pg_temp.keep('e'||n, pg_temp.try('signup','ip a','day mail e'||n)) from generate_series(1,10) n;
+select pg_temp.keep('f'||n, pg_temp.try('signup','ip a','day mail f'||n)) from generate_series(1,60) n;
+update private.auth_mail_abuse_attempts set created_at = created_at - interval '2 hours' where ip_digest=pg_temp.d('ip a');
+select pg_temp.keep('e'||n, pg_temp.try('signup','ip a','day mail e'||n)) from generate_series(1,20) n;
 select pg_temp.keep('e_over', pg_temp.try('signup','ip a','day mail over'));
-select 1/case when (select count(*) from private.auth_mail_abuse_attempts where ip_digest=pg_temp.d('ip a'))=40
+select 1/case when (select bool_and((value->>'ok')::boolean) from abuse_results where name ~ '^[def][0-9]+$')
+ and (select count(*) from private.auth_mail_abuse_attempts where ip_digest=pg_temp.d('ip a'))=200
  and not (pg_temp.r('e_over')->>'ok')::boolean and pg_temp.r('e_over')->>'scope'='ip'
  and (pg_temp.r('e_over')->>'retryAfterSeconds')::integer > 3600
  then 1 else 0 end as ip_day_limit;

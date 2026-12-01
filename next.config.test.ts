@@ -59,3 +59,11 @@ describe('htmlLimitedBots', () => {
     expect(putsMetadataInHead(userAgent)).toBe(false);
   });
 });
+
+/* 2026-12-01 오픈 점검(T7-F01): /about(시연 수치가 실린 회사 소개)은 닫고 홈으로 영구 이동한다. */
+describe('redirects', () => {
+  it('/about은 홈으로 영구 이동(308)한다 — 페이지 redirect()는 200 + meta refresh라 설정으로 건다', async () => {
+    const redirects = (await nextConfig.redirects?.()) ?? [];
+    expect(redirects).toContainEqual({ source: '/about', destination: '/', permanent: true });
+  });
+});

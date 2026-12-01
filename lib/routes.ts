@@ -126,7 +126,6 @@ const PATHS: Record<string, string> = {
   /* 배송지 관리(주소록) — 주문서가 불러올 배송지(L7 · MY-11). */
   addresses: '/my/addresses',
   notifications: '/notifications',
-  about: '/about',
   help: '/help',
   /* 법정 고지 — 슬러그 표기와 헬퍼는 lib/legal/links.ts가 감싼다. */
   terms: '/legal/terms',

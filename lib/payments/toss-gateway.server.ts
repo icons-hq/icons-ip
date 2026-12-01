@@ -1763,8 +1763,18 @@ export function createTossPaymentGateway(options: TossGatewayOptions): PaymentGa
 
     async confirm(input): Promise<ConfirmOutcome> {
       assertAttempt(input.attempt);
+      /*
+       * 승인 API를 부르기 전 검증(콜백 형식·주문 식별·금액·결제 키 형식). 여기서 걸리면 이 시도로 승인 API를 한 번도
+       * 부르지 않았다 — 결제창 인증까지 끝난 결제라도 승인 API 없이는 승인되지 않고(가상계좌도 승인 API가 발급한다)
+       * 호출부의 claim은 prepared 시도를 한 번만 넘기므로, 이 시도로 돈이 움직였을 수 없다. 그래서 확인 필요
+       * (needs_review)가 아니라 결제 없음(declined)으로 닫는다. needs_review로 남기면 만료 정리가 그 주문을 건너뛰어,
+       * 결제 완료 주소의 금액만 바꿔 열어도 결제 없이 재고를 기한 없이 잡을 수 있었다(T3-F02). 닫힌 시도의 주문은
+       * 결제 대기 기한에 만료 정리가 닫고 재고를 돌려준다. 승인 API를 부른 뒤의 불일치는 아래에서 지금처럼 needs_review다.
+       */
+      const declinedBeforeConfirm = (reasonCode: string) =>
+        baseOutcome(input.attempt, 'declined', reasonCode) as ConfirmOutcome;
       if (!plainRecord(input.providerPayload)) {
-        return baseOutcome(input.attempt, 'needs_review', 'provider_invalid_callback') as ConfirmOutcome;
+        return declinedBeforeConfirm('provider_invalid_callback');
       }
       const expectedNonce = callbackNonce(input.attempt);
       if (
@@ -1772,27 +1782,19 @@ export function createTossPaymentGateway(options: TossGatewayOptions): PaymentGa
         || !constantTimeEquals(input.callbackNonce, expectedNonce)
         || input.providerPayload.orderId !== input.attempt.providerOrderId
       ) {
-        return baseOutcome(
-          input.attempt,
-          'needs_review',
-          'provider_identity_mismatch',
-        ) as ConfirmOutcome;
+        return declinedBeforeConfirm('provider_identity_mismatch');
       }
       // successUrl 쿼리 금액은 진실원이 아니다 — 서버 저장 주문 금액과 다르면
       // 승인 API를 호출하지 않는다(문서 Critical 2.2).
       if (integerAmount(input.providerPayload.amount) !== input.attempt.amount) {
-        return baseOutcome(
-          input.attempt,
-          'needs_review',
-          'provider_amount_mismatch',
-        ) as ConfirmOutcome;
+        return declinedBeforeConfirm('provider_amount_mismatch');
       }
       const paymentKey = input.providerPayload.paymentKey;
       if (!safeString(paymentKey, 200) || !PROVIDER_PAYMENT_KEY.test(paymentKey)) {
-        return baseOutcome(input.attempt, 'needs_review', 'provider_invalid_callback') as ConfirmOutcome;
+        return declinedBeforeConfirm('provider_invalid_callback');
       }
       if (!IDEMPOTENCY_KEY.test(input.idempotencyKey)) {
-        return baseOutcome(input.attempt, 'needs_review', 'provider_invalid_callback') as ConfirmOutcome;
+        return declinedBeforeConfirm('provider_invalid_callback');
       }
 
       const requestConfirm = () => providerRequest('/v1/payments/confirm', {

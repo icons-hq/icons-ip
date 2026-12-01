@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LEGAL_WITHDRAWAL_NOTICE } from '../orders';
+import { MINOR_ORDER_CANCELLATION_NOTICE } from '../legal/minor-order-notice';
 import {
   renderInquiryAnsweredEmail,
   renderOrderConfirmationEmail,
@@ -122,6 +123,22 @@ describe('renderOrderConfirmationEmail', () => {
 
     expect(email.text).toContain(LEGAL_WITHDRAWAL_NOTICE);
     expect(email.html).toContain(LEGAL_WITHDRAWAL_NOTICE);
+  });
+
+  /* 2026-12-01 오픈 점검(T6-F03): 주문서·이용약관 제10조와 같은 문장을 청약철회 안내 바로 뒤에 싣는다. 선물 주문 메일에도 같다. */
+  it('만 19세 미만 회원의 주문 취소 고지를 청약철회 안내 뒤, 주문 상세 링크 앞에 넣는다', () => {
+    const notice = '만 19세 미만 회원이 법정대리인의 동의 없이 주문한 경우, 본인 또는 법정대리인이 주문을 취소할 수 있습니다.';
+    expect(MINOR_ORDER_CANCELLATION_NOTICE).toBe(notice);
+    for (const email of [renderOrderConfirmationEmail(confirmationInput()), renderOrderConfirmationEmail(confirmationInput({ giftDelivery: true }))]) {
+      expect(email.text).toContain(`[미성년자 주문 취소 안내]\n${notice}`);
+      expect(email.html).toContain('미성년자 주문 취소 안내');
+      expect(email.html).toContain(notice);
+      for (const body of [email.text, email.html]) {
+        expect(body.indexOf(LEGAL_WITHDRAWAL_NOTICE)).toBeLessThan(body.indexOf(notice));
+      }
+      expect(email.text.indexOf(notice)).toBeLessThan(email.text.indexOf('주문 상세: '));
+      expect(email.html.indexOf(notice)).toBeLessThan(email.html.indexOf('주문 상세 보기'));
+    }
   });
 
   it('상품 이름의 HTML 특수문자를 이스케이프한다', () => {
