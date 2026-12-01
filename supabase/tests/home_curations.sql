@@ -249,6 +249,17 @@ values
   ('00000000-0000-4000-8000-000000011415', 'featured_ip', 'curation-active-ip', '활성 특집', null, '/ip/curation-active-ip', 5, now() - interval '1 hour', null, true),
   ('00000000-0000-4000-8000-000000011416', 'featured_ip', 'curation-archived-ip', '보관 특집', null, '/ip/curation-archived-ip', 6, now() - interval '1 hour', null, true);
 
+-- 테이블 규칙도 외부 주소를 홈 스트립 배너에만 허용한다(저장 함수를 거치지 않는 쓰기).
+do $$
+begin
+  insert into public.home_curations (id, kind, ip_id, title, image_path, link_path, display_order, active_from, active_to, enabled)
+  values ('00000000-0000-4000-8000-0000000114e2', 'benefit', null, '혜택', null, 'https://www.instagram.com/xsquare.kr', 0, now(), null, true);
+  raise exception 'table rule should reject an external link outside the home strip banner';
+exception when check_violation then
+  null;
+end;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- Public rows are explicit active rows; staff can inspect every state.
 -- ---------------------------------------------------------------------------
@@ -367,6 +378,15 @@ begin
       ('negative-order', 'announcement', null, '공지', null, '/', -1, now(), null, true),
       ('infinite-start', 'announcement', null, '공지', null, '/', 0, '-infinity'::timestamptz, null, true),
       ('invalid-window', 'announcement', null, '공지', null, '/', 0, now(), now(), true),
+      -- 외부 주소는 홈 스트립 배너(announcement)만, https·점 있는 호스트·인쇄 가능한 ASCII만 받는다.
+      ('external-link-on-benefit', 'benefit', null, '혜택', null, 'https://www.instagram.com/xsquare.kr', 0, now(), null, true),
+      ('http-external-link', 'announcement', null, '공지', null, 'http://www.instagram.com/xsquare.kr', 0, now(), null, true),
+      ('userinfo-external-link', 'announcement', null, '공지', null, 'https://xsquare.kr@evil.example/', 0, now(), null, true),
+      ('script-link', 'announcement', null, '공지', null, 'javascript:alert(1)', 0, now(), null, true),
+      ('non-ascii-external-link', 'announcement', null, '공지', null, 'https://example.com/한글', 0, now(), null, true),
+      ('whitespace-external-link', 'announcement', null, '공지', null, 'https://example.com/a b', 0, now(), null, true),
+      ('backslash-external-link', 'announcement', null, '공지', null, 'https://example.com/a\evil', 0, now(), null, true),
+      ('dotless-external-host', 'announcement', null, '공지', null, 'https://localhost/x', 0, now(), null, true),
       ('archived-ip', 'featured_ip', 'curation-archived-ip', '특집', null, '/ip/curation-archived-ip', 0, now(), null, true)
     ) as calls(name, kind, ip_id, title, image_path, link_path, display_order, active_from, active_to, enabled)
   loop
@@ -384,6 +404,30 @@ begin
     end;
     raise exception 'invalid curation call should fail: %', invalid_call.name;
   end loop;
+end;
+$$;
+
+-- 홈 스트립 배너는 외부 주소를 저장한다. 다른 시험의 개수 단언에 끼지 않게 확인 뒤 되돌린다.
+do $$
+declare
+  stored_link text;
+begin
+  begin
+    perform public.admin_upsert_home_curation(
+      extensions.gen_random_uuid(), '00000000-0000-4000-8000-0000000114e1',
+      'announcement', null, '외부 공지', null, 'https://www.instagram.com/xsquare.kr/?hl=ko', 0,
+      now(), null, true
+    );
+    select link_path into stored_link
+    from public.home_curations
+    where id = '00000000-0000-4000-8000-0000000114e1';
+    if stored_link is distinct from 'https://www.instagram.com/xsquare.kr/?hl=ko' then
+      raise exception 'announcement external link should be stored as given: %', stored_link;
+    end if;
+    raise exception using errcode = 'XS001', message = 'rollback external link probe';
+  exception when sqlstate 'XS001' then
+    null;
+  end;
 end;
 $$;
 

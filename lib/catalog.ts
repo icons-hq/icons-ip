@@ -48,6 +48,7 @@ import {
   HOME_CURATION_IMAGE_PATTERN,
   HOME_GOODS_BAND_LIMIT,
   HOME_NEW_ARRIVALS_COUNT,
+  isSafeExternalLink,
   isSafeInternalLink,
   resolveHomeGoodsCards,
   resolveHomeLatestGoodsCards,
@@ -401,7 +402,9 @@ function payloadGoodIds(payload: Record<string, unknown> | null): string[] {
 function validCurationBase(row: HomeCurationRow): { title: string; href: string } | null {
   const title = row.title.trim();
   const href = row.link_path?.trim() ?? '';
-  if (!title || Array.from(title).length > 120 || !isSafeInternalLink(href)) return null;
+  /* 외부 주소는 홈 스트립 배너(announcement)만 받는다 — DB home_curations_link_path_check와 같은 규칙. */
+  const safeHref = isSafeInternalLink(href) || (row.kind === 'announcement' && isSafeExternalLink(href));
+  if (!title || Array.from(title).length > 120 || !safeHref) return null;
   if (row.image_path && !HOME_CURATION_IMAGE_PATTERN.test(row.image_path)) return null;
   return { title, href };
 }

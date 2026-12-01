@@ -28,7 +28,7 @@ import {
 import { adminCurationTargetGroupsFor, type AdminCurationTargetRecord } from '@/lib/admin/curation-targets';
 import { NOTICE_BAR_CTA_LIMIT, NOTICE_BAR_MESSAGE_LIMIT, type AdminCurationActionState, type AdminCurationKind } from '@/lib/admin/curations';
 import type { AdminCurationRecord } from '@/lib/admin/curations.server';
-import { isRetiredDestination } from '@/lib/home-catalog';
+import { isExternalHref, isRetiredDestination } from '@/lib/home-catalog';
 import { eligibleHomeReviewGoodIds, HOME_REVIEW_MANUAL_LIMIT, HOME_SALES_PERIOD_LABELS, HOME_SALES_PERIODS, type HomeSalesPeriod } from '@/lib/home-ranking';
 import { HOME_HERO_CONTENT_LIMIT, HOME_HERO_LIMIT, HOME_HERO_TITLE_LIMIT, type HomeHeroImageDim, type HomeHeroTextColor } from '@/lib/home-hero';
 import { HOME_FREE_PRODUCT_LIMIT, HOME_GRID_ITEM_COUNTS, HOME_PRODUCT_CANDIDATE_LIMIT, HOME_PRODUCT_TITLE_LIMIT, homeProductCountRange,
@@ -300,6 +300,10 @@ function CurationForm({
   const router = useRouter();
   const [values, setValues] = useState(() => createCurationEditorValues(selected, draftActiveFrom, initialKind));
   const [kind, setKind] = useState<AdminCurationKind>(selected?.kind ?? initialKind);
+  /* 홈 스트립 배너의 연결 방식 — 엑스스퀘어 화면(목록에서 고름) 또는 외부 주소(https). 바꿔도 반대쪽에 적어 둔 값은 기억한다. */
+  const [linkMode, setLinkMode] = useState<'internal' | 'external'>(() => (
+    selected?.kind === 'announcement' && selected.linkPath && isExternalHref(selected.linkPath) ? 'external' : 'internal'));
+  const otherLinkValue = useRef<string>('');
   /* 운영자가 직접 고친 칸 — 새 구성에서 영역을 바꿔도 이 칸은 새 종류의 시작값으로 덮지 않는다. */
   const [touched, setTouched] = useState<ReadonlySet<keyof CurationEditorValues>>(() => new Set());
   const [picker, setPicker] = useState(false);
@@ -330,7 +334,10 @@ function CurationForm({
   const productCountChoices = values.productLayout === 'grid' ? [...HOME_GRID_ITEM_COUNTS]
     : Array.from({ length: productCountMax - productCountMin + 1 }, (_, index) => index + productCountMin);
   const productCountValid = (productCountChoices as number[]).includes(Number(values.productItemCount));
-  const targetGroups = useMemo(() => adminCurationTargetGroupsFor({ events: eventOptions, goods: goodOptions, ips: ipOptions }, selected?.linkPath ?? null), [eventOptions, goodOptions, ipOptions, selected?.linkPath]);
+  /* 저장된 외부 주소는 화면 목록의 '현재 값'으로 얹지 않는다 — 외부 주소 칸에 따로 보인다. */
+  const savedInternalLink = selected?.linkPath && !isExternalHref(selected.linkPath) ? selected.linkPath : null;
+  const targetGroups = useMemo(() => adminCurationTargetGroupsFor({ events: eventOptions, goods: goodOptions, ips: ipOptions }, savedInternalLink),
+    [eventOptions, goodOptions, ipOptions, savedInternalLink]);
   const names = useMemo(() => new Map(goodOptions.map((good) => [good.id, good.title])), [goodOptions]);
   /* 공개 홈 상품 목록에 없는 상품은 고객 화면에 보이지 않는다 — 담기는 막지 않고 목록·미리보기에 이유(초안·IP 초안·성인(19금)·보관됨)를
      적는다(QA1 MD). 상품 선택 창의 노출 상태와 같은 기준이고, 이유는 그 상품들만 가볍게 읽는다. 읽기 전이거나 이유가 공개인데 홈 목록에
@@ -361,6 +368,14 @@ function CurationForm({
   function textField(name: 'title' | 'subtitle' | 'badge' | 'description' | 'subcopy' | 'displayOrder' | 'activeFrom' | 'activeTo', label: string, extra: InputHTMLAttributes<HTMLInputElement> = {}) {
     return <CurationInput {...extra} error={state.errors?.[name]} label={label} name={name} onChange={(event) => update(name, event.target.value)} value={values[name]} />;
   }
+  const externalLink = kind === 'announcement' && linkMode === 'external';
+  function chooseLinkMode(next: 'internal' | 'external') {
+    if (next === linkMode) return;
+    const remembered = otherLinkValue.current;
+    otherLinkValue.current = values.linkPath;
+    setLinkMode(next);
+    update('linkPath', remembered || (next === 'internal' ? '/' : ''));
+  }
 
   return <>
     <form action={action} className={`${fullPreview ? 'hidden' : 'flex'} h-[780px] min-h-0 min-w-0 flex-col xl:h-auto xl:border-x print:h-auto print:border-0`} aria-label="홈 구성 편집" onReset={(event) => event.preventDefault()} onSubmit={(event) => {
@@ -379,7 +394,14 @@ function CurationForm({
           <CurationSelect error={state.errors?.kind} label="홈에 보일 영역" name="kind" onChange={(event) => {
             const next = event.target.value as AdminCurationKind;
             /* 새 구성은 바꾼 종류의 시작값(새 띠배너는 상품 목록 제외, 새 공지 바는 링크 없음·전 화면)을 손대지 않은 칸에 다시 적용한다. */
-            const adjusted = curationValuesForKindChange(values, next, { isNew: !selected, touched, draftActiveFrom });
+            const kindAdjusted = curationValuesForKindChange(values, next, { isNew: !selected, touched, draftActiveFrom });
+            /* 외부 주소는 홈 스트립 배너만 받는다 — 다른 영역으로 바꾸면 엑스스퀘어 화면 연결로 돌아간다. */
+            const leavesExternal = next !== 'announcement' && linkMode === 'external';
+            if (leavesExternal) {
+              otherLinkValue.current = '';
+              setLinkMode('internal');
+            }
+            const adjusted = leavesExternal && isExternalHref(kindAdjusted.linkPath) ? { ...kindAdjusted, linkPath: '/' } : kindAdjusted;
             setKind(next);
             setValues(next === 'hero' && selected?.kind !== 'hero' ? { ...adjusted, imageDim: 'none', textColor: 'white' }
               : next === 'collection_banner' && selected?.kind !== 'collection_banner' ? { ...adjusted, imageDim: 'none', textColor: 'black' } : adjusted);
@@ -416,7 +438,17 @@ function CurationForm({
           {kind === 'benefit' ? textField('description', '혜택 설명', { maxLength: 200 }) : null}
           {kind === 'featured_ip' ? <CurationSelect error={state.errors?.ipId} label="특집할 IP" name="ipId" onChange={(event) => update('ipId', event.target.value)} required value={values.ipId}><option value="">IP 선택</option>{ipOptions.map((ip) => <option disabled={Boolean(ip.archivedAt)} key={ip.id} value={ip.id}>{ip.archivedAt ? '[보관] ' : ''}{ip.title}</option>)}</CurationSelect> : null}
           {kind === 'best_tab' ? <CurationSelect error={state.errors?.slot} label="상품 모음 위치" name="slot" onChange={(event) => update('slot', event.target.value)} required value={values.slot}><option value="category">카테고리 BEST</option><option value="popular">인기템</option></CurationSelect> : null}
+          {kind === 'announcement' ? <div className="flex flex-col gap-2">
+            <span className="text-sm leading-snug font-medium text-foreground" id={`${id}-link-mode`}>눌렀을 때 연결할 곳</span>
+            <div aria-labelledby={`${id}-link-mode`} className={SEGMENTED} role="group">
+              <Button aria-pressed={!externalLink} className={SEGMENT} onClick={() => chooseLinkMode('internal')} size="sm" type="button" variant="ghost">엑스스퀘어 화면</Button>
+              <Button aria-pressed={externalLink} className={SEGMENT} onClick={() => chooseLinkMode('external')} size="sm" type="button" variant="ghost">외부 주소</Button>
+            </div>
+            <input name="linkMode" type="hidden" value={externalLink ? 'external' : 'internal'} />
+            {externalLink ? <p className={HELP}>고객이 배너를 누르면 새 창으로 열립니다. 브라우저 주소창의 주소를 https://부터 통째로 붙여 넣어주세요.</p> : null}
+          </div> : null}
           {kind === 'product_collection' || kind === 'search_terms' ? <input name="linkPath" type="hidden" value="" /> : kind === 'sales_best' || kind === 'review_best' || kind === 'product_mosaic' ? <input name="linkPath" type="hidden" value="/shop" />
+            : externalLink ? <CurationInput autoComplete="off" error={state.errors?.linkPath} inputMode="url" label="눌렀을 때 열 외부 주소" name="linkPath" onChange={(event) => update('linkPath', event.target.value)} placeholder="https://www.instagram.com/..." required spellCheck={false} value={values.linkPath} />
             : <CurationSelect error={state.errors?.linkPath} label={kind === 'notice_bar' ? '버튼을 눌렀을 때 이동할 화면' : '눌렀을 때 이동할 화면'} name="linkPath" onChange={(event) => update('linkPath', event.target.value)} required={!optionalLink} value={values.linkPath}>{optionalLink ? <option value="">링크 없음</option> : null}{targetGroups.map((group) => <optgroup key={group.label} label={group.label}>{group.options.map((option) => <option key={option.path} value={option.path}>{option.label}</option>)}</optgroup>)}</CurationSelect>}
           {kind === 'notice_bar' && values.linkPath ? <>
             <CurationCountedText name="ctaLabel" label="버튼 문구" value={values.ctaLabel} limit={NOTICE_BAR_CTA_LIMIT} required error={state.errors?.ctaLabel} onChange={value => update('ctaLabel', value)} />

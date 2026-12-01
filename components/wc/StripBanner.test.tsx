@@ -29,6 +29,12 @@ describe('StripBanner', () => {
     }
   });
 
+  it('opens an external destination in a new window without leaking the opener', () => {
+    const html = renderToStaticMarkup(<StripBanner {...base} href="https://www.instagram.com/xsquare.kr/" size="home" />);
+
+    expect(html).toContain('<a class="wc-strip-banner__link" href="https://www.instagram.com/xsquare.kr/" rel="noopener noreferrer" target="_blank">');
+  });
+
   it('adds the phone source below 750px and carries its intrinsic ratio', () => {
     const html = renderToStaticMarkup(
       <StripBanner {...base} mobileImageSize={{ width: 750, height: 300 }} mobileImageUrl="https://cdn.example.com/strip-m.webp" size="home" />,

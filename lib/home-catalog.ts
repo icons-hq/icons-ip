@@ -66,6 +66,36 @@ export function isSafeInternalLink(value: string) {
   }
 }
 
+/*
+ * 홈 스트립 배너만 받는 외부 주소(인스타그램·카카오 채널 같은 사이트 밖 화면). DB
+ * private.is_safe_home_curation_external_link와 같은 규칙이다 — https만, 계정 정보(`user@`)·공백·제어 문자·백슬래시 없이
+ * 점으로 이어진 호스트, 인쇄 가능한 ASCII만. 한글 주소는 저장 전에 `normalizeExternalLink`가 퍼센트 인코딩으로 바꾼다.
+ */
+const EXTERNAL_LINK_PATTERN =
+  /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+(?::[0-9]{1,5})?(?:[/?#][!-~]*)?$/;
+
+export function isSafeExternalLink(value: string) {
+  return value.length >= 12 && value.length <= 2048 && !value.includes('\\') && EXTERNAL_LINK_PATTERN.test(value);
+}
+
+/** 운영자가 붙여 넣은 주소를 저장할 모양(브라우저가 쓰는 퍼센트 인코딩 주소)으로 바꾼다. 받을 수 없는 주소면 null. */
+export function normalizeExternalLink(value: string): string | null {
+  const trimmed = value.trim();
+  if (!/^https:\/\//i.test(trimmed) || AMBIGUOUS_LINK_CHARACTER_PATTERN.test(trimmed) || trimmed.includes('\\')) return null;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== 'https:' || url.username || url.password) return null;
+    return isSafeExternalLink(url.href) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 사이트 밖으로 나가는 주소인지 — 새 창으로 열고 Next 라우터를 거치지 않는다. */
+export function isExternalHref(value: string) {
+  return value.startsWith('https://');
+}
+
 export type HomePostPreviewByIpId = Record<string, CatalogPostPreview | null>;
 
 export interface HomeBanner {
@@ -94,6 +124,8 @@ export interface NoticeStrip {
 const RETIRED_DESTINATION_ROOTS = ['/packs', '/games', '/binder', '/market', '/exchange', '/gacha'] as const;
 
 export function isRetiredDestination(href: string): boolean {
+  /* 사이트 밖 주소(홈 스트립 배너의 외부 링크)는 그 사이트의 경로라 우리 화면 판정 대상이 아니다. */
+  if (isExternalHref(href)) return false;
   let pathname: string;
   try {
     pathname = decodeURIComponent(new URL(href, 'https://icons.local').pathname);
@@ -141,6 +173,7 @@ export function benefitTileIcon(href: string): HomeBenefitIcon {
    이미 걸어 둔 히어로·공지·노티스가 살아 있으면 공개 지면에 404로 떨어지는 링크가 남는다.
    파싱 불가 href 는 지운 화면 판정과 같은 이유로 안전하게 게이트 대상으로 본다. */
 export function isCommunityDestination(href: string): boolean {
+  if (isExternalHref(href)) return false;
   try {
     const pathname = decodeURIComponent(new URL(href, 'https://icons.local').pathname);
     return pathname === '/community' || pathname.startsWith('/community/');

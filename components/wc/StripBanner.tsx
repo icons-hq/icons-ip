@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
+import { isExternalHref } from '@/lib/home-catalog';
 
 export interface StripBannerImageSize {
   width: number;
@@ -42,7 +43,10 @@ export function StripBanner({ alt, href, imageSize, imageUrl, mobileImageSize, m
   const style = mobileSize ? ({ '--wc-strip-mobile-ratio': `${mobileSize.width} / ${mobileSize.height}` } as CSSProperties) : undefined;
   return (
     <div className="wc-strip-banner" data-mobile={mobile ? 'true' : undefined} data-size={size} style={style}>
-      {href ? <Link className="wc-strip-banner__link" href={href}>{picture}</Link> : picture}
+      {/* 외부 주소(홈 스트립 배너만 저장 가능)는 새 창으로 열어 고객이 엑스스퀘어 화면을 잃지 않게 한다. */}
+      {href && isExternalHref(href)
+        ? <a className="wc-strip-banner__link" href={href} rel="noopener noreferrer" target="_blank">{picture}</a>
+        : href ? <Link className="wc-strip-banner__link" href={href}>{picture}</Link> : picture}
     </div>
   );
 }

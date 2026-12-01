@@ -1,4 +1,5 @@
 import { isUuid } from '@/lib/uuid';
+import { normalizeExternalLink } from '@/lib/home-catalog';
 import { parseHomeMosaicPayload } from '@/lib/home-mosaic';
 import { HOME_REVIEW_MANUAL_LIMIT, isHomeSalesPeriod } from '@/lib/home-ranking';
 import { HOME_HERO_CONTENT_LIMIT, HOME_HERO_TITLE_LIMIT, isHomeHeroImageDim, isHomeHeroTextColor, normalizeHeroNewlines } from '@/lib/home-hero';
@@ -524,6 +525,8 @@ export function normalizeAdminCurationForm(formData: FormData): AdminCurationFor
     ? rawKind as AdminCurationKind
     : null;
   if (!kind) errors.kind = '큐레이션 유형을 선택해주세요.';
+  /* 연결 방식(홈 스트립 배너만) — 'external'이면 링크 칸을 사이트 밖 주소로 읽는다. */
+  const linkMode = readString(formData, 'linkMode') === 'external' ? 'external' : 'internal';
 
   const rawIpId = readString(formData, 'ipId');
   let ipId: string | null = rawIpId || null;
@@ -593,9 +596,17 @@ export function normalizeAdminCurationForm(formData: FormData): AdminCurationFor
   const rawLinkValue = formData.get('linkPath');
   const rawLinkPath = typeof rawLinkValue === 'string' ? rawLinkValue : '';
   const trimmedLinkPath = rawLinkPath.trim();
-  const linkPath = kind && OPTIONAL_LINK_KINDS.has(kind) && !trimmedLinkPath ? null : trimmedLinkPath;
+  /* 홈 스트립 배너만 사이트 밖 주소(https)를 받는다 — 붙여 넣은 주소는 브라우저가 쓰는 인코딩 모양으로 바꿔 저장한다
+     (DB private.is_safe_home_curation_external_link와 같은 규칙). */
+  const wantsExternalLink = kind === 'announcement' && linkMode === 'external';
+  const externalLink = wantsExternalLink ? normalizeExternalLink(rawLinkPath) : null;
+  const linkPath = wantsExternalLink
+    ? externalLink ?? trimmedLinkPath
+    : kind && OPTIONAL_LINK_KINDS.has(kind) && !trimmedLinkPath ? null : trimmedLinkPath;
   const decodedLinkPath = decodeInternalLink(trimmedLinkPath);
-  if (AMBIGUOUS_LINK_CHARACTER_PATTERN.test(rawLinkPath) || (linkPath !== null && (
+  if (wantsExternalLink) {
+    if (!externalLink) errors.linkPath = '연결할 주소를 https://로 시작하는 전체 주소로 입력해주세요. 예: https://www.instagram.com/xsquare.kr';
+  } else if (AMBIGUOUS_LINK_CHARACTER_PATTERN.test(rawLinkPath) || (linkPath !== null && (
     characterLength(linkPath) < 1
     || characterLength(linkPath) > 2048
     || AMBIGUOUS_LINK_CHARACTER_PATTERN.test(rawLinkPath)
