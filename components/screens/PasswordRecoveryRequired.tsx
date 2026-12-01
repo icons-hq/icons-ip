@@ -24,8 +24,8 @@ export function PasswordRecoveryRequired({ email, next }: { email: string | null
         </p>
         <h1 className="wc-auth__title wc-auth__title--sub">새 비밀번호 설정</h1>
         <p className="wc-auth__lede">
-          비밀번호는 재설정 메일의 링크를 연 뒤에만 바꿀 수 있어요. 링크는 메일을 요청한 브라우저에서 열고,
-          연 뒤 15분 안에 새 비밀번호를 저장해주세요.
+          비밀번호는 재설정 메일의 링크를 연 뒤에만 바꿀 수 있어요. 링크를 연 뒤
+          15분 안에 새 비밀번호를 저장해주세요.
         </p>
 
         {email ? (

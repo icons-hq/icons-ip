@@ -103,7 +103,10 @@ const SIGNUP_CONFIRMATION_RESENT_MESSAGE = '새 확인 메일을 보냈습니다
 const SIGNUP_CODE_FORMAT_MESSAGE = '메일로 받은 확인 코드 전체를 숫자로 입력해주세요.';
 const SIGNUP_CODE_EMAIL_MISSING_MESSAGE = '확인할 이메일을 찾지 못했습니다. 회원가입을 다시 시작해주세요.';
 const SIGNUP_CODE_RESTART_MESSAGE = '코드를 다시 받으려면 [다른 이메일로 가입하기]를 눌러 같은 이메일로 회원가입을 다시 제출해주세요.';
-const PASSWORD_RESET_SENT_MESSAGE = '해당 이메일로 가입한 계정이 있다면 재설정 메일을 보냈습니다. 요청한 브라우저에서 최신 링크를 열어주세요.';
+/* SNS로 가입한 계정은 비밀번호가 없어 이메일 로그인이 늘 실패한다(2026-12-01 CS: Apple 가입을 잊고 비밀번호를 찾았다).
+   계정이 있는지는 알리지 않고 모든 실패에 같은 문구로 SNS 버튼을 짚는다. */
+const SIGN_IN_FAILED_MESSAGE = '이메일 또는 비밀번호를 확인해주세요. Google·카카오·Apple로 가입했다면 비밀번호가 없으니 아래 SNS 버튼으로 로그인해주세요.';
+const PASSWORD_RESET_SENT_MESSAGE = '해당 이메일로 가입한 계정이 있다면 재설정 메일을 보냈습니다. 가장 최근에 받은 메일의 링크를 열어주세요.';
 const SOCIAL_AUTH_PROVIDERS = new Set<SocialAuthProvider>(['google', 'apple', 'kakao']);
 const SOCIAL_AUTH_UNAVAILABLE_MESSAGE = '현재 해당 소셜 로그인을 사용할 수 없습니다. 잠시 후 다시 시도해주세요.';
 const KAKAO_LINK_UNAVAILABLE_MESSAGE = '지금은 카카오 계정을 연결할 수 없어요. 잠시 후 다시 시도해주세요.';
@@ -419,7 +422,7 @@ export async function signInWithEmailAction(_state: AuthActionState, formData: F
 
   if (isCaptchaError(error)) return { errors: { form: captchaFailedMessage('signin') } };
   if (error || !data.user) {
-    return { errors: { form: '이메일 또는 비밀번호를 확인해주세요.' } };
+    return { errors: { form: SIGN_IN_FAILED_MESSAGE } };
   }
   await rememberSessionPersistence(keepSignedIn);
 

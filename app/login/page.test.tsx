@@ -53,7 +53,7 @@ describe('/login page', () => {
 
     expect(mocks.loginProps).toMatchObject({
       initialMode: 'reset',
-      initialError: expect.stringContaining('재설정 메일을 요청한 브라우저'),
+      initialError: expect.stringContaining('가장 최근에 받은 재설정 메일'),
       next: '/community?sort=hot',
     });
   });

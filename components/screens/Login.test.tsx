@@ -124,7 +124,7 @@ describe('Login', () => {
 
   it('renders reset mode as an email-only form with the exact generic success', () => {
     mocks.resetState = {
-      message: '해당 이메일로 가입한 계정이 있다면 재설정 메일을 보냈습니다. 요청한 브라우저에서 최신 링크를 열어주세요.',
+      message: '해당 이메일로 가입한 계정이 있다면 재설정 메일을 보냈습니다. 가장 최근에 받은 메일의 링크를 열어주세요.',
     };
 
     const html = render({ initialMode: 'reset' });
@@ -134,7 +134,7 @@ describe('Login', () => {
     expect(html).toContain('name="email"');
     expect(html).toContain('autoComplete="email"');
     expect(html).not.toContain('name="password"');
-    expect(html).toContain('해당 이메일로 가입한 계정이 있다면 재설정 메일을 보냈습니다. 요청한 브라우저에서 최신 링크를 열어주세요.');
+    expect(html).toContain('해당 이메일로 가입한 계정이 있다면 재설정 메일을 보냈습니다. 가장 최근에 받은 메일의 링크를 열어주세요.');
     expect(html).toContain('role="status"');
     expect(html).toContain('로그인으로 돌아가기');
   });
