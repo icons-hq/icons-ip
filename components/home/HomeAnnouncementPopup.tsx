@@ -18,7 +18,6 @@ function Popup({ item }: { item: HomeAnnouncementPopupItem }) {
     const previousOverflow = document.body.style.overflow;
     let scrollLocked = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let refreshed = false;
     const check = () => {
       if (timer !== null) clearTimeout(timer);
       const now = Date.now(); const start = Date.parse(item.startsAt); const end = Date.parse(item.endsAt);
@@ -29,7 +28,8 @@ function Popup({ item }: { item: HomeAnnouncementPopupItem }) {
       if (visible && !dialog.open) { dialog.showModal(); document.body.style.overflow = 'hidden'; scrollLocked = true; }
       else if (!visible && dialog.open) dialog.close();
       if (!visible && scrollLocked) { document.body.style.overflow = previousOverflow; scrollLocked = false; }
-      if (now >= end) { if (!refreshed) { refreshed = true; router.refresh(); } return; }
+      /* 종료 뒤의 새 내용은 바깥 ScheduledHomeRefresh가 읽는다 — 서버가 준 다음 전환 시각은 이 종료 시각보다 늦지 않다. 여기서는 닫기만 한다. */
+      if (now >= end) return;
       const boundary = Math.min(end, start > now ? start : Infinity, until ?? Infinity);
       timer = setTimeout(check, Math.min(2_147_483_647, Math.max(1, boundary - now)));
     };
