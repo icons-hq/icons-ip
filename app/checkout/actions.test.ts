@@ -24,9 +24,11 @@ const mocks = vi.hoisted(() => ({
   loadDraft: vi.fn(),
   recordAcknowledgement: vi.fn(),
   verifyNotice: vi.fn(async (): Promise<string> => 'ok'),
+  paymentPaused: false,
 }));
 
 vi.mock('@/lib/auth/server', () => ({ getCurrentAuthState: () => mocks.auth }));
+vi.mock('@/lib/payments/payment-pause.server', () => ({ loadPaymentPaused: async () => mocks.paymentPaused }));
 vi.mock('@/lib/checkout.server', () => ({ loadCheckoutOrder: mocks.loadOrder }));
 vi.mock('@/lib/checkout-draft.server', () => ({ loadCheckoutDraft: mocks.loadDraft }));
 vi.mock('@/lib/checkout-acknowledgement.server', () => ({ recordOrderPurchaseAcknowledgement: mocks.recordAcknowledgement, verifyClaimNotice: mocks.verifyNotice }));
@@ -159,6 +161,21 @@ describe('placeOrderAction', () => {
       p_expected_cart:[{good_id:'g1',variant_id:'00000000-0000-4000-8000-000000000001',qty:1,input_revision:0,input_values:{}}],
     });
     expect(mocks.availabilityUserIds).toContain(userId);
+  });
+
+  it('결제 일시정지 중에는 카드·무통장 모두 주문을 만들지 않는다', async () => {
+    mocks.paymentPaused = true;
+    try {
+      await expect(placeOrderAction(address, checkoutKey)).resolves.toEqual({ ok: false, error: 'payment_paused' });
+      await expect(placeOrderAction(address, checkoutKey, 'bank_transfer')).resolves.toEqual({ ok: false, error: 'payment_paused' });
+      /* 주문서 초안(선택 주문·바로구매)도 같은 앞단에서 막힌다 — 초안을 읽기 전이다. */
+      await expect(placeOrderActionRaw(address, checkoutKey, 'card', 0, undefined, undefined, '7ad4c967-3d48-44da-a665-64731ac33f63', true, []))
+        .resolves.toEqual({ ok: false, error: 'payment_paused' });
+      expect(mocks.loadDraft).not.toHaveBeenCalled();
+      expect(mocks.rpc).not.toHaveBeenCalled();
+    } finally {
+      mocks.paymentPaused = false;
+    }
   });
 
   it('rejects malformed runtime inputs before writing', async () => {
@@ -373,6 +390,13 @@ describe('prepareGoodsPaymentAction', () => {
     expect(mocks.deriveProvider).toHaveBeenCalledWith(orderId);
     expect(mocks.availabilityProviders).toEqual(['toss']);
     expect(mocks.runtimeProviders).toEqual(['toss']);
+  });
+
+  it('결제 일시정지로 DB가 결제 준비를 거절하면 그 사유로 안내한다(주문 상태를 다시 읽어 추측하지 않는다)', async () => {
+    mocks.prepare.mockRejectedValueOnce(new GoodsPaymentRepositoryError('payment_paused'));
+    mocks.loadOrder.mockClear();
+    await expect(prepareGoodsPaymentAction({}, formData())).resolves.toEqual({ error: 'payment_paused' });
+    expect(mocks.loadOrder).toHaveBeenCalledTimes(1);
   });
 
   it('판매기간 종료는 결제 환경 오류와 구분해 안내한다', async () => {

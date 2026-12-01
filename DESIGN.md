@@ -58,15 +58,14 @@ authority:
     components: components/admin/kit/  # shadcn CLI 복사 소스(Base UI)
     boundary: .wc-admin
   global-plumbing: app/globals.css  # Tailwind·Pretendard·element 리셋·공용 구조 유틸, 그리고 셸 고정 크롬을 따르는 html scroll-padding-top(해시 착지선)·화면 아래 고정 층을 따르는 scroll-padding-bottom(하단 착지선)만 소유
-  retained-legacy-surfaces:         # 의도적으로 구 조판을 보존하는 공개 표면 — 자기 앵커 안 격리 CSS로 자립
-    - app/styles/about-legacy.css           # /about — 구 홈 콘텐츠 보존 전시(ADR-0011, LD-11)
+  retained-legacy-surfaces: []      # 의도적으로 구 조판을 보존하는 공개 표면 — 지금은 없다(마지막이던 /about은 2026-12-01 오픈 점검 T7-F01에서 홈으로 영구 이동하며 격리 CSS와 함께 지웠다)
   route-map: lib/routes.ts
   note: >
     status=implemented: 공개 스토어프론트 전 표면이 이 시스템으로 이행됐다(S1~S9, 통합 브랜치
     ps/feat/lfs-storefront-redesign). 직전 시스템(Living IP Editorial)의 공개 표면 CSS 3파일은
     S9에서 삭제됐다. 어드민은 ADR-0028로 shadcn/ui 템플릿 룩(kit 부품·Tailwind)이며, globals.css는 전역 하부만 소유한다.
-    retained-legacy-surfaces의 /about은 재조판 대상이 아니라 구 홈 콘텐츠를 보존 전시하는 표면이다
-    (ADR-0011 · 패리티 2차 LD-11) — 자체 스타일(about-legacy)을 유지하고 전역 셸만 White Catalog을 쓴다.
+    retained-legacy-surfaces는 비어 있다. 마지막 보존 표면이던 /about(구 홈 콘텐츠 전시, ADR-0011 · 패리티 2차 LD-11)은
+    2026-12-01 오픈 점검(T7-F01)에서 홈으로 영구 이동(308)하며 화면·격리 CSS(about-legacy)와 함께 지웠다.
     S9에서 함께 격리했던 오프라인 팝업·법적 문서는 패리티 2차 L10(2026-10)에서 재조판하고
     격리 CSS(offline-popups-legacy·legal-doc)를 지웠다.
     v5(2026-11-17, ADR-0043): 셸·홈·NEW·BEST·카테고리·POP-UP·EVENT와 상품 카드는 X SQUARE Figma가 시각 정본이다(§14).

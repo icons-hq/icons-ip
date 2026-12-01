@@ -149,6 +149,8 @@ const operators = [
   sql('pg_settlement_ledger', { admin: true }),
   script('pg_settlement_ledger_concurrency.sh', 'PG_SETTLEMENT_TEST_SCOPE'),
   sql('goods_sale_period', { kc: true }),
+  // 결제 일시정지 스위치: 꺼짐 불변, 켬 → 결제 준비 거절·결제창 복귀 시도 종결(승인 전), 입금 확인·무통장 입금은 그대로, 권한·감사.
+  sql('payment_pause_switch', { kc: true }),
   sql('goods_clone_attributes'),
   script('goods_sale_period_concurrency.sh', 'GOODS_SALE_PERIOD_TEST_SCOPE'),
   // 예전 story/marketing 단계 후반부의 매장 분석이다.

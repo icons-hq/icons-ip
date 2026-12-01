@@ -3551,6 +3551,14 @@ button.wc-settings__link-row[aria-disabled="true"] strong {
   color: var(--wc-ink-sub);
 }
 
+/* 만 19세 미만 회원의 주문 취소 고지 — 체크박스 문구와 같은 들여쓰기, 한 단계 낮은 잉크. */
+.wc-receipt .checkout-acknowledgement__minor {
+  margin: 8px 0 0 26px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--wc-ink-sub);
+}
+
 .wc-receipt .checkout-acknowledgement__links {
   margin: 6px 0 0 26px;
   font-size: 12px;

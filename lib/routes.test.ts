@@ -110,9 +110,14 @@ describe('White Catalog 내비게이션 경로', () => {
     expect(hrefFor('best')).toBe('/shop/best');
   });
 
-  it('위시와 소개 표면을 건다', () => {
+  it('위시 표면을 건다', () => {
     expect(hrefFor('wish')).toBe('/my/wishlist');
-    expect(hrefFor('about')).toBe('/about');
+  });
+
+  /* 회사 소개(/about)는 2026-12-01에 홈으로 영구 이동했다(next.config.ts redirects, T7-F01). 경로 id를 남기면 이동하는 주소로 링크를 걸게 된다. */
+  it('옮겨 간 회사 소개 경로 id는 두지 않는다 — 미등록 id는 홈 폴백이라 링크가 조용히 홈이 된다', () => {
+    expect(hrefFor('about')).toBe('/');
+    expect(activeNavId('/about', [{ id: 'about', label: '회사 소개' }])).toBeNull();
   });
 
   it('오프라인 팝업 예매와 캠페인 허브를 서로 다른 경로로 가른다', () => {

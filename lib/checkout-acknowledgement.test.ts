@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { MINOR_ORDER_CANCELLATION_NOTICE } from './legal/minor-order-notice';
 import {
   CHECKOUT_ACKNOWLEDGEMENT_VERSION,
+  CHECKOUT_MINOR_CANCELLATION_NOTICE,
   checkoutAcknowledgementText,
   claimNoticeOf,
   claimNoticeRecord,
@@ -20,6 +22,15 @@ describe('결제 전 확인 동의 값', () => {
   it('고지 버전은 날짜 형식 문자열이고 DB 한도(40자) 안이다', () => {
     expect(CHECKOUT_ACKNOWLEDGEMENT_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(CHECKOUT_ACKNOWLEDGEMENT_VERSION.length).toBeLessThanOrEqual(40);
+  });
+
+  /* 2026-12-01: 체크박스 아래에 만 19세 미만 회원의 주문 취소 고지를 더하면서 버전을 '2026-11-24'에서 올렸다.
+     주문마다 이 버전이 기록되므로 고지 문장이 바뀌면 함께 올려야 한다 — 문장 자체는 이용약관 제10조·주문 확인 메일과 하나다. */
+  it('만 19세 미만 회원의 주문 취소 고지는 약관·메일과 같은 한 문장이고, 고지를 더한 판은 2026-11-24보다 새 버전이다', () => {
+    expect(CHECKOUT_MINOR_CANCELLATION_NOTICE).toBe(MINOR_ORDER_CANCELLATION_NOTICE);
+    expect(CHECKOUT_MINOR_CANCELLATION_NOTICE).toBe('만 19세 미만 회원이 법정대리인의 동의 없이 주문한 경우, 본인 또는 법정대리인이 주문을 취소할 수 있습니다.');
+    expect(CHECKOUT_ACKNOWLEDGEMENT_VERSION > '2026-11-24').toBe(true);
+    expect(CHECKOUT_ACKNOWLEDGEMENT_VERSION).toBe('2026-12-01');
   });
 
   it('제한 상품이 있으면 문구가 그 사실을 더한다', () => {

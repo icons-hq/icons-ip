@@ -3,13 +3,14 @@ import { describe, expect, it } from 'vitest';
 import postcss from 'postcss';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
-/* /about 만 구 홈 콘텐츠를 보존 전시한다(ADR-0011 · 12 §4 LD-11). 오프라인 팝업·법적 문서는
-   L10(2026-10)에서 White Catalog로 재조판돼 격리 CSS 를 지웠다. */
-const retained = ['about-legacy.css'];
-const retiredRetainedSurfaces = ['offline-popups-legacy.css', 'legal-doc.css'];
+/* 구 조판을 보존하는 공개 표면은 이제 없다. 오프라인 팝업·법적 문서는 L10(2026-10)에서 White Catalog로 재조판돼 격리 CSS 를 지웠고,
+   마지막 보존 표면이던 /about(about-legacy.css)은 시연 수치·후기가 실려 있어 2026-12-01 오픈 점검(T7-F01)에서 홈으로 영구 이동하며
+   화면·CSS 와 함께 지웠다(next.config.ts redirects). 보존 표면을 다시 두면 이 목록과 DESIGN.md 의 retained-legacy-surfaces 를 함께 고친다. */
+const retained: string[] = [];
+const retiredRetainedSurfaces = ['offline-popups-legacy.css', 'legal-doc.css', 'about-legacy.css'];
 
 /** Historical filename retained for ADR links; no shared editorial cascade survives #433. */
-describe('retained public surface boundaries after admin cutover', () => {
+describe('retired legacy public surfaces after admin cutover', () => {
   it('never revives a retired shared editorial layer', () => {
     for (const file of ['editorial-shell.css', 'editorial-public.css', 'editorial-account-commerce.css', 'editorial-home.css', 'editorial-foundation.css', 'editorial-admin.css', 'admin-console.css', ...retiredRetainedSurfaces]) {
       expect(existsSync(new URL(`./styles/${file}`, import.meta.url)), file).toBe(false);
@@ -21,7 +22,7 @@ describe('retained public surface boundaries after admin cutover', () => {
 
   /* DESIGN.md frontmatter 가 CSS 소유의 정본이다(target-code·retained-legacy-surfaces).
      지운 격리 파일이 문서에 남거나, 문서의 보존 목록과 이 테스트의 보존 목록이 갈리면 둘 중
-     하나가 거짓이다 — /about 만 보존 표면으로 남는다(LD-11). */
+     하나가 거짓이다 — 지금은 보존 표면이 없다. */
   it('keeps the DESIGN frontmatter CSS map in sync with the stylesheets on disk', () => {
     const design = read('../DESIGN.md');
     const frontmatter = design.slice(design.indexOf('---') + 3, design.indexOf('\n---', 4));
@@ -36,7 +37,7 @@ describe('retained public surface boundaries after admin cutover', () => {
     expect([...retainedBlock.matchAll(/app\/styles\/([\w-]+\.css)/g)].map((match) => match[1])).toEqual(retained);
   });
 
-  it('keeps retained surfaces after the WC foundation without styling the admin', () => {
+  it('keeps retained surfaces (none today) after the WC foundation without styling the admin', () => {
     const layout = read('./layout.tsx');
     for (const file of retained) {
       expect(layout.indexOf(`'./styles/${file}'`)).toBeGreaterThan(layout.indexOf("'./styles/wc-foundation.css'"));
@@ -69,12 +70,8 @@ describe('retained public surface boundaries after admin cutover', () => {
     expect(read('./styles/wc-foundation.css')).toMatch(/\.wc-root\s+:focus-visible\s*\{[^}]*outline:\s*2px\s+solid\s+var\(--wc-focus\)/s);
   });
 
-  it('preserves the about exhibition and its independent material fonts', () => {
-    const about = read('./styles/about-legacy.css');
-    expect(about).toContain('.icons-preview .pause-button');
-    expect(about).toContain('.icons-preview .hero-bullets button');
-    expect(about).toMatch(/\.icons-preview \.final-orbit \.preview-artwork\s*\{[^}]*aspect-ratio:\s*4\s*\/\s*3/s);
-    for (const obsolete of ['.site-header', '.site-footer', '.mobile-menu']) expect(about).not.toContain(obsolete);
+  /* /about 전시(about-legacy.css)는 2026-12-01에 지웠다. 그 글꼴 변수는 게임 HUD(아래 시험)가 계속 읽는다. */
+  it('keeps the independent material font variables in the root layout', () => {
     for (const font of ['--font-space-grotesk', '--font-space-mono']) expect(read('./layout.tsx')).toContain(font);
   });
 

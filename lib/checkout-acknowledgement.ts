@@ -1,8 +1,15 @@
+import { MINOR_ORDER_CANCELLATION_NOTICE } from './legal/minor-order-notice';
+
 /* 결제 전 주문 내용 확인·구매 조건 동의(원장 PAY-015). 화면(주문서 체크박스)과 서버 액션이 같은 값을 쓴다.
  * 동의 문구가 바뀌어 고객이 읽는 내용이 달라지면 CHECKOUT_ACKNOWLEDGEMENT_VERSION을 올린다 — 주문마다 이 버전이 기록된다. */
 
-/* 2026-11-24: 문구의 '굿즈'를 '상품'으로 바꿨다(뜻은 같다 — 고객 화면 표기 전환). 그 전 주문은 '2026-11-19'로 남아 있다. */
-export const CHECKOUT_ACKNOWLEDGEMENT_VERSION = '2026-11-24';
+/* 2026-11-24: 문구의 '굿즈'를 '상품'으로 바꿨다(뜻은 같다 — 고객 화면 표기 전환). 그 전 주문은 '2026-11-19'로 남아 있다.
+ * 2026-12-01: 체크박스 아래에 만 19세 미만 회원의 주문 취소 고지(CHECKOUT_MINOR_CANCELLATION_NOTICE)를 더했다. 그 전 주문은 '2026-11-24'로 남아 있다.
+ * DB는 버전을 길이(1~40자)만 본다 — record_order_purchase_acknowledgement. */
+export const CHECKOUT_ACKNOWLEDGEMENT_VERSION = '2026-12-01';
+
+/** 체크박스 아래에 보이는 고지. 이용약관 제10조·주문 확인 메일과 같은 문장이다(lib/legal/minor-order-notice.ts). */
+export const CHECKOUT_MINOR_CANCELLATION_NOTICE = MINOR_ORDER_CANCELLATION_NOTICE;
 
 /** 청약철회(반품)·교환이 제한된 굿즈. 값은 굿즈의 반품·교환 조건(claim_*)이다 — 사유는 제한일 때 필수라 비어 있지 않다. */
 export interface CheckoutClaimRestriction {

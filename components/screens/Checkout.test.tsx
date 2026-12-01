@@ -8,7 +8,7 @@ import type { UserCouponSummary } from '@/lib/coupons';
 import type { CartCouponState } from '@/lib/coupons.server';
 import { Checkout, checkoutMethodAvailable, checkoutSubcopy, checkoutSubmitCaption } from './Checkout';
 import type { CheckoutDraft } from '@/lib/checkout-draft';
-import type { CheckoutClaimRestrictions } from '@/lib/checkout-acknowledgement';
+import { CHECKOUT_MINOR_CANCELLATION_NOTICE, type CheckoutClaimRestrictions } from '@/lib/checkout-acknowledgement';
 
 const mocks = vi.hoisted(() => ({ items: [] as CartItem[], sales: null as AddressGoodsSalesQuote | null }));
 
@@ -93,7 +93,9 @@ function render({
   acknowledged = true,
   claimRestrictions,
   virtualAccountEnabled = false,
+  paymentPaused,
 }: {
+  paymentPaused?: boolean;
   virtualAccountEnabled?: boolean;
   acknowledged?: boolean;
   claimRestrictions?: CheckoutClaimRestrictions | null;
@@ -129,6 +131,7 @@ function render({
       claimRestrictions={claimRestrictions}
       virtualAccountEnabled={virtualAccountEnabled}
       initialAcknowledged={acknowledged}
+      paymentPaused={paymentPaused}
     />,
   );
 }
@@ -545,6 +548,16 @@ describe('Checkout 안내 정리', () => {
   });
 });
 
+/* 결제 일시정지(관리자 비상 스위치, migration 20261201130000). */
+it('결제 일시정지 중에는 안내를 보이고 결제 버튼을 잠근다 — 꺼지면 같은 화면이 다시 열린다', () => {
+  const paused = render({ paymentAvailable: true, bankTransferAvailable: true, paymentPaused: true });
+  expect(paused).toContain('지금은 결제를 잠시 멈췄어요. 잠시 뒤 다시 시도해 주세요.');
+  expect(submitButton(paused)).toContain('disabled');
+  const open = render({ paymentAvailable: true, bankTransferAvailable: true });
+  expect(open).not.toContain('지금은 결제를 잠시 멈췄어요');
+  expect(submitButton(open)).not.toContain('disabled');
+});
+
 /* QA1 S-D2-11: 주문서를 연 채 판매기간이 끝나면 '재고가 변경된 굿즈' 공통 안내만 두 번 보였다. */
 it('판매기간이 끝난 상품은 그 상품과 이유를 한 번 말하고 주문을 잠근다', () => {
   const original = goods[0].salePeriod;
@@ -617,6 +630,17 @@ describe('Checkout 결제 전 확인 동의', () => {
       expect(html).toContain('주문 상품·수량·결제 금액·배송지를 확인했으며, 구매 조건과 결제에 동의합니다.');
       expect(html.indexOf('name="purchaseAcknowledgement"')).toBeLessThan(html.indexOf('checkout-submit'));
       expect(submitButton(html)).toContain('disabled');
+    }
+  });
+
+  /* 2026-12-01 오픈 점검(T6-F03): 만 14~18세 회원도 살 수 있어 결제 전에 취소권을 알린다. 체크 여부와 무관하게 늘 보인다. */
+  it('체크박스 아래 결제 버튼 위에 만 19세 미만 회원의 주문 취소 고지가 항상 보인다', () => {
+    expect(CHECKOUT_MINOR_CANCELLATION_NOTICE).toBe('만 19세 미만 회원이 법정대리인의 동의 없이 주문한 경우, 본인 또는 법정대리인이 주문을 취소할 수 있습니다.');
+    for (const acknowledged of [false, true]) {
+      const html = render({ paymentAvailable: true, bankTransferAvailable: true, acknowledged });
+      expect(html).toContain(CHECKOUT_MINOR_CANCELLATION_NOTICE);
+      expect(html.indexOf('name="purchaseAcknowledgement"')).toBeLessThan(html.indexOf(CHECKOUT_MINOR_CANCELLATION_NOTICE));
+      expect(html.indexOf(CHECKOUT_MINOR_CANCELLATION_NOTICE)).toBeLessThan(html.indexOf('checkout-submit'));
     }
   });
 
