@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import sharp from 'sharp';
+import sharp from './sharp.server';
 import { INQUIRY_FILE_MAX_BYTES, INQUIRY_FILE_MIME_EXTENSIONS } from './inquiry-files';
 /** Images must decode within a bounded pixel budget. Documents use signatures;
  * the application never executes or expands their content. */

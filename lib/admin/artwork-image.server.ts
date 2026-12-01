@@ -1,6 +1,6 @@
 import 'server-only';
 
-import sharp from 'sharp';
+import sharp from '@/lib/sharp.server';
 import {
   ADMIN_ARTWORK_OUTPUT_MAX_EDGE,
   GOODS_ARTWORK_MAX_DIMENSION,

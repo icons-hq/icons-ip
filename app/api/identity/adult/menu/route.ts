@@ -17,5 +17,6 @@ export async function GET() {
   const status = await loadMyAdultVerification();
   if (status.status !== 'none') return Response.json({ visible: true }, { headers: NO_STORE });
   const { data } = await (await createClient()).rpc('my_overseas_adult_request');
-  return Response.json({ visible: data?.open === true || Boolean(data?.request) }, { headers: NO_STORE });
+  // 국내 회원은 해외 신분증 접수를 열 수 없으니 접수가 열려 있다는 이유만으로는 메뉴를 보이지 않는다(기존 신청 기록은 그대로 확인한다).
+  return Response.json({ visible: (data?.open === true && !data?.domesticMember) || Boolean(data?.request) }, { headers: NO_STORE });
 }

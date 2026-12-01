@@ -1,10 +1,11 @@
 'use client';
 
-import { Check, ChevronDown, CircleCheck, Clock3, CalendarDays, CircleAlert, FileCheck2, Globe2 } from 'lucide-react';
+import { Check, ChevronDown, CircleCheck, Clock3, CalendarDays, CircleAlert, FileCheck2, Globe2, Smartphone } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition } from 'react';
 import { cancelOverseasRequest, readOwnOverseasRequest } from '@/app/my/adult-verification/overseas/actions';
+import { ADULT_VERIFICATION_PATH, adultVerificationHref } from '@/lib/identity/adult-verification-routes';
 import type { OverseasRequestStatus } from '@/lib/identity/overseas-adult';
 import { documentCopy, type DocumentLanguage } from './overseas-document-copy';
 import { OverseasPhotoForm } from './OverseasPhotoForm';
@@ -36,9 +37,15 @@ export function OverseasAdultRequest({ initialStatus, initialLanguage, next }: {
   const stage = request && request.state !== 'closed' && request.state !== 'draft' ? stages[request.state] : null;
   const approved = Boolean(request?.validUntil);
   const canApply = intakeStatus === 'open' && !stage && !approved;
-  const previous = request?.state === 'closed' && !approved && request.outcome
+  // 국내 회원(거주 국가 한국·인증 번호 +82)은 해외 신분증을 받지 않고 휴대폰 본인확인으로 보낸다. 이미 받은 승인은 그대로 보인다.
+  const domesticMember = intakeStatus === 'domestic_member' && !approved;
+  const previous = !domesticMember && request?.state === 'closed' && !approved && request.outcome
     ? t[request.outcome === 'approved' ? 'ended' : request.outcome] : null;
-  const closedText = { policy_pending: t.policyPending, store_closed: t.storeClosed, review_paused: t.paused, error: t.readError, domestic: t.domestic, open: '' }[intakeStatus];
+  const closedText = {
+    policy_pending: t.policyPending, store_closed: t.storeClosed, review_paused: t.paused, error: t.readError,
+    domestic: t.domestic, domestic_member: t.domesticMember, open: '',
+  }[intakeStatus];
+  const phoneVerificationHref = adultVerificationHref(next === ADULT_VERIFICATION_PATH ? null : next);
   const refresh = () => {
     setLastCheck(null);
     setCheckFailed(false);
@@ -115,15 +122,19 @@ export function OverseasAdultRequest({ initialStatus, initialLanguage, next }: {
         </div>
       </> : (
         <div className="wc-overseas__status">
-          {approved || intakeStatus === 'domestic' ? <CircleCheck aria-hidden="true" /> : <Clock3 aria-hidden="true" />}
+          {approved || intakeStatus === 'domestic' ? <CircleCheck aria-hidden="true" /> : domesticMember ? <Smartphone aria-hidden="true" /> : <Clock3 aria-hidden="true" />}
           {stage && request && <p className="wc-overseas__reference">{t.number} {request.number}</p>}
           <h2 aria-live="polite">{approved ? t.approved : stage?.title ?? closedText}</h2>
           {previous && <p>{previous}</p>}
           {approved && request?.validUntil && <p>{new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-US', { dateStyle: 'long', timeZone: 'Asia/Seoul' }).format(new Date(request.validUntil))}{t.valid}</p>}
           {stage && request?.state !== 'purging' && reviewNotice}
           {stage && <p>{stage.detail}</p>}
+          {domesticMember && stage && <p>{t.domesticMember}</p>}
           <div className="wc-overseas__actions">
-            {approved || intakeStatus === 'domestic' ? <Link className="wc-btn primary" href={next}><Check size={16} aria-hidden="true" />{t.continue}</Link> : statusButton}
+            {approved || intakeStatus === 'domestic' ? <Link className="wc-btn primary" href={next}><Check size={16} aria-hidden="true" />{t.continue}</Link> : <>
+              {domesticMember && <Link className="wc-btn primary" href={phoneVerificationHref}>{t.domesticAction}</Link>}
+              {(!domesticMember || stage) && statusButton}
+            </>}
             {stage && request?.state !== 'purging' && <button className="wc-overseas__text-button" type="button" disabled={pending || checking} onClick={cancel}>{t.cancel}</button>}
           </div>
           {feedback}

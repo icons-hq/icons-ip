@@ -468,6 +468,8 @@ describe('CheckoutOrder 바로구매 다시 구매(ADR-0030)', () => {
 describe('prepareRetryable', () => {
   it('닫힌 주문·판매기간·로그인처럼 다시 눌러도 같은 실패에는 다시 시도를 두지 않는다', () => {
     expect(prepareRetryable('payment_unavailable')).toBe(true);
+    /* 결제 일시정지는 스위치가 꺼지면 같은 주문으로 다시 결제할 수 있다. */
+    expect(prepareRetryable('payment_paused')).toBe(true);
     for (const error of ['not_payable', 'not_found', 'payment_closed', 'goods_sale_not_open', 'auth_required'] as const) {
       expect(prepareRetryable(error)).toBe(false);
     }

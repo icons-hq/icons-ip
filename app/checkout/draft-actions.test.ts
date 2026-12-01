@@ -87,6 +87,35 @@ describe('바로구매 다시 구매하기', () => {
     await expect(createDirectRetryDraftAction(orderId)).resolves.toEqual({ ok: false, error: 'unavailable' });
   });
 
+  /* T3-F06: 이전 미결제 주문을 닫을 때 재고 잠금이 다른 주문과 겹치면(goods_group_retry) 잠깐 뒤 다시 부른다. */
+  it('재고 잠금 경합이면 다시 불러 주문서를 열고, 같은 PT409의 확정 거절은 다시 부르지 않는다', async () => {
+    vi.useFakeTimers();
+    try {
+      const locked = { data: null, error: { code: 'PT409', message: 'goods_group_retry' } };
+      mocks.rpc.mockResolvedValueOnce(locked).mockResolvedValueOnce(locked).mockResolvedValue({ data: { result: 'draft', draftId }, error: null });
+      const retried = createDirectRetryDraftAction(orderId);
+      await vi.runAllTimersAsync();
+      await expect(retried).resolves.toEqual({ ok: true, href: `/checkout?draft=${draftId}` });
+      expect(mocks.rpc).toHaveBeenCalledTimes(3);
+
+      mocks.rpc.mockReset();
+      mocks.rpc.mockResolvedValueOnce(locked).mockResolvedValue({ data: { result: 'closed', baseGoodId: 'g2' }, error: null });
+      const closed = closeDirectOrderAction(orderId);
+      await vi.runAllTimersAsync();
+      await expect(closed).resolves.toEqual({ ok: true, href: '/shop/g2' });
+      expect(mocks.rpc).toHaveBeenCalledTimes(2);
+
+      mocks.rpc.mockReset();
+      mocks.rpc.mockResolvedValue({ data: null, error: { code: 'PT409', message: 'checkout_payment_in_progress' } });
+      const settled = createDirectRetryDraftAction(orderId);
+      await vi.runAllTimersAsync();
+      await expect(settled).resolves.toEqual({ ok: false, error: 'unavailable' });
+      expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   /* 같은 주문의 다시 구매는 한 번이다 — 그 초안으로 이미 접수·결제했거나 결제를 확인하고 있으면 그 주문으로 잇는다. */
   it('이미 다시 주문했거나 결제를 확인하고 있으면 그 주문을 돌려준다', async () => {
     const reordered = '00000000-0000-4000-8000-0000000000e9';

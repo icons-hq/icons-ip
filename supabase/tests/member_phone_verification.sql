@@ -190,7 +190,7 @@ select pg_temp.verify(2,8,'888888');
 select 1/case when (select count(*)=1 and min(phone_e164)='+819012345678' from private.member_phone_numbers where user_id=pg_temp.uid(2))
  then 1 else 0 end as one_number_per_member;
 
--- 한도: 같은 회원은 1시간 5건, 같은 번호는 1시간 5건, 같은 IP는 1시간 10건까지다.
+-- 한도: 같은 회원은 1시간 5건, 같은 번호는 1시간 5건, 같은 IP는 1시간 40건까지다(20261201120000이 10에서 올렸다).
 select pg_temp.age_challenges(3600*25);
 insert into private.member_phone_verification_challenges(id,user_id,phone_digest,ip_digest,code_digest,status,attempts,created_at,expires_at,resolved_at)
  select gen_random_uuid(),pg_temp.uid(3),pg_temp.d('phone c'),pg_temp.d('ip three'),pg_temp.d('code x'),'superseded',0,
@@ -201,11 +201,29 @@ select 1/case when pg_temp.issue(4,10,'+821033333333','phone c','ip four','10101
 insert into private.member_phone_verification_challenges(id,user_id,phone_digest,ip_digest,code_digest,status,attempts,created_at,expires_at,resolved_at)
  select gen_random_uuid(),pg_temp.uid(5),pg_temp.d('phone e'||n),pg_temp.d('ip three'),pg_temp.d('code x'),'superseded',0,
   clock_timestamp()-interval '10 minutes',clock_timestamp()-interval '5 minutes',clock_timestamp()-interval '9 minutes'
- from generate_series(1,5) n;
+ from generate_series(1,35) n;
 select pg_temp.keep('ip_limited', pg_temp.issue(4,11,'+821044444444','phone f','ip three','111112'));
 select pg_temp.keep('ip_other', pg_temp.issue(4,11,'+821044444444','phone f','ip five','111112'));
 select 1/case when pg_temp.r('ip_limited')->>'reason'='rate_limited' and (pg_temp.r('ip_other')->>'ok')::boolean
  then 1 else 0 end as ip_hour_limit;
+
+-- IP 하루 한도 120(20261201120000이 30에서 올렸다): 한 시간 창이 비어 있어도 24시간 안 120건이면 막히고 남은 시간은 한 시간보다 길다.
+-- 119건인 IP는 아직 열려 있다.
+insert into private.member_phone_verification_challenges(id,user_id,phone_digest,ip_digest,code_digest,status,attempts,created_at,expires_at,resolved_at)
+ select gen_random_uuid(),pg_temp.uid(5),pg_temp.d('phone s'||n),pg_temp.d('ip six'),pg_temp.d('code x'),'superseded',0,
+  clock_timestamp()-interval '2 hours',clock_timestamp()-interval '115 minutes',clock_timestamp()-interval '119 minutes'
+ from generate_series(1,120) n;
+insert into private.member_phone_verification_challenges(id,user_id,phone_digest,ip_digest,code_digest,status,attempts,created_at,expires_at,resolved_at)
+ select gen_random_uuid(),pg_temp.uid(5),pg_temp.d('phone t'||n),pg_temp.d('ip seven'),pg_temp.d('code x'),'superseded',0,
+  clock_timestamp()-interval '2 hours',clock_timestamp()-interval '115 minutes',clock_timestamp()-interval '119 minutes'
+ from generate_series(1,119) n;
+select pg_temp.keep('ip_day_limited', pg_temp.issue(6,18,'+821066660000','phone n','ip six','181818'));
+select pg_temp.keep('ip_day_open', pg_temp.issue(6,19,'+821066660001','phone o','ip seven','191919'));
+select 1/case when pg_temp.r('ip_day_limited')->>'reason'='rate_limited'
+ and (pg_temp.r('ip_day_limited')->>'retryAfterSeconds')::integer > 3600
+ and not exists(select 1 from private.member_phone_verification_challenges where id=pg_temp.cid(18))
+ and (pg_temp.r('ip_day_open')->>'ok')::boolean
+ then 1 else 0 end as ip_day_limit;
 
 -- 발송 실패는 요청을 닫고 한도에는 그대로 센다.
 select pg_temp.keep('fail_first', to_jsonb(public.service_fail_member_phone_verification(pg_temp.cid(11),pg_temp.uid(4))));

@@ -21,10 +21,18 @@ export interface OverseasQueueItem {
 export type OverseasIntakeStatus = 'open' | 'policy_pending' | 'store_closed' | 'review_paused';
 
 export interface OverseasRequestStatus {
-  intakeStatus: OverseasIntakeStatus | 'domestic';
+  /** 'domestic'은 국내 휴대폰 인증이 이미 유효한 회원, 'domestic_member'는 거주 국가가 한국이거나 인증한 번호가 +82인 회원이다. */
+  intakeStatus: OverseasIntakeStatus | 'domestic' | 'domestic_member';
   request: OverseasRequest | null;
   checkedAt: string;
 }
+
+/**
+ * 해외 신분증 업로드 경로가 거절 이유를 알리는 응답 머리. 국내 회원(거주 국가 KR 또는 인증 번호 +82)은 휴대폰
+ * 본인확인으로 성인 인증하므로 접수를 받지 않는다. 같은 403이 다른 이유로도 나가서 머리 값으로 구분한다.
+ */
+export const OVERSEAS_REASON_HEADER = 'X-Overseas-Reason';
+export const OVERSEAS_DOMESTIC_MEMBER = 'domestic_member';
 
 export type DocumentGender = 'M' | 'F' | 'X';
 export type DocumentIdentity = { name: string; gender: DocumentGender };

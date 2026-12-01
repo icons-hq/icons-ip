@@ -36,7 +36,7 @@ export const ROBOTS_DISALLOWED_PATHS = [
   '/manager-invitation',
 ] as const;
 
-/** 사이트맵에 싣는 공개 목록·안내 화면. 커뮤니티(비공개)·검색 결과는 넣지 않는다(카드팩·바인더·마켓·트레이드·게임 화면은 2026-11-24 삭제, ADR-0052). */
+/** 사이트맵에 싣는 공개 목록·안내 화면. 커뮤니티(비공개)·검색 결과는 넣지 않는다(카드팩·바인더·마켓·트레이드·게임 화면은 2026-11-24 삭제, ADR-0052). 회사 소개(/about)는 2026-12-01에 홈으로 영구 이동해 뺐다. */
 export const SITEMAP_STATIC_PATHS = [
   '/',
   '/shop',
@@ -49,7 +49,6 @@ export const SITEMAP_STATIC_PATHS = [
   '/stories',
   '/review-events',
   '/help',
-  '/about',
   ...LEGAL_DOCUMENT_SLUGS.map((slug) => legalDocumentHref(slug)),
 ] as const;
 

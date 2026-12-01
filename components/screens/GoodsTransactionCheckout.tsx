@@ -44,12 +44,14 @@ import {
   restrictedCheckoutGoods,
   type CheckoutClaimRestrictions,
 } from '@/lib/checkout-acknowledgement';
+import { PAYMENT_PAUSED_COPY } from '@/lib/payments/payment-pause';
 
 export const cartTransactionErrorCopy: Record<CartTransactionError, string> = {
   order_too_large: '한 번에 처리할 수 있는 주문 정보 크기를 초과했어요. 장바구니 품목을 나누어 주문해주세요.',
   checkout_unavailable: '주문 환경을 확인 중이에요. 새로고침 후 다시 확인해주세요.',
   invalid_request: '주문 정보를 다시 확인해주세요.', auth_changed: '로그인 계정이 바뀌었어요. 새로고침 후 다시 확인해주세요.',
   account_unavailable: '현재 계정으로 새 주문을 만들 수 없어요.', payment_unavailable: '선택한 결제수단을 현재 사용할 수 없어요.',
+  payment_paused: PAYMENT_PAUSED_COPY,
   cart_changed: '장바구니가 변경되었어요. 최신 품목과 수량을 확인해주세요.', coupon_changed: '선택한 쿠폰이 변경되었어요. 장바구니에서 다시 확인해주세요.',
   quote_changed: '가격이나 배송 조건이 변경되었어요. 새로 확인한 금액으로 다시 주문해주세요.',
   checkout_conflict: '이미 요청한 주문을 확인해주세요. 같은 요청으로 다른 주문을 만들 수 없어요.', unavailable: '주문을 확인하지 못했어요. 잠시 후 다시 시도해주세요.',
@@ -65,6 +67,8 @@ interface Props {
   /** 배송지 미리 채우기(주소록 기본 배송지 → 결제를 마친 직전 주문)와 주소록 — L7 · 10/14 S6a. */
   addressPrefill: CheckoutAddressPrefill;
   paymentAvailable: boolean; bankTransferAvailable: boolean; virtualAccountEnabled?: boolean; resumeOrderId: string | null;
+  /** 결제 일시정지 중인지(서버 값). 켜져 있으면 안내를 보이고 결제 버튼을 잠근다. */
+  paymentPaused?: boolean;
   coupons?: UserCouponSummary[]; couponPolicy?: CouponCombinationPolicy | null;
   userCouponId: string | null; paymentFailCode?: string | null;
   /**
@@ -76,7 +80,7 @@ interface Props {
   claimRestrictions?: CheckoutClaimRestrictions | null;
 }
 
-export function GoodsTransactionCheckout({ accountId, catalog, addressPrefill, paymentAvailable, bankTransferAvailable, virtualAccountEnabled = false, resumeOrderId, userCouponId, coupons = [], couponPolicy, paymentFailCode, draft = null, claimRestrictions = EMPTY_CHECKOUT_CLAIM_RESTRICTIONS }: Props) {
+export function GoodsTransactionCheckout({ accountId, catalog, addressPrefill, paymentAvailable, bankTransferAvailable, virtualAccountEnabled = false, resumeOrderId, userCouponId, coupons = [], couponPolicy, paymentFailCode, draft = null, claimRestrictions = EMPTY_CHECKOUT_CLAIM_RESTRICTIONS, paymentPaused = false }: Props) {
   const router = useRouter(), cart = useCart();
   const direct = draft?.source === 'direct';
   /* 바로구매 주문서의 안내는 장바구니가 아니라 굿즈 상세(쿠폰은 이 주문서)로 돌려보낸다(ADR-0030). */
@@ -163,7 +167,7 @@ export function GoodsTransactionCheckout({ accountId, catalog, addressPrefill, p
   const quotedBlockingOrder = quotes.result && !quotes.result.ok && (quotes.result.error === 'draft_used' || quotes.result.error === 'payment_in_progress')
     ? quotes.result.orderId ?? null : null;
   const blockingOrder = blockingOrderId ?? quotedBlockingOrder;
-  const canSubmit = Boolean(acknowledged && session && !authBlocked && input && quote?.state === 'quoted' && selectable[effectiveMethod] && !cart.pending && !busy && !recovery && !blockingOrder);
+  const canSubmit = Boolean(acknowledged && session && !authBlocked && input && quote?.state === 'quoted' && selectable[effectiveMethod] && !cart.pending && !busy && !recovery && !blockingOrder && !paymentPaused);
   const addressErrors = needsAddress ? checkoutAddressErrors(address) : {};
   /* 미리 채운 배송지를 그대로 두는 동안만 출처를 안내한다(S6a — 두 주문서 모두 사실대로). */
   const prefillNotice = addressPrefill.address && sameCheckoutDestination(addressPrefill.address, address) ? checkoutAddressPrefillNotice(addressPrefill.source) : null;
@@ -227,7 +231,7 @@ export function GoodsTransactionCheckout({ accountId, catalog, addressPrefill, p
   if (!orderItems.length && !recovery) return <main className="wc-root checkout-page"><div className="wrap card"><h1>{resumeOrderId ? '진행 중인 주문이 있어요' : '주문할 상품이 없어요'}</h1>{resumeOrderId && <><p>결제를 기다리거나 입금을 기다리는 주문이 있어요. 이어서 결제하거나 입금 안내를 확인할 수 있어요.</p><Link className="btn btn-holo" href={`/checkout/${resumeOrderId}`}>주문 이어가기</Link></>}<Link href="/cart">장바구니로 돌아가기</Link></div></main>;
 
   return <main className="wc-root wc-receipt checkout-page">
-    <header className="wc-receipt__head"><div className="wrap"><h1 className="wc-receipt__title">받을 방식과 최종 결제금액을 확인해주세요</h1><p className="wc-receipt__subcopy">복수구매 할인, 쿠폰, 적립금과 배송비를 함께 확인합니다.</p>{paymentFailCode && <p role="alert">{paymentFailNoticeCopy(paymentFailCode)}</p>}</div></header>
+    <header className="wc-receipt__head"><div className="wrap"><h1 className="wc-receipt__title">받을 방식과 최종 결제금액을 확인해주세요</h1><p className="wc-receipt__subcopy">복수구매 할인, 쿠폰, 적립금과 배송비를 함께 확인합니다.</p>{paymentFailCode && <p role="alert">{paymentFailNoticeCopy(paymentFailCode)}</p>}{paymentPaused && <p className="checkout-error" role="status">{PAYMENT_PAUSED_COPY}</p>}</div></header>
     <form className="wrap checkout-layout" onSubmit={submit} aria-busy={busy}>
       <section className="checkout-form card" aria-labelledby="transaction-address-title">
         <h2 id="transaction-address-title">받을 방식과 배송지</h2>
