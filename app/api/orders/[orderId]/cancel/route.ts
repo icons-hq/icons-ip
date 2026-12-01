@@ -1,4 +1,5 @@
 import { isSameOriginRequest } from '@/lib/http/same-origin.server';
+import { isLockContentionError, REFUND_COMPLETION_RETRY_DELAYS_MS, retryTransientOrderErrors } from '@/lib/checkout-order-retry';
 import { loadGiftCheckoutOrder } from '@/lib/gifts-order.server';
 import { NextResponse } from 'next/server';
 import { normalizeOrderReference } from '@/lib/checkout';
@@ -92,12 +93,20 @@ export async function POST(
   }
 
   const service = createServiceClient();
-  const { data, error } = await service.rpc('request_order_cancellation', {
-    p_order_id: orderId,
-    p_reason: CANCEL_REASONS[reasonType],
-    p_reason_type: reasonType,
-    p_user_id: user.id,
-  });
+  /*
+   * 같은 상품에 주문이 몰리면 미결제 주문 취소가 재고를 돌려주다 상품 행 잠금 경합(PT409 goods_group_retry·잠금 대기·교착)으로
+   * 통째로 되돌려질 수 있다(T3-F06 검증 메모, 2026-12-01). DB가 되돌렸음이 확실한 잠금 경합만 짧게 다시 부른다 — 같은 주문의
+   * 재요청은 DB가 already_requested·already_canceled로 돌려주므로 두 번 접수되지 않는다.
+   */
+  const { data, error } = await retryTransientOrderErrors(
+    () => service.rpc('request_order_cancellation', {
+      p_order_id: orderId,
+      p_reason: CANCEL_REASONS[reasonType],
+      p_reason_type: reasonType,
+      p_user_id: user.id,
+    }),
+    { delaysMs: REFUND_COMPLETION_RETRY_DELAYS_MS, budgetMs: 5_000, isTransient: isLockContentionError },
+  );
   if (error) {
     console.error('[orders/cancel] cancellation request failed');
     return errorJson(502, 'cancel_failed');

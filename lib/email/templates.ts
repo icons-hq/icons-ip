@@ -4,6 +4,7 @@ import { commerceReferenceLabel } from '../commerce-number';
 import { formatOrderDateTime, LEGAL_WITHDRAWAL_NOTICE, orderReferenceLabel } from '../orders';
 import type { GoodsTransactionDisplay } from '../goods-transaction';
 import { tossBankLabel } from '../payments/toss-bank-codes';
+import { MINOR_ORDER_CANCELLATION_NOTICE } from '../legal/minor-order-notice';
 
 /* 트랜잭션 이메일 본문(#180). 순수 함수다 — 네트워크·DB·env를 모르고 입력만 받는다.
  *
@@ -214,6 +215,9 @@ export function renderOrderConfirmationEmail(input: OrderConfirmationEmailInput)
     '[청약철회 안내]',
     LEGAL_WITHDRAWAL_NOTICE,
     '',
+    '[미성년자 주문 취소 안내]',
+    MINOR_ORDER_CANCELLATION_NOTICE,
+    '',
     `주문 상세: ${input.orderUrl}`,
   ]);
 
@@ -233,6 +237,8 @@ export function renderOrderConfirmationEmail(input: OrderConfirmationEmailInput)
     input.giftDelivery ? htmlParagraph(GIFT_DELIVERY_PRIVATE) : htmlAddress(input.address),
     htmlSectionTitle('청약철회 안내'),
     htmlParagraph(LEGAL_WITHDRAWAL_NOTICE, INK),
+    htmlSectionTitle('미성년자 주문 취소 안내'),
+    htmlParagraph(MINOR_ORDER_CANCELLATION_NOTICE, INK),
     htmlButton(input.orderUrl, '주문 상세 보기'),
   ].join(''));
 

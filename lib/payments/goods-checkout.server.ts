@@ -44,7 +44,7 @@ interface ClaimRow {
 const paymentOutcomeSet = new Set<PaymentOutcome>(PAYMENT_OUTCOMES);
 
 export class GoodsPaymentRepositoryError extends Error {
-  constructor(readonly code: 'goods_sale_not_open' | 'goods_payment_repository_failed' = 'goods_payment_repository_failed') {
+  constructor(readonly code: 'goods_sale_not_open' | 'payment_paused' | 'goods_payment_repository_failed' = 'goods_payment_repository_failed') {
     super(code);
     this.name = 'GoodsPaymentRepositoryError';
   }
@@ -113,7 +113,10 @@ function parseClaim(value: unknown): GoodsPaymentAttemptClaim {
 
 async function rpc(client: RpcClient, name: string, args: Record<string, unknown>) {
   const { data, error } = await client.rpc(name, args);
-  if (error) throw new GoodsPaymentRepositoryError(error.message === 'goods_sale_not_open' ? 'goods_sale_not_open' : undefined);
+  /* payment_paused: 결제 일시정지 중 DB가 새 결제 준비를 거절했다(migration 20261201130000). 주문서가 따로 안내한다. */
+  if (error) throw new GoodsPaymentRepositoryError(
+    error.message === 'goods_sale_not_open' || error.message === 'payment_paused' ? error.message : undefined,
+  );
   return data;
 }
 

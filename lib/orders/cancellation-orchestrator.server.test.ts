@@ -164,6 +164,68 @@ describe('reconcileOrderCancellation', () => {
     );
   });
 
+  // T3-F01: 환불 확인 뒤 완료 RPC가 재고 잠금 경합으로 실패하면 짧게 다시 부른다(기본 의존성).
+  describe('완료 RPC 재시도', () => {
+    const completion = () => (defaultMocks.rpc.mock.calls as Array<[string]>).filter(([name]) => name === 'complete_order_cancellation_request');
+    function failCompletion(times: number, error: { code: string; message: string }) {
+      let left = times;
+      defaultMocks.rpc.mockImplementation(async (name: string) => {
+        if (name === 'complete_order_cancellation_request' && left > 0) {
+          left -= 1;
+          return { data: null, error };
+        }
+        return {
+          data: name === 'reconcile_expired_prepared_goods_cancellation'
+            ? 'not_applicable'
+            : name === 'assert_order_cancellation_reconciliation_allowed' ? 'allowed' : null,
+          error: null,
+        };
+      });
+    }
+    async function run() {
+      vi.useFakeTimers();
+      try {
+        const result = reconcileOrderCancellation({ requestId: REQUEST_ID, actorId: ACTOR_ID });
+        await vi.runAllTimersAsync();
+        return await result;
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    it('잠금 경합(goods_group_retry)이 풀리면 다시 불러 완료한다 — 확인 필요로 넘기지 않는다', async () => {
+      defaultMocks.payments = [];
+      failCompletion(2, { code: 'PT409', message: 'goods_group_retry' });
+
+      await expect(run()).resolves.toEqual({ ok: true, status: 'completed' });
+
+      expect(completion()).toHaveLength(3);
+      expect(defaultMocks.rpc).not.toHaveBeenCalledWith('mark_order_cancellation_needs_review', expect.anything());
+    });
+
+    it('세 번을 다 써도 잠겨 있으면 지금처럼 확인 필요(local_finalize_failed)로 남긴다', async () => {
+      defaultMocks.payments = [];
+      failCompletion(99, { code: '55P03', message: 'could not obtain lock on row' });
+
+      await expect(run()).resolves.toEqual({ ok: false, code: 'local_finalize_failed' });
+
+      expect(completion()).toHaveLength(4);
+      expect(defaultMocks.rpc).toHaveBeenCalledWith(
+        'mark_order_cancellation_needs_review',
+        expect.objectContaining({ p_error_code: 'local_finalize_failed' }),
+      );
+    });
+
+    it('잠금 경합이 아닌 거절은 다시 부르지 않고 확인 필요로 남긴다', async () => {
+      defaultMocks.payments = [];
+      failCompletion(99, { code: 'P0001', message: 'provider cancellation required' });
+
+      await expect(run()).resolves.toEqual({ ok: false, code: 'local_finalize_failed' });
+
+      expect(completion()).toHaveLength(1);
+    });
+  });
+
   it('이미 완료된 요청은 DB 완료 처리를 다시 호출하지 않는다', async () => {
     const deps = dependencies({
       loadContext: vi.fn(async () => context({ status: 'completed' })),
