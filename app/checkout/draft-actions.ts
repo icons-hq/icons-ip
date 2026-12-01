@@ -5,6 +5,7 @@ import { getCurrentAuthState } from '@/lib/auth/server';
 import { normalizeCartItems } from '@/lib/cart';
 import { normalizeOrderReference } from '@/lib/checkout';
 import { checkoutDraftHref, normalizeCheckoutDraftId } from '@/lib/checkout-draft';
+import { retryTransientOrderErrors } from '@/lib/checkout-order-retry';
 import { cartLineIdentityPayload } from '@/lib/checkout-selection';
 import { directCheckoutLinePayload, parseDirectCheckoutEntries } from '@/lib/checkout-buy-now';
 import { ADMIN_PAYMENT_TEST_GOOD_ID } from '@/lib/admin-payment-test';
@@ -158,7 +159,10 @@ export async function createDirectRetryDraftAction(orderIdValue: unknown): Promi
   const owner = await directRetryOwner();
   if ('error' in owner) return { ok: false, error: owner.error };
   try {
-    const { data, error } = await createServiceClient().rpc('service_retry_direct_order', { p_user_id: owner.userId, p_order_id: orderId });
+    // 주문을 닫으며 재고를 돌려줄 때 그 상품 행을 다른 주문이 잡고 있으면 DB가 통째로 되돌린다(goods_group_retry). 주문 생성과 같은
+    // 판정으로 잠깐 뒤 다시 부른다 — 닫기·초안 만들기 모두 같은 주문에 대해 멱등이다(T3-F06).
+    const service = createServiceClient();
+    const { data, error } = await retryTransientOrderErrors(() => service.rpc('service_retry_direct_order', { p_user_id: owner.userId, p_order_id: orderId }));
     if (error) return { ok: false, error: draftError(error.message) === 'account_suspended' ? 'account_suspended' : 'unavailable' };
     if (data === null) return { ok: false, error: 'not_retryable' };
     if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: 'unavailable' };
@@ -183,7 +187,8 @@ export async function closeDirectOrderAction(orderIdValue: unknown): Promise<Dir
   const owner = await directRetryOwner();
   if ('error' in owner) return { ok: false, error: owner.error };
   try {
-    const { data, error } = await createServiceClient().rpc('service_close_direct_order', { p_user_id: owner.userId, p_order_id: orderId });
+    const service = createServiceClient();
+    const { data, error } = await retryTransientOrderErrors(() => service.rpc('service_close_direct_order', { p_user_id: owner.userId, p_order_id: orderId }));
     if (error) return { ok: false, error: draftError(error.message) === 'account_suspended' ? 'account_suspended' : 'unavailable' };
     if (data === null) return { ok: false, error: 'not_retryable' };
     if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: 'unavailable' };
