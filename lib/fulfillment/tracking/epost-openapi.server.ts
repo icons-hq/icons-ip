@@ -49,13 +49,18 @@ function eventBlocks(xml: string): string[] {
   return dates.map((match, index) => xml.slice(match.index, dates[index + 1]?.index ?? xml.length));
 }
 
-/** 우체국 처리 현황 글 → 정규 상태. '운송장출력'처럼 아직 우체국이 물건을 받지 않은 기록은 확인 중이다. */
-export function epostStatus(status: string | null): TrackingEventStatus {
+/**
+ * 우체국 처리 현황 글 → 정규 상태. '운송장출력'처럼 아직 우체국이 물건을 받지 않은 기록은 확인 중이다.
+ * 반송 길의 기록은 '배달완료'·'배달준비'라는 글이 함께 있어도 반송이다 — 보낸 곳에 되돌아온 것을 고객 수령이나 배송 출발로 읽지 않는다.
+ * 반송 사유가 상세 칸에만 적히는 응답에 대비해 상세 글도 함께 본다. 잘못 반송으로 읽힌 정상 배달은 '배송 확인 필요'로 사람이 보게 되므로,
+ * 헷갈리면 반송 쪽으로 판정한다.
+ */
+export function epostStatus(status: string | null, detail: string | null = null): TrackingEventStatus {
   const value = status ?? '';
   if (/운송장\s*(출력|발행|등록)/.test(value)) return 'unknown';
+  if (/반송|반환/.test(`${value} ${detail ?? ''}`)) return 'returned';
   if (/배달\s*완료/.test(value)) return 'delivered';
   if (/배달\s*준비|배달\s*출발|배송\s*출발/.test(value)) return 'out_for_delivery';
-  if (/반송|반환/.test(value)) return 'returned';
   if (/미배달|배달\s*불가|사고|보관/.test(value)) return 'exception';
   if (/접수|인수|집하|집화/.test(value)) return 'accepted';
   if (/발송|도착|중계|교환|이송|운송/.test(value)) return 'in_transit';
@@ -88,7 +93,7 @@ export function epostOpenApiLookupFromXml(xml: string): TrackingLookup {
     const description = [statusText, detail].filter(Boolean).join(' · ') || null;
     const eventKey = createHash('sha256').update(JSON.stringify([occurredAt, statusText, location])).digest('hex').slice(0, 40);
     return [{
-      eventKey, status: epostStatus(statusText), occurredAt,
+      eventKey, status: epostStatus(statusText, detail), occurredAt,
       ...(description ? { description } : {}), ...(location ? { location } : {}),
       raw: { source: 'epost_openapi', ...(statusText ? { status: statusText } : {}) },
     }];
