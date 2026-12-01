@@ -36,6 +36,17 @@ function PerformancePending() {
   </div>;
 }
 
+/** 숫자 하나를 읽지 못했을 때 그 자리에 쓰는 글(0과 다르다). */
+const UNREAD = '확인 필요';
+
+/** 판매 성과 가운데 한 칸만 읽지 못했을 때의 자리. 나머지 칸은 그대로 보인다. */
+function PerformanceBlockUnavailable({ title, message }: { title: string; message: string }) {
+  return <Card className="min-w-0" data-admin-widget-unavailable="">
+    <CardHeader><h3 className="text-base leading-snug font-medium">{title}</h3></CardHeader>
+    <CardContent><p className="text-sm text-muted-foreground" role="status">{message}</p></CardContent>
+  </Card>;
+}
+
 export function OverviewSection({
   insights,
   reports,
@@ -65,37 +76,42 @@ export function OverviewSection({
             <nav aria-label="성과 조회기간" className="inline-flex w-fit shrink-0 items-center rounded-lg bg-muted p-0.5">{ADMIN_INSIGHT_PERIODS.map((period) => <Link aria-current={period === days ? 'page' : undefined} className={SEGMENT_LINK} href={`/admin?period=${period}`} key={period}>{period === 1 ? '일간' : period === 7 ? '주간' : '월간'}</Link>)}</nav>
             <p className="text-sm text-muted-foreground">오늘을 포함한 KST {days}일 · 매출·결제 건수·평균 결제액은 결제완료 결제 기준입니다. 증감은 직전 {days}일과 비교합니다.</p>
           </header>
-          <OverviewDeferred fallback={<PerformancePending />} value={insights}>{(ready) => ready ? <>
+          {/* 판매 집계·신규 가입·최근 주문은 따로 읽는다. 읽지 못한 칸만 "확인 필요"나 안내로 바뀌고, 셋 다 읽지 못했을 때만 통째로 안내한다. */}
+          <OverviewDeferred fallback={<PerformancePending />} value={insights}>{(ready) => ready && Object.values(ready).some((block) => block !== null) ? <>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <MetricCard
                 label={`${days}일 매출`}
                 comparisonDays={days}
-                value={formatKrwExact(ready.revenue.current)}
+                value={ready.revenue ? formatKrwExact(ready.revenue.current) : UNREAD}
                 {...metricChange(ready.revenue)}
               />
               <MetricCard
                 label={`${days}일 결제 건수`}
                 comparisonDays={days}
-                value={`${ready.paymentCount.current.toLocaleString('ko-KR')}건`}
+                value={ready.paymentCount ? `${ready.paymentCount.current.toLocaleString('ko-KR')}건` : UNREAD}
                 {...metricChange(ready.paymentCount)}
               />
               <MetricCard
                 label="평균 결제액"
                 comparisonDays={days}
-                value={formatKrwExact(ready.avgPayment.current)}
+                value={ready.avgPayment ? formatKrwExact(ready.avgPayment.current) : UNREAD}
                 {...metricChange(ready.avgPayment)}
               />
               <MetricCard
                 label={`${days}일 신규 가입`}
                 comparisonDays={days}
-                value={`${ready.signupCount.current.toLocaleString('ko-KR')}명`}
+                value={ready.signupCount ? `${ready.signupCount.current.toLocaleString('ko-KR')}명` : UNREAD}
                 {...metricChange(ready.signupCount)}
               />
             </div>
 
             <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(20rem,1fr)]">
-              <RevenueTrend data={ready.dailyRevenue} days={days} />
-              <OrderPipeline stages={ready.pipeline} />
+              {ready.dailyRevenue
+                ? <RevenueTrend data={ready.dailyRevenue} days={days} />
+                : <PerformanceBlockUnavailable message="매출 추이를 불러오지 못했습니다. 새로고침 후 다시 확인해주세요." title="매출 추이" />}
+              {ready.pipeline
+                ? <OrderPipeline stages={ready.pipeline} />
+                : <PerformanceBlockUnavailable message="주문 상태별 건수를 불러오지 못했습니다. 새로고침 후 다시 확인해주세요." title="주문 파이프라인" />}
             </div>
 
             {/*
@@ -117,8 +133,12 @@ export function OverviewSection({
             </nav>
 
             <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
-              <RecentOrders orders={ready.recentOrders} />
-              <TopIps ips={ready.topIps} />
+              {ready.recentOrders
+                ? <RecentOrders orders={ready.recentOrders} />
+                : <PerformanceBlockUnavailable message="최근 주문을 불러오지 못했습니다. 새로고침 후 다시 확인해주세요." title="최근 주문" />}
+              {ready.topIps
+                ? <TopIps ips={ready.topIps} />
+                : <PerformanceBlockUnavailable message="IP별 매출을 불러오지 못했습니다. 새로고침 후 다시 확인해주세요." title="IP별 매출" />}
             </div>
           </> : <AdminNotice role="status" tone="warning">성과 통계를 불러오지 못했습니다. 새로고침 후 다시 확인해주세요.</AdminNotice>}</OverviewDeferred>
         </div>

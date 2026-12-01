@@ -12,6 +12,8 @@ export interface AdminMemberSummary {
   role: AdminMemberRole;
   createdAt: string;
   suspendedAt: string | null;
+  /** 같은 검색에 맞는 전체 회원 수(목록은 그중 앞의 일부만 싣는다). 조회가 주지 않으면 없다. */
+  totalCount?: number;
 }
 
 export interface AdminMemberDetail {
@@ -154,6 +156,7 @@ export function parseAdminMemberSummary(value: unknown): AdminMemberSummary | nu
   if (!id || !isUuid(id) || !nickname || !maskedEmail || !createdAt) return null;
   if (typeof role !== 'string' || !MEMBER_ROLES.has(role as AdminMemberRole)) return null;
   if (value.suspended_at !== null && !suspendedAt) return null;
+  const totalCount = value.total_count;
 
   return {
     id,
@@ -162,6 +165,7 @@ export function parseAdminMemberSummary(value: unknown): AdminMemberSummary | nu
     role: role as AdminMemberRole,
     createdAt,
     suspendedAt,
+    ...(typeof totalCount === 'number' && Number.isSafeInteger(totalCount) && totalCount >= 0 ? { totalCount } : {}),
   };
 }
 
