@@ -237,7 +237,7 @@ describe('password reset paths and messages', () => {
   it('keeps recovery errors separate from signup confirmation guidance', () => {
     const message = passwordResetErrorMessage('pkce_code_verifier_not_found');
 
-    expect(message).toContain('재설정 메일을 요청한 브라우저');
+    expect(message).toContain('가장 최근에 받은 재설정 메일');
     expect(message).not.toContain('이메일 인증은 완료');
   });
 
@@ -245,8 +245,8 @@ describe('password reset paths and messages', () => {
     ['otp_expired', '만료되었거나 이미 사용'],
     ['link_expired_or_used', '만료되었거나 이미 사용'],
     ['missing_code', '올바르게 열리지 않았습니다'],
-    ['flow_state_expired', '요청한 브라우저'],
-    ['browser_mismatch', '요청한 브라우저'],
+    ['flow_state_expired', '가장 최근에 받은 재설정 메일'],
+    ['browser_mismatch', '가장 최근에 받은 재설정 메일'],
     ['session_not_found', '세션이 만료'],
     ['recovery_unavailable', '잠시 후'],
     ['unknown', '비밀번호 재설정을 완료하지 못했습니다'],

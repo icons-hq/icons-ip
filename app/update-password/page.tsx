@@ -28,7 +28,7 @@ export default async function Page({ searchParams }: PageProps) {
   const params = (await searchParams) ?? {};
   const next = safeNextPath(firstParam(params.next));
   const sessionReady = firstParam(params.session_ready) === '1';
-  const { access, user } = await getPasswordUpdateState();
+  const { access, providers, user } = await getPasswordUpdateState();
 
   if (!user) {
     if (sessionReady) return <RecoverySessionBridge next={next} />;
@@ -37,7 +37,7 @@ export default async function Page({ searchParams }: PageProps) {
   if (sessionReady) redirect(updatePasswordPath(next));
 
   // 로그인 세션만으로는 폼을 열지 않는다 — recovery 콜백을 거친 그 세션이고, 이메일 로그인 수단이 있는 계정일 때만 받는다.
-  if (access === 'no_email_identity') return <SocialAccountPasswordNotice next={next} />;
+  if (access === 'no_email_identity') return <SocialAccountPasswordNotice next={next} providers={providers} />;
   if (access === 'recovery_required') return <PasswordRecoveryRequired email={user.email} next={next} />;
 
   return <UpdatePassword email={user.email} next={next} />;

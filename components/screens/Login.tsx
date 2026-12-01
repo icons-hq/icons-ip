@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { SocialMark } from '@/components/auth/SocialMark';
 import { MAX_SIGNUP_CODE_LENGTH } from '@/lib/auth/signup-code.mjs';
 import { startTransition, useActionState, useEffect, useId, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
@@ -195,18 +196,6 @@ function Field({
       )}
     </div>
   );
-}
-
-/* 원형 55px 소셜 버튼 열 — 브랜드 마크만 담고 접근 이름은 aria-label 로 남긴다. */
-function SocialMark({ provider }: { provider: 'google' | 'apple' | 'kakao' }) {
-  if (provider === 'apple') {
-    return (
-      <svg aria-hidden fill="currentColor" height="22" viewBox="0 0 24 24" width="22">
-        <path d="M16.7 12.9c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-2-.9-3.2-.9-1.7 0-3.2 1-4 2.5-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8 1.4 0 1.9.8 3.2.8 1.3 0 2.1-1.2 2.9-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.4-1-2.4-3.9zM14.4 5.6c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.9-1 3 1 .1 2.1-.6 2.8-1.4z" />
-      </svg>
-    );
-  }
-  return <span aria-hidden>{provider === 'google' ? 'G' : 'K'}</span>;
 }
 
 /*

@@ -41,7 +41,7 @@ vi.mock('@/components/screens/UpdatePassword', () => ({
   },
 }));
 vi.mock('@/lib/auth/server', () => ({
-  getPasswordUpdateState: async () => ({ access: mocks.access, user: mocks.auth.user }),
+  getPasswordUpdateState: async () => ({ access: mocks.access, providers: ['apple'], user: mocks.auth.user }),
 }));
 vi.mock('next/navigation', () => ({
   redirect: (path: string) => {
@@ -91,7 +91,7 @@ describe('/update-password page', () => {
       searchParams: Promise.resolve({ next: '/settings' }),
     }));
 
-    expect(mocks.socialNoticeProps).toEqual({ next: '/settings' });
+    expect(mocks.socialNoticeProps).toEqual({ next: '/settings', providers: ['apple'] });
     expect(mocks.props).toBeNull();
     expect(mocks.recoveryRequiredProps).toBeNull();
   });
