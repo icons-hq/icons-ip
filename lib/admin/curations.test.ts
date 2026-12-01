@@ -204,6 +204,24 @@ describe('admin curation form normalization', () => {
     });
   });
 
+  it('saves an external address only for the home strip banner in external link mode', () => {
+    const strip = { kind: 'announcement', imagePath: IMAGE_PATH, linkMode: 'external' };
+    expect(normalizeAdminCurationForm(curationForm({ ...strip, linkPath: '  https://www.Instagram.com/xsquare.kr?hl=ko  ' })))
+      .toMatchObject({ ok: true, value: { kind: 'announcement', linkPath: 'https://www.instagram.com/xsquare.kr?hl=ko' } });
+    expect(normalizeAdminCurationForm(curationForm({ ...strip, linkPath: 'https://example.com/새소식' })))
+      .toMatchObject({ ok: true, value: { linkPath: 'https://example.com/%EC%83%88%EC%86%8C%EC%8B%9D' } });
+    for (const linkPath of ['', 'http://www.instagram.com/xsquare.kr', 'https://xsquare.kr@evil.example/', 'javascript:alert(1)', 'https://localhost/x', '/events']) {
+      expect(normalizeAdminCurationForm(curationForm({ ...strip, linkPath })), linkPath)
+        .toMatchObject({ ok: false, errors: { linkPath: expect.stringContaining('https://') } });
+    }
+    /* 다른 영역은 연결 방식 값이 와도 사이트 안 주소만 받는다. */
+    expect(normalizeAdminCurationForm(curationForm({ kind: 'benefit', imagePath: '', linkMode: 'external', linkPath: 'https://www.instagram.com/xsquare.kr' })))
+      .toMatchObject({ ok: false, errors: { linkPath: expect.stringContaining('외부 주소는 넣을 수 없습니다') } });
+    /* 홈 스트립 배너도 기본(엑스스퀘어 화면) 연결이면 예전처럼 사이트 안 주소다. */
+    expect(normalizeAdminCurationForm(curationForm({ kind: 'announcement', imagePath: IMAGE_PATH, linkPath: 'https://www.instagram.com/xsquare.kr' })))
+      .toMatchObject({ ok: false, errors: { linkPath: expect.stringContaining('외부 주소는 넣을 수 없습니다') } });
+  });
+
   it('allows announcement and featured IP curations without artwork but requires hero artwork', () => {
     expect(normalizeAdminCurationForm(curationForm({
       kind: 'announcement',

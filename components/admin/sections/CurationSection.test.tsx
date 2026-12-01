@@ -435,6 +435,25 @@ describe('CurationSection', () => {
     expect(html).toContain('aria-label="스토어 미리보기"');
   });
 
+  it('홈 스트립 배너는 엑스스퀘어 화면과 외부 주소 가운데 연결할 곳을 고르고, 저장된 외부 주소는 주소 칸에 보인다', () => {
+    const internal = renderSection({ ...record, kind: 'announcement', title: '새 소식', linkPath: '/events/winter', payload: null });
+    expect(internal).toContain('눌렀을 때 연결할 곳');
+    expect(internal).toMatch(/aria-pressed="true"[^>]*>엑스스퀘어 화면</);
+    expect(internal).toContain('<input type="hidden" name="linkMode" value="internal"/>');
+    expect(internal).toMatch(/<select[^>]*name="linkPath"/);
+
+    const external = renderSection({ ...record, kind: 'announcement', title: '새 소식', linkPath: 'https://www.instagram.com/xsquare.kr/', payload: null });
+    expect(external).toMatch(/aria-pressed="true"[^>]*>외부 주소</);
+    expect(external).toContain('<input type="hidden" name="linkMode" value="external"/>');
+    expect(external).toMatch(/<input[^>]*name="linkPath"[^>]*value="https:\/\/www.instagram.com\/xsquare.kr\/"/);
+    expect(external).toContain('새 창으로 열립니다');
+    /* 외부 주소를 화면 목록의 '현재 값'으로 얹지 않는다. */
+    expect(external).not.toMatch(/<option[^>]*value="https:/);
+
+    /* 다른 영역에는 연결 방식 선택이 없다. */
+    expect(renderSection({ ...record, kind: 'benefit', title: '혜택', linkPath: '/events', payload: null })).not.toContain('눌렀을 때 연결할 곳');
+  });
+
   it('그리드형 자유상품은 5개·10개와 정사각 고정만 고르게 하고 한 IP 전체보기 규칙을 안내한다', () => {
     const grid: AdminCurationRecord = { ...record, kind: 'product_collection', imagePath: null, imageUrl: null, linkPath: null,
       payload: { layout: 'grid', image_shape: 'square', item_count: 5, good_ids: ['g13'] } };

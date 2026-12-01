@@ -14,7 +14,9 @@ import {
   readHomeGoodsSelection,
   resolveHomeLatestGoodsCards,
   resolveHomeGoodsCards,
+  isSafeExternalLink,
   isSafeInternalLink,
+  normalizeExternalLink,
   withoutCommunityCurations,
   withoutRetiredCurations,
   type HomeCurationSnapshot,
@@ -527,5 +529,32 @@ describe('isSafeInternalLink', () => {
       '/a\tb', '/a\nb', 'https://evil.example', 'javascript:alert(1)', 'shop', '', '/%']) {
       expect(isSafeInternalLink(link), JSON.stringify(link)).toBe(false);
     }
+  });
+});
+
+describe('home strip banner external links', () => {
+  it('accepts only https addresses with a dotted host and printable ASCII', () => {
+    for (const value of ['https://www.instagram.com/xsquare.kr/?hl=ko', 'https://pf.kakao.com/_CVlrn', 'https://ex-ample.co.kr:8443/a#b']) {
+      expect(isSafeExternalLink(value), value).toBe(true);
+    }
+    for (const value of ['http://a.com/', 'https://a@b.com/', 'https://localhost/x', 'https://example.com/a b', 'https://example.com/한글',
+      'https://example.com/a\\b', '/events', '//evil.example', 'javascript:alert(1)']) {
+      expect(isSafeExternalLink(value), value).toBe(false);
+    }
+  });
+
+  it('normalizes pasted addresses to the encoded form the database stores', () => {
+    expect(normalizeExternalLink('  https://Example.com/새소식  ')).toBe('https://example.com/%EC%83%88%EC%86%8C%EC%8B%9D');
+    expect(normalizeExternalLink('https://www.instagram.com')).toBe('https://www.instagram.com/');
+    for (const value of ['http://example.com', 'https://user:pw@example.com/', 'https://example.com/\u202eevil', 'https://exa mple.com']) {
+      expect(normalizeExternalLink(value), value).toBeNull();
+    }
+  });
+
+  it('never treats an external address as a retired or community screen', () => {
+    const curation: HomeCurationSnapshot = { hero: null, announcement: null, featuredIpIds: [], editorPicks: [], goodsBands: [], categoryBestTabs: [], popularTabs: [], benefitTiles: [], heroSlides: [],
+      stripBanner: { id: 'strip', title: '소식', imageUrl: '/strip.webp', href: 'https://www.instagram.com/community/packs' } };
+    expect(withoutCommunityCurations(withoutRetiredCurations(curation)).stripBanner).toEqual(curation.stripBanner);
+    expect(isCommunityDestination('https://example.com/community')).toBe(false);
   });
 });
