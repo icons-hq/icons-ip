@@ -3586,6 +3586,23 @@ button.wc-settings__link-row[aria-disabled="true"] strong {
   color: var(--wc-ink);
 }
 
+/* 해외 발급 카드 선택지 — 고르면 해외카드 MID 결제 UI로 결제창을 다시 그린다(TossWidgetCheckout). */
+.checkout-overseas-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--wc-ink);
+  cursor: pointer;
+}
+
+.checkout-overseas-card input {
+  flex: none;
+  margin-top: 3px;
+}
+
 .wc-receipt .checkout-submit {
   width: 100%;
   margin-top: 14px;

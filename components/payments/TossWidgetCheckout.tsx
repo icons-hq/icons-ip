@@ -26,6 +26,7 @@ const TOSS_PAYLOAD_KEYS = new Set([
   'clientKey',
   'customerKey',
   'variantKey',
+  'overseasVariantKey',
   'orderId',
   'orderName',
   'amount',
@@ -45,6 +46,11 @@ export interface TossCheckoutPayload {
    * 켜졌을 때만 prepare payload에 실린다. 없으면 SDK 기본 DEFAULT 결제 UI를 그린다(지금 동작).
    */
   readonly variantKey?: string;
+  /**
+   * 해외 발급 카드 전용 결제 UI(해외카드 MID만 연결)의 variantKey. 서버 env TOSS_OVERSEAS_CARD_VARIANT_KEY가 있을 때만
+   * 실린다. 있으면 주문서가 '해외 발급 카드로 결제' 선택지를 보이고, 고르면 이 결제 UI로 다시 그린다.
+   */
+  readonly overseasVariantKey?: string;
   readonly orderId: string;
   readonly orderName: string;
   readonly amount: number;
@@ -126,6 +132,7 @@ export function parseTossCheckoutPayload(payload: unknown): TossCheckoutPayload 
       clientKey,
       customerKey,
       variantKey,
+      overseasVariantKey,
       orderId,
       orderName,
       amount,
@@ -141,6 +148,10 @@ export function parseTossCheckoutPayload(payload: unknown): TossCheckoutPayload 
     // 동작). 실렸다면 서버가 보낼 수 있는 값(형식 안, DEFAULT 아님)이어야 한다 — 형식 밖 값을
     // 조용히 넘기지 않고 payload째 버린다. 키만 있고 값이 undefined인 것도 거절한다.
     if ('variantKey' in candidate && !isTossWidgetVariantKey(variantKey)) return null;
+    // 해외 카드 결제 UI는 국내 결제 UI 바인딩이 있을 때만, 그와 다른 값으로만 온다.
+    if ('overseasVariantKey' in candidate && (
+      typeof variantKey !== 'string' || !isTossWidgetVariantKey(overseasVariantKey) || overseasVariantKey === variantKey
+    )) return null;
     if (typeof orderId !== 'string' || !isTossProviderOrderId(orderId)) return null;
     if (
       typeof orderName !== 'string'
@@ -159,6 +170,7 @@ export function parseTossCheckoutPayload(payload: unknown): TossCheckoutPayload 
       clientKey,
       customerKey,
       ...(typeof variantKey === 'string' ? { variantKey } : {}),
+      ...(typeof overseasVariantKey === 'string' ? { overseasVariantKey } : {}),
       orderId,
       orderName,
       amount: amount as number,
@@ -257,8 +269,11 @@ interface TossWidgetCheckoutProps {
 export function TossWidgetCheckout({ payload }: TossWidgetCheckoutProps) {
   const parsed = useMemo(() => parseTossCheckoutPayload(payload), [payload]);
   const clientKey = parsed?.clientKey ?? null;
+  const overseasVariantKey = parsed?.overseasVariantKey;
+  // 해외 발급 카드 선택지. 고르면 해외카드 MID만 연결한 결제 UI로 결제창을 다시 그린다(같은 주문번호·금액).
+  const [overseasCard, setOverseasCard] = useState(false);
   // 결제 UI 바인딩이 꺼져 있으면 undefined다(SDK 기본 DEFAULT) — 없는 것도 유효한 값이다.
-  const variantKey = parsed?.variantKey;
+  const variantKey = overseasCard && overseasVariantKey !== undefined ? overseasVariantKey : parsed?.variantKey;
   const orderId = parsed?.orderId ?? null;
   const orderName = parsed?.orderName ?? null;
   const currency = parsed?.currency ?? null;
@@ -273,6 +288,8 @@ export function TossWidgetCheckout({ payload }: TossWidgetCheckoutProps) {
   const mountKey = `${mountRound}|${clientKey}|${variantKey ?? ''}|${orderId}|${orderName}|${currency}|${successUrl}|${failUrl}`;
 
   const controllerRef = useRef<TossWidgetController | null>(null);
+  // 결제 UI를 바꿔 다시 그릴 때 이전 위젯을 다 지운 뒤 새로 그린다(한 페이지에 결제 UI 2개는 불가).
+  const teardownRef = useRef<Promise<unknown>>(Promise.resolve());
   // 마운트 effect는 금액을 deps에 넣지 않는다(금액 변경은 재렌더가 아니라
   // setAmount로 갱신한다). 최초 setAmount에 쓸 값만 ref로 넘긴다.
   const amountRef = useRef(amount);
@@ -299,9 +316,8 @@ export function TossWidgetCheckout({ payload }: TossWidgetCheckoutProps) {
     ) return;
 
     let canceled = false;
-    let controller: TossWidgetController | null = null;
 
-    mountTossPaymentWidgets({
+    const mounting = teardownRef.current.then(() => mountTossPaymentWidgets({
       provider: 'toss',
       clientKey,
       customerKey: 'ANONYMOUS',
@@ -312,13 +328,11 @@ export function TossWidgetCheckout({ payload }: TossWidgetCheckoutProps) {
       currency,
       successUrl,
       failUrl,
-    })
+    }));
+    mounting
       .then((mountedController) => {
-        controller = mountedController;
-        if (canceled) {
-          void mountedController.destroy();
-          return;
-        }
+        // 정리(cleanup)가 먼저 돌았으면 아래 teardown 사슬이 이 위젯을 지운다.
+        if (canceled) return;
         controllerRef.current = mountedController;
         // onAgreementChange가 등록 즉시 현재 상태(기본 동의)를 1회 통지하므로
         // ready 직후의 agreed 초기값은 컨트롤러가 결정한다.
@@ -334,7 +348,9 @@ export function TossWidgetCheckout({ payload }: TossWidgetCheckoutProps) {
     return () => {
       canceled = true;
       controllerRef.current = null;
-      void controller?.destroy();
+      teardownRef.current = mounting
+        .then((mountedController) => mountedController.destroy(), () => undefined)
+        .catch(() => undefined);
     };
   }, [mountKey, clientKey, variantKey, orderId, orderName, currency, successUrl, failUrl]);
 
@@ -372,6 +388,20 @@ export function TossWidgetCheckout({ payload }: TossWidgetCheckoutProps) {
 
   return (
     <div>
+      {overseasVariantKey !== undefined ? (
+        <label className="checkout-overseas-card">
+          <input
+            checked={overseasCard}
+            disabled={requesting}
+            onChange={(event) => {
+              setRequestError(null);
+              setOverseasCard(event.target.checked);
+            }}
+            type="checkbox"
+          />
+          <span>해외 발급 카드로 결제 (VISA · Mastercard · JCB · AMEX) / Card issued outside Korea</span>
+        </label>
+      ) : null}
       <div id={TOSS_PAYMENT_METHODS_ID} />
       <div id={TOSS_AGREEMENT_ID} />
       {mountState === 'loading' ? (
