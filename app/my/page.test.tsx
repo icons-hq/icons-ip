@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   loyaltyStatus: vi.fn(),
   myPage: vi.fn<(props: Record<string, unknown>) => null>(() => null),
   onboarded: true,
+  withdrawal: vi.fn(),
 }));
 
 const DASHBOARD = {
@@ -36,9 +37,13 @@ vi.mock('@/lib/coupons.server', () => ({
 }));
 vi.mock('@/lib/mypage-dashboard.server', () => ({ loadMypageDashboard: mocks.dashboard }));
 vi.mock('@/lib/product-detail-experiences.server', () => ({ loadPublicDetailExperienceConfig: mocks.discovery }));
+vi.mock('@/lib/account-deletion.server', () => ({ getMemberWithdrawalSchedule: mocks.withdrawal }));
 vi.mock('next/navigation', () => ({
   redirect: (path: string) => { throw new Error(`NEXT_REDIRECT:${path}`); },
 }));
+
+/** 탈퇴를 신청한 회원의 처리 예정 시각(2027-01-01 KST). 가벼운 조회가 ISO 문자열 하나만 준다. */
+const SCHEDULED_FOR = '2027-01-01T01:00:00.000Z';
 
 function onboardedAuth(): CurrentAuthState {
   return {
@@ -76,6 +81,8 @@ beforeEach(() => {
   mocks.discovery.mockResolvedValue({ interests: false, shippingSavings: false });
   mocks.myPage.mockClear();
   mocks.onboarded = true;
+  mocks.withdrawal.mockReset();
+  mocks.withdrawal.mockResolvedValue(null);
 });
 
 describe('/my page', () => {
@@ -99,6 +106,7 @@ describe('/my page', () => {
     await expect(Page()).rejects.toThrow('NEXT_REDIRECT:/login?next=%2Fmy');
     expect(mocks.avatarPresentation).not.toHaveBeenCalled();
     expect(mocks.dashboard).not.toHaveBeenCalled();
+    expect(mocks.withdrawal).not.toHaveBeenCalled();
     expect(mocks.myPage).not.toHaveBeenCalled();
   });
 
@@ -108,6 +116,7 @@ describe('/my page', () => {
     await expect(Page()).rejects.toThrow('NEXT_REDIRECT:/onboarding?next=%2Fmy');
     expect(mocks.avatarPresentation).not.toHaveBeenCalled();
     expect(mocks.dashboard).not.toHaveBeenCalled();
+    expect(mocks.withdrawal).not.toHaveBeenCalled();
     expect(mocks.myPage).not.toHaveBeenCalled();
   });
 
@@ -129,8 +138,31 @@ describe('/my page', () => {
       loyalty: null,
       recentGoodsEnabled: false,
       viewerId: '00000000-0000-4000-8000-000000001201',
+      withdrawalScheduledDate: null,
     }, undefined);
     expect(JSON.stringify(mocks.myPage.mock.calls[0][0])).not.toContain('fan@icons.gg');
+  });
+
+  /* 회원 탈퇴 안내 띠(ADR-0054): 신청한 회원에게만, 처리 예정일을 한국 날짜 문구로 넘긴다. 마이페이지는 가벼운 조회 하나만 읽는다. */
+  it('passes the withdrawal date in Korean time only while a withdrawal is scheduled', async () => {
+    mocks.withdrawal.mockResolvedValue(SCHEDULED_FOR);
+    renderToStaticMarkup(await Page());
+    expect(mocks.withdrawal).toHaveBeenCalledOnce();
+    expect(mocks.myPage.mock.calls[0][0]).toMatchObject({ withdrawalScheduledDate: '2027년 1월 1일' });
+
+    /* UTC로는 전날 밤이어도 한국 날짜로 적는다. */
+    mocks.myPage.mockClear();
+    mocks.withdrawal.mockResolvedValue('2026-12-31T15:30:00.000Z');
+    renderToStaticMarkup(await Page());
+    expect(mocks.myPage.mock.calls[0][0]).toMatchObject({ withdrawalScheduledDate: '2027년 1월 1일' });
+  });
+
+  it('shows no withdrawal notice when nothing is scheduled or the schedule could not be read', async () => {
+    mocks.withdrawal.mockResolvedValue(null);
+
+    renderToStaticMarkup(await Page());
+
+    expect(mocks.myPage.mock.calls[0][0]).toMatchObject({ withdrawalScheduledDate: null });
   });
 
   /* 최근 본 굿즈 블록은 상세 경험 interests 스위치를 따른다(LD-16). */

@@ -236,6 +236,40 @@ describe('MembersSection', () => {
     expect(html).toMatch(/data-tone="success"[^>]*>이용 중</);
   });
 
+  /* 탈퇴 상태(ADR-0054): 처리한 탈퇴는 정지 상태이기도 해서 '탈퇴'를 먼저 말하고, 예정은 정지·이용 중 대신 '탈퇴 예정'이다. */
+  it('회원 줄의 상태 배지는 탈퇴 > 탈퇴 예정 > 정지 > 이용 중 순으로 말한다', () => {
+    const [first, second] = summaries;
+    /* 표의 줄마다 마지막 배지가 계정 상태다(앞의 배지는 직원·관리자 역할). 위쪽 요약 배지는 표 밖이라 줄 수에 들지 않는다. */
+    const badgesOf = (members: AdminMemberSummary[]) => {
+      hooks.searchState = { members, query: '' };
+      const html = renderToStaticMarkup(<MembersSection actor={{ id: 'staff-a', role: 'staff' }} initialMembers={members} />);
+      const body = html.slice(html.indexOf('<tbody'), html.indexOf('</tbody>'));
+      return body.split('<tr ').slice(1).map((row) => {
+        const [, tone, label] = [...row.matchAll(/data-tone="(\w+)"[^>]*>([^<]+)</g)].at(-1) ?? [];
+        return `${tone}:${label}`;
+      });
+    };
+
+    /* 처리된 탈퇴는 정지 시각이 있어도 '정지'가 아니라 '탈퇴'(조용한 색)이다. */
+    expect(badgesOf([{ ...second, withdrawal: 'processed' }])).toEqual(['neutral:탈퇴']);
+    expect(badgesOf([{ ...first, withdrawal: 'scheduled' }])).toEqual(['warning:탈퇴 예정']);
+    expect(badgesOf([{ ...second, withdrawal: 'scheduled' }])).toEqual(['warning:탈퇴 예정']);
+    expect(badgesOf([first, second])).toEqual(['success:이용 중', 'danger:정지']);
+    expect(badgesOf([{ ...first, withdrawal: 'scheduled' }, { ...second, withdrawal: 'processed' }, { ...first, id: '33333333-3333-4333-8333-333333333333' }]))
+      .toEqual(['warning:탈퇴 예정', 'neutral:탈퇴', 'success:이용 중']);
+  });
+
+  it('상세에서 탈퇴는 고객 상세의 처리로 잇고 고객이 직접 신청할 수 있음을 알린다', () => {
+    hooks.detailState = { member: detail };
+    const html = renderToStaticMarkup(
+      <MembersSection actor={{ id: 'staff-a', role: 'staff' }} initialMembers={summaries} />,
+    );
+
+    expect(html).toContain('고객은 설정의 회원 탈퇴에서 직접 신청할 수 있어요(30일 뒤 처리)');
+    expect(html).toContain(`href="/admin/customers/${summaries[0].id}"`);
+    expect(html).toContain('고객 상세에서 탈퇴 처리');
+  });
+
   it('상세는 누른 줄 바로 아래에 연다', () => {
     hooks.detailState = { member: detail };
     const html = renderToStaticMarkup(

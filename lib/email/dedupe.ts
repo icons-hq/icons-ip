@@ -14,6 +14,8 @@ export const EMAIL_TEMPLATE_NAMES = [
   'order_deposit_reversal',
   'order_refund_account',
   'order_closed_payment_refund',
+  'member_withdrawal_requested',
+  'member_withdrawal_completed',
 ] as const;
 
 export type EmailTemplateName = (typeof EMAIL_TEMPLATE_NAMES)[number];
@@ -77,6 +79,17 @@ export function refundAccountEmailDedupeKey(claimId: string, code: 'required' | 
  */
 export function closedAttemptRefundEmailDedupeKey(attemptId: string): string {
   return `order_closed_payment_refund:${attemptId}`;
+}
+
+/**
+ * 고객이 직접 신청한 회원 탈퇴의 접수·완료 안내 메일 dedupe_key. 접수는 신청마다(같은 신청 키 재제출은 한 통), 완료는 회원마다 한 통이다.
+ * 운영자 재발송 대상이 아니다(ORDER_EMAIL_TEMPLATE_NAMES 밖).
+ */
+export function memberWithdrawalRequestedEmailDedupeKey(requestKey: string): string {
+  return `member_withdrawal_requested:${requestKey}`;
+}
+export function memberWithdrawalCompletedEmailDedupeKey(userId: string): string {
+  return `member_withdrawal_completed:${userId}`;
 }
 
 export type OrderEmailAudience = 'payer' | 'recipient';

@@ -22,6 +22,8 @@ import {
   depositReversalEmailDedupeKey,
   refundAccountEmailDedupeKey,
   closedAttemptRefundEmailDedupeKey,
+  memberWithdrawalCompletedEmailDedupeKey,
+  memberWithdrawalRequestedEmailDedupeKey,
   type EmailTemplateName,
   type OrderEmailTemplateName,
   type OrderEmailAudience,
@@ -38,6 +40,8 @@ import {
   renderDepositReversalCanceledEmail,
   renderRefundAccountRequestEmail,
   renderClosedAttemptRefundEmail,
+  renderMemberWithdrawalCompletedEmail,
+  renderMemberWithdrawalRequestedEmail,
   type OrderEmailItem,
   type RenderedEmail,
 } from './templates';
@@ -860,6 +864,54 @@ export function sendInquiryAnsweredEmail(
         title: input.title,
         ...(input.startedByStaff ? { startedByStaff: true } : {}),
       }),
+    });
+  });
+}
+
+function validRecipient(value: string | null | undefined): string | null {
+  const recipient = value?.trim();
+  return recipient && recipient.includes('@') ? recipient : null;
+}
+
+/** 고객이 직접 신청한 회원 탈퇴의 접수 안내(신청 직후). 신청 키마다 한 통이다. 던지지 않는다. */
+export function sendMemberWithdrawalRequestedEmail(input: {
+  requestKey: string;
+  recipient: string | null;
+  scheduledDate: string;
+}): Promise<TransactionalEmailResult> {
+  return safely('member withdrawal requested', `withdrawal-request:${input.requestKey}`, async () => {
+    const blocked = guardedEnvironment();
+    if (blocked) return blocked;
+    const recipient = validRecipient(input.recipient);
+    if (!recipient) return { status: 'skipped', reason: 'recipient_missing' };
+    return deliver(createServiceClient(), {
+      dedupeKey: memberWithdrawalRequestedEmailDedupeKey(input.requestKey),
+      template: 'member_withdrawal_requested',
+      recipient,
+      rendered: renderMemberWithdrawalRequestedEmail({
+        scheduledDate: input.scheduledDate,
+        settingsUrl: `${siteUrl()}/settings/delete-account`,
+      }),
+    });
+  });
+}
+
+/** 직접 신청한 회원 탈퇴의 처리 완료 안내(예정일 처리 직후 cron). 회원마다 한 통이다. 던지지 않는다. */
+export function sendMemberWithdrawalCompletedEmail(input: {
+  userId: string;
+  recipient: string | null;
+  processedDate: string;
+}): Promise<TransactionalEmailResult> {
+  return safely('member withdrawal completed', `withdrawal:${input.userId}`, async () => {
+    const blocked = guardedEnvironment();
+    if (blocked) return blocked;
+    const recipient = validRecipient(input.recipient);
+    if (!recipient) return { status: 'skipped', reason: 'recipient_missing' };
+    return deliver(createServiceClient(), {
+      dedupeKey: memberWithdrawalCompletedEmailDedupeKey(input.userId),
+      template: 'member_withdrawal_completed',
+      recipient,
+      rendered: renderMemberWithdrawalCompletedEmail({ processedDate: input.processedDate }),
     });
   });
 }

@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UNAVAILABLE_MEMBER_WITHDRAWAL_PRESENTATION, type MemberWithdrawalPresentation } from '@/lib/account-deletion';
 import type { CurrentAuthState } from '@/lib/auth/server';
 import Page, { metadata } from './page';
 
@@ -17,7 +18,7 @@ vi.mock('@/components/screens/Settings', () => ({
   Settings: mocks.settings,
 }));
 vi.mock('@/lib/account-deletion.server', () => ({
-  getAccountDeletionPresentation: mocks.accountDeletion,
+  getMemberWithdrawalPresentation: mocks.accountDeletion,
 }));
 vi.mock('@/lib/auth/onboarding', () => ({
   isOnboarded: () => mocks.onboarded,
@@ -40,6 +41,19 @@ vi.mock('next/navigation', () => ({
     throw new Error(`NEXT_REDIRECT:${path}`);
   },
 }));
+
+/** 신청할 수 있는 상태(신청 전, 최근 로그인). */
+const NONE_PRESENTATION: MemberWithdrawalPresentation = {
+  available: true,
+  state: 'none',
+  recentAuth: true,
+  requestBlockers: [],
+  pendingBlockers: [],
+  losses: { storeCredit: 0, coupons: 0, coins: 0 },
+  requestedAt: null,
+  scheduledFor: null,
+  due: false,
+};
 
 function onboardedAuth(avatarPath: string | null): CurrentAuthState {
   return {
@@ -67,12 +81,7 @@ describe('/settings page', () => {
       '00000000-0000-4000-8000-000000001201/profile/22222222-2222-4222-8222-222222222222.png',
     );
     mocks.accountDeletion.mockReset();
-    mocks.accountDeletion.mockResolvedValue({
-      preview: { available: false, eligible: false, blockers: [
-        { code: 'not_available', count: 1, path: '/settings' },
-      ] },
-      status: { status: 'not_requested', phase: 'none', nextAction: '/settings', blockers: [] },
-    });
+    mocks.accountDeletion.mockResolvedValue(NONE_PRESENTATION);
     mocks.avatarPresentation.mockReset();
     mocks.avatarPresentation.mockResolvedValue({
       avatarInitial: '아',
@@ -126,14 +135,37 @@ describe('/settings page', () => {
       nickname: '아이콘즈 팬',
     });
     expect(mocks.settings).toHaveBeenCalledWith(expect.objectContaining({
-      accountDeletion: expect.objectContaining({
-        preview: expect.objectContaining({ available: false }),
-        status: expect.objectContaining({ status: 'not_requested' }),
-      }),
+      accountDeletion: NONE_PRESENTATION,
       accountDeletionRequestKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
       avatarInitial: '아',
       avatarUrl: 'https://signed.example/avatar.png',
     }), undefined);
+  });
+
+  /* 회원 탈퇴 구역(ADR-0054): 로그인한 회원의 본인 탈퇴 상태를 한 번 읽어 그대로 넘긴다. */
+  it('reads the member withdrawal state once and hands a scheduled request to Settings unchanged', async () => {
+    const scheduled: MemberWithdrawalPresentation = {
+      ...NONE_PRESENTATION,
+      state: 'scheduled',
+      pendingBlockers: [{ code: 'active_order', count: 1, path: '/orders' }],
+      requestedAt: '2026-12-02T01:00:00.000Z',
+      scheduledFor: '2027-01-01T01:00:00.000Z',
+    };
+    mocks.accountDeletion.mockResolvedValue(scheduled);
+
+    renderToStaticMarkup(await Page());
+
+    expect(mocks.accountDeletion).toHaveBeenCalledOnce();
+    expect(mocks.settings.mock.calls[0]?.[0]).toMatchObject({ accountDeletion: scheduled });
+  });
+
+  it('gives each render its own withdrawal request key', async () => {
+    renderToStaticMarkup(await Page());
+    renderToStaticMarkup(await Page());
+
+    const keys = mocks.settings.mock.calls.map(([props]) => (props as { accountDeletionRequestKey: string }).accountDeletionRequestKey);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).not.toBe(keys[1]);
   });
 
   it('passes the shared avatar fallback without recomputing it in the page', async () => {
@@ -158,16 +190,7 @@ describe('/settings page', () => {
 
     expect(mocks.accountDeletion).not.toHaveBeenCalled();
     expect(mocks.settings).toHaveBeenCalledWith(expect.objectContaining({
-      accountDeletion: {
-        preview: {
-          available: false,
-          eligible: false,
-          blockers: [{ code: 'not_available', count: 1, path: '/settings' }],
-        },
-        status: {
-          status: 'not_requested', phase: 'none', nextAction: '/settings', blockers: [],
-        },
-      },
+      accountDeletion: UNAVAILABLE_MEMBER_WITHDRAWAL_PRESENTATION,
       isConfigured: false,
     }), undefined);
   });
@@ -193,10 +216,7 @@ describe('/settings page kakao channel', () => {
     mocks.settings.mockClear();
     mocks.marketingConsent.mockResolvedValue(null);
     mocks.avatarPresentation.mockResolvedValue({ avatarInitial: '아', avatarUrl: null });
-    mocks.accountDeletion.mockResolvedValue({
-      preview: { available: false, eligible: false, blockers: [] },
-      status: { status: 'not_requested', phase: 'none', nextAction: '/settings', blockers: [] },
-    });
+    mocks.accountDeletion.mockResolvedValue(UNAVAILABLE_MEMBER_WITHDRAWAL_PRESENTATION);
     mocks.getUser.mockReset();
     mocks.getUser.mockResolvedValue({ data: { user: { id: 'user-1', identities: [{ provider: 'email' }] } }, error: null });
   });

@@ -6,10 +6,12 @@ import { isOnboarded, onboardingPath } from '@/lib/auth/onboarding';
 import { getCurrentAuthState } from '@/lib/auth/server';
 import type { CurrentAuthState } from '@/lib/auth/server';
 import {
-  ACCOUNT_DELETION_CONFIRMATION,
-  normalizeAccountDeletionStatus,
-  type AccountDeletionStatus,
+  formatMemberWithdrawalDate,
+  isMemberWithdrawalReason,
+  type MemberWithdrawalPresentation,
 } from '@/lib/account-deletion';
+import { getMemberWithdrawalPresentation } from '@/lib/account-deletion.server';
+import { sendMemberWithdrawalRequestedEmail } from '@/lib/email/transactional.server';
 import {
   buildProfileAvatarPath,
   matchesProfileImageMagicBytes,
@@ -34,7 +36,6 @@ import {
 } from '@/lib/marketing-consent';
 import { saveMyMarketingConsents } from '@/lib/marketing-consent.server';
 import { createClient } from '@/lib/supabase/server';
-import { cleanupFencedGoodsAccount } from '@/lib/account-goods-cleanup.server';
 import { findCountryName } from '@/lib/country-names';
 import { ADULT_VERIFICATION_PATH } from '@/lib/identity/adult-verification-routes';
 import { OVERSEAS_REVIEW_PATH } from '@/lib/identity/overseas-adult';
@@ -49,10 +50,13 @@ export interface SettingsActionState {
   message?: string;
 }
 
-export interface AccountDeletionActionState {
+export interface MemberWithdrawalActionState {
   error?: string;
   message?: string;
-  status?: AccountDeletionStatus;
+  /** 현재 세션이 오래돼 다시 로그인해야 신청할 수 있다. */
+  reauth?: boolean;
+  /** 신청·철회 뒤 다시 읽은 탈퇴 상태(화면이 바로 바꿔 그린다). */
+  presentation?: MemberWithdrawalPresentation;
 }
 
 export interface PrepareProfileAvatarUploadInput {
@@ -81,7 +85,7 @@ type RequireSettingsAuthResult =
   | { ok: false; state: SettingsActionState };
 
 type RequireAccountDeletionAuthResult =
-  | { ok: true; user: NonNullable<CurrentAuthState['user']> }
+  | { ok: true; user: NonNullable<CurrentAuthState['user']>; email: string | null }
   | { ok: false; error: string };
 
 async function requireAccountDeletionAuth(): Promise<RequireAccountDeletionAuthResult> {
@@ -90,7 +94,7 @@ async function requireAccountDeletionAuth(): Promise<RequireAccountDeletionAuthR
   if (!auth.user) {
     redirect(`/login?next=${encodeURIComponent('/settings/delete-account')}`);
   }
-  return { ok: true, user: auth.user };
+  return { ok: true, user: auth.user, email: auth.profile?.email ?? auth.user.email ?? null };
 }
 
 async function requireSettingsAuth(): Promise<RequireSettingsAuthResult> {
@@ -108,54 +112,99 @@ async function requireSettingsAuth(): Promise<RequireSettingsAuthResult> {
   return { ok: true, auth, user: auth.user };
 }
 
-export async function requestAccountDeletionAction(
-  _state: AccountDeletionActionState,
-  formData: FormData,
-): Promise<AccountDeletionActionState> {
-  const confirmation = formData.get('confirmation');
-  const idempotencyKey = formData.get('idempotencyKey');
+const WITHDRAWAL_PATHS = ['/settings', '/settings/delete-account', '/my'] as const;
 
-  if (confirmation !== ACCOUNT_DELETION_CONFIRMATION) {
-    return { error: '확인 문구를 정확히 입력해주세요.' };
+function revalidateWithdrawalViews() {
+  for (const path of WITHDRAWAL_PATHS) revalidatePath(path);
+}
+
+function memberWithdrawalError(message: string): MemberWithdrawalActionState {
+  if (message.includes('member_withdrawal_reauthentication_required')) {
+    return { error: '안전을 위해 다시 로그인한 뒤 탈퇴를 신청해 주세요.', reauth: true };
   }
-  if (typeof idempotencyKey !== 'string' || !UUID_PATTERN.test(idempotencyKey)) {
-    return { error: '탈퇴 신청 화면을 새로고침한 뒤 다시 시도해주세요.' };
+  if (message.includes('member_withdrawal_request_blocked')) {
+    return { error: '먼저 정리해야 할 항목이 있어요. 아래 안내를 확인해 주세요.' };
+  }
+  if (message.includes('member_withdrawal_request_key_conflict')) {
+    return { error: '화면을 새로고침한 뒤 다시 시도해 주세요.' };
+  }
+  if (message.includes('member_withdrawal_already_processed')) {
+    return { error: '이미 탈퇴가 처리된 계정이에요. 화면을 새로고침해 주세요.' };
+  }
+  if (message.includes('member_withdrawal_not_scheduled')) {
+    return { error: '철회할 탈퇴 신청이 없어요. 화면을 새로고침해 주세요.' };
+  }
+  return { error: '처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.' };
+}
+
+/**
+ * 고객이 직접 하는 회원 탈퇴 신청(30일 유예, ADR-0054). DB `request_my_member_withdrawal`이 최근 로그인 세션·운영 권한·정기배송을
+ * 확인하고 예정을 기록하며 광고 수신 동의를 철회한다. 접수 안내 메일은 신청 직후 보내고, 보내지 못해도 신청은 그대로다.
+ */
+export async function requestMemberWithdrawalAction(
+  _state: MemberWithdrawalActionState,
+  formData: FormData,
+): Promise<MemberWithdrawalActionState> {
+  const requestKey = formData.get('requestKey');
+  const reasonValue = formData.get('reason');
+  if (formData.get('confirmed') !== 'yes') {
+    return { error: '안내 내용을 확인했다고 체크해 주세요.' };
+  }
+  if (typeof requestKey !== 'string' || !UUID_PATTERN.test(requestKey)) {
+    return { error: '화면을 새로고침한 뒤 다시 시도해 주세요.' };
+  }
+  const reason = reasonValue === null || reasonValue === '' ? null : reasonValue;
+  if (reason !== null && !isMemberWithdrawalReason(reason)) {
+    return { error: '탈퇴 사유를 다시 골라 주세요.' };
   }
 
   const required = await requireAccountDeletionAuth();
-  if (!required.ok) {
-    return { error: required.error };
-  }
+  if (!required.ok) return { error: required.error };
 
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc('request_my_account_deletion', {
-    p_confirmation: confirmation,
-    p_idempotency_key: idempotencyKey,
+  const { data, error } = await supabase.rpc('request_my_member_withdrawal', {
+    p_request_key: requestKey,
+    p_reason: reason,
   });
+  if (error) return memberWithdrawalError(error.message);
 
-  if (error) {
-    if (error.message.includes('account_deletion_not_available')) {
-      return { error: '탈퇴 신청 기능을 준비 중입니다.' };
-    }
-    if (error.message.includes('account_deletion_reauthentication_required')) {
-      return { error: '보안을 위해 다시 로그인한 뒤 탈퇴를 신청해주세요.' };
-    }
-    if (error.message.includes('account_deletion_idempotency_conflict')) {
-      return { error: '이미 접수된 탈퇴 신청 상태를 확인해주세요.' };
-    }
-    return { error: '탈퇴 신청을 접수하지 못했습니다. 다시 시도해주세요.' };
+  const scheduledFor = data && typeof data === 'object' && typeof (data as { scheduledFor?: unknown }).scheduledFor === 'string'
+    ? (data as { scheduledFor: string }).scheduledFor
+    : null;
+  const replayed = Boolean(data && typeof data === 'object' && (data as { replayed?: unknown }).replayed === true);
+  if (!scheduledFor || !Number.isFinite(Date.parse(scheduledFor))) {
+    return { error: '탈퇴 신청 상태를 확인하지 못했어요. 화면을 새로고침해 주세요.' };
   }
-
-  const status = normalizeAccountDeletionStatus(data);
-  if (status.status === 'not_requested') {
-    return { error: '탈퇴 신청 상태를 확인하지 못했습니다. 다시 시도해주세요.' };
+  const scheduledDate = formatMemberWithdrawalDate(scheduledFor);
+  if (!replayed) {
+    await sendMemberWithdrawalRequestedEmail({
+      requestKey,
+      recipient: required.email,
+      scheduledDate,
+    });
   }
-
-  const cleaned = await cleanupFencedGoodsAccount(required.user.id);
-  revalidatePath(SETTINGS_PATH);
+  revalidateWithdrawalViews();
   return {
-    message: cleaned ? '탈퇴 신청을 접수했어요. 계정은 아직 삭제되지 않았습니다.' : '탈퇴 신청을 접수했어요. 계정은 아직 삭제되지 않았으며, 일부 임시 정보의 정리를 확인하고 있습니다.',
-    status,
+    message: `탈퇴 신청을 접수했어요. ${scheduledDate}에 탈퇴가 처리돼요.`,
+    presentation: await getMemberWithdrawalPresentation(),
+  };
+}
+
+/** 예정된 탈퇴를 철회한다(처리일 전까지). 광고 수신 동의는 되살리지 않는다 — 원하면 설정에서 다시 동의한다. */
+export async function cancelMemberWithdrawalAction(
+  _state: MemberWithdrawalActionState,
+  _formData: FormData,
+): Promise<MemberWithdrawalActionState> {
+  void _formData;
+  const required = await requireAccountDeletionAuth();
+  if (!required.ok) return { error: required.error };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc('cancel_my_member_withdrawal');
+  if (error) return memberWithdrawalError(error.message);
+  revalidateWithdrawalViews();
+  return {
+    message: '탈퇴 신청을 철회했어요. 광고성 정보를 받으려면 설정의 마케팅 정보 수신 동의에서 다시 동의해 주세요.',
+    presentation: await getMemberWithdrawalPresentation(),
   };
 }
 

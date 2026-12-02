@@ -108,6 +108,9 @@ describe('checkout copy and safe errors', () => {
     expect(mapPlaceOrderError('goods_sale_not_open')).toBe('goods_sale_not_open');
     expect(mapPlaceOrderError('invalid checkout address')).toBe('invalid_address');
     expect(mapPlaceOrderError('account_suspended')).toBe('account_suspended');
+    /* 고객이 직접 신청한 탈퇴의 유예 중(ADR-0054) — 정지와 따로 안내한다(철회하면 다시 주문할 수 있다). */
+    expect(mapPlaceOrderError('member_withdrawal_scheduled')).toBe('member_withdrawal_scheduled');
+    expect(mapPlaceOrderError('insufficient_privilege: member_withdrawal_scheduled')).toBe('member_withdrawal_scheduled');
     expect(mapPlaceOrderError('goods_purchase_restricted')).toBe('goods_purchase_restricted');
     expect(mapPlaceOrderError('coupon_min_subtotal')).toBe('coupon_rejected');
     expect(mapPlaceOrderError('coupon_expired')).toBe('coupon_rejected');

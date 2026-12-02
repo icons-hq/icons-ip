@@ -252,3 +252,83 @@ describe('프로필 익명화 계약(2026-11-19)', () => {
     expect(memberWithdrawalConfirmMessage({ reference: 1, category: 'account', title: 't', createdAt: PROCESSED_AT })).toContain('닉네임·생년월일·프로필 사진을 익명화하고 성인 인증 기록을 지운');
   });
 });
+
+/* 고객이 직접 신청한 탈퇴(30일 유예, ADR-0054). 예정일에 cron이 처리하면 근거(basis)가 'self'이고 문의 번호가 없다. */
+describe('본인 탈퇴 신청 근거(ADR-0054)', () => {
+  const PENDING = { processed: false, processedAt: null, inquiryReference: null, signinBlocked: false, signinBlockedAt: null };
+  const SELF = { ...STATUS, inquiryReference: null, basis: 'self' };
+  const REQUESTED_AT = '2026-12-02T01:00:00.123456+00:00';
+  const SCHEDULED_FOR = '2027-01-01T01:00:00.123456+00:00';
+  const REQUEST = { requestedAt: REQUESTED_AT, scheduledFor: SCHEDULED_FOR, due: false, blockers: [] };
+
+  it('예정일에 처리한 회원은 basis self와 문의 번호 없음으로 받는다', () => {
+    expect(parseMemberWithdrawalStatus(SELF)).toEqual(SELF);
+    expect(parseMemberWithdrawalStatus({ ...SELF, signinBlocked: true, signinBlockedAt: PROCESSED_AT, avatarErasePending: false }))
+      .toMatchObject({ basis: 'self', inquiryReference: null, signinBlocked: true, avatarErasePending: false });
+  });
+
+  it('본인 신청 근거에는 문의 번호도 카카오 근거도 함께 올 수 없다', () => {
+    const UNLINK = { reason: 'ACCOUNT_DELETE', eventAt: '2026-11-19T01:00:00.5+00:00', accountClosed: true };
+    for (const broken of [
+      { ...SELF, inquiryReference: 1234 },
+      { ...SELF, kakaoUnlink: UNLINK },
+      { ...SELF, processedAt: null },
+      { ...SELF, signinBlocked: true },
+      { ...SELF, basis: 'SELF' },
+      { ...SELF, basis: 'self ' },
+    ]) expect(parseMemberWithdrawalStatus(broken)).toBeNull();
+  });
+
+  it('처리 전 문서는 basis(self·kakao_unlink)를 가질 수 없다', () => {
+    expect(parseMemberWithdrawalStatus({ ...PENDING, basis: 'self' })).toBeNull();
+    expect(parseMemberWithdrawalStatus({ ...PENDING, basis: 'kakao_unlink' })).toBeNull();
+  });
+
+  it('처리 전 회원의 신청 예정은 request로 받는다(신청·처리 예정 시각·예정일 경과·진행 중 거래)', () => {
+    expect(parseMemberWithdrawalStatus({ ...PENDING, request: REQUEST })).toEqual({ ...PENDING, request: REQUEST });
+    const blockers = [{ code: 'active_order', count: 2, path: '/orders' }, { code: 'subscription_active', count: 1, path: '/my/subscriptions' }];
+    expect(parseMemberWithdrawalStatus({ ...PENDING, request: { ...REQUEST, due: true, blockers } }))
+      .toEqual({ ...PENDING, request: { ...REQUEST, due: true, blockers } });
+  });
+
+  it('request는 카카오 대기 알림과 함께 올 수 있고, 없으면 키를 만들지 않는다', () => {
+    const unlink = { reason: 'UNLINK_FROM_APPS', eventAt: '2026-11-19T01:00:00.5+00:00', accountClosed: false };
+    expect(parseMemberWithdrawalStatus({ ...PENDING, kakaoUnlink: unlink, request: REQUEST })).toEqual({ ...PENDING, kakaoUnlink: unlink, request: REQUEST });
+    expect(parseMemberWithdrawalStatus(PENDING)).not.toHaveProperty('request');
+  });
+
+  it('처리를 마친 문서에는 request가 올 수 없다', () => {
+    expect(parseMemberWithdrawalStatus({ ...STATUS, request: REQUEST })).toBeNull();
+    expect(parseMemberWithdrawalStatus({ ...SELF, request: REQUEST })).toBeNull();
+  });
+
+  it.each([
+    ['null', null],
+    ['객체가 아님', 'scheduled'],
+    ['신청 시각이 날짜가 아님', { ...REQUEST, requestedAt: 'yesterday' }],
+    ['처리 예정 시각 없음', { ...REQUEST, scheduledFor: undefined }],
+    ['처리 예정 시각이 시간대 없는 표기', { ...REQUEST, scheduledFor: '2027-01-01T01:00:00' }],
+    ['due가 불리언이 아님', { ...REQUEST, due: 'false' }],
+    ['blockers가 배열이 아님', { ...REQUEST, blockers: null }],
+    ['blockers가 계약과 다름', { ...REQUEST, blockers: [{ code: 'active_order', count: 1, path: '/tickets' }] }],
+    ['blockers의 코드가 모르는 값', { ...REQUEST, blockers: [{ code: 'toString', count: 1, path: '/settings' }] }],
+  ])('모양이 다른 request는 문서 전체를 거절한다: %s', (_label, request) => {
+    expect(parseMemberWithdrawalStatus({ ...PENDING, request })).toBeNull();
+  });
+
+  it('근거 표시는 본인 탈퇴 신청이다', () => {
+    expect(memberWithdrawalBasisLabel({ basis: 'self', inquiryReference: null })).toBe('본인 탈퇴 신청');
+    expect(memberWithdrawalBasisLabel(SELF as never)).toBe('본인 탈퇴 신청');
+    /* 다른 근거의 표시는 그대로다. */
+    expect(memberWithdrawalBasisLabel(STATUS)).toBe('문의 #1234');
+  });
+
+  it('처리 결과(processed·already_processed)도 본인 신청 근거로 받는다. 카카오 identity 수는 이 근거에 없다', () => {
+    expect(parseMemberWithdrawalOutcome({ ...SELF, status: 'processed', suspended: true, erased: ERASED, revokedSessions: 2 }))
+      .toEqual({ status: 'processed', withdrawal: SELF, erased: ERASED, revokedSessions: 2 });
+    expect(parseMemberWithdrawalOutcome({ ...SELF, status: 'already_processed', revokedSessions: 0 }))
+      .toEqual({ status: 'already_processed', withdrawal: SELF, revokedSessions: 0 });
+    expect(parseMemberWithdrawalOutcome({ ...SELF, status: 'processed', erased: { ...ERASED, kakaoIdentities: 1 }, revokedSessions: 0 })).toBeNull();
+    expect(parseMemberWithdrawalOutcome({ ...SELF, inquiryReference: 7, status: 'already_processed', revokedSessions: 0 })).toBeNull();
+  });
+});

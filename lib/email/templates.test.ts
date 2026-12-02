@@ -10,6 +10,8 @@ import {
   renderDepositReversalEmail,
   renderDepositReversalCanceledEmail,
   renderClosedAttemptRefundEmail,
+  renderMemberWithdrawalCompletedEmail,
+  renderMemberWithdrawalRequestedEmail,
   restockAlertSentence,
 } from './templates';
 
@@ -481,3 +483,60 @@ describe('입금 오류 되돌림 메일(ADR-0049 결정 4)', () => {
   });
 });
 
+describe('회원 탈퇴 안내 메일(ADR-0054)', () => {
+  const SETTINGS_URL = 'https://xsquare.kr/settings/delete-account';
+
+  it('접수 안내는 처리 예정일과 처리일 전 철회 방법을 말하고 탈퇴 화면으로 잇는다', () => {
+    const rendered = renderMemberWithdrawalRequestedEmail({ scheduledDate: '2027년 1월 1일', settingsUrl: SETTINGS_URL });
+
+    expect(rendered.subject).toBe('[엑스스퀘어] 회원 탈퇴 신청이 접수됐어요');
+    for (const body of [rendered.text, rendered.html]) {
+      expect(body).toContain('2027년 1월 1일에 탈퇴가 처리돼요');
+      expect(body).toContain('[탈퇴 철회]');
+      expect(body).toContain('직접 신청하지 않았다면');
+      expect(body).toContain('새로 주문할 수 없고');
+      expect(body).toContain('광고성 정보 수신 동의는 신청할 때 철회됐어요');
+    }
+    expect(rendered.text).toContain(`회원 탈퇴 화면: ${SETTINGS_URL}`);
+    expect(rendered.html).toContain(`href="${SETTINGS_URL}"`);
+    expect(rendered.html).toContain('탈퇴 신청 확인·철회하기');
+    /* 푸터 식별 라벨은 주문번호가 아니라 처리 예정일이다. */
+    expect(rendered.html).toContain('탈퇴 처리 예정일 2027년 1월 1일');
+    expect(rendered.html).not.toContain('주문번호');
+  });
+
+  it('접수 안내의 날짜·링크는 HTML에서 이스케이프한다', () => {
+    const rendered = renderMemberWithdrawalRequestedEmail({
+      scheduledDate: '<script>alert(1)</script> 2027',
+      settingsUrl: 'https://xsquare.kr/settings/delete-account?a=1&b="2"',
+    });
+
+    expect(rendered.html).not.toContain('<script>');
+    expect(rendered.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; 2027');
+    expect(rendered.html).toContain('href="https://xsquare.kr/settings/delete-account?a=1&amp;b=&quot;2&quot;"');
+    /* 텍스트 본문은 원문 그대로다. */
+    expect(rendered.text).toContain('<script>alert(1)</script> 2027에 탈퇴가 처리돼요');
+  });
+
+  it('완료 안내는 처리일과 남는 기록·재가입 제한을 말하고 링크는 싣지 않는다', () => {
+    const rendered = renderMemberWithdrawalCompletedEmail({ processedDate: '2027년 1월 1일' });
+
+    expect(rendered.subject).toBe('[엑스스퀘어] 회원 탈퇴가 처리됐어요');
+    for (const body of [rendered.text, rendered.html]) {
+      expect(body).toContain('더 이상 로그인할 수 없어요');
+      expect(body).toContain('주문·결제 기록과 1:1 문의 기록');
+      expect(body).toContain('1년 동안은 같은 이메일 주소나 같은 소셜 로그인 계정으로 다시 가입할 수 없어요');
+    }
+    /* 처리 뒤에는 로그인할 수 없으므로 눌러 갈 곳이 없다. */
+    expect(rendered.html).not.toContain('<a ');
+    expect(rendered.text).not.toContain('http');
+    expect(rendered.html).toContain('탈퇴 처리일 2027년 1월 1일');
+  });
+
+  it('완료 안내의 처리일도 HTML에서 이스케이프한다', () => {
+    const rendered = renderMemberWithdrawalCompletedEmail({ processedDate: '"><img src=x onerror=alert(1)>' });
+
+    expect(rendered.html).not.toContain('<img');
+    expect(rendered.html).toContain('&quot;&gt;&lt;img src=x onerror=alert(1)&gt;');
+  });
+});

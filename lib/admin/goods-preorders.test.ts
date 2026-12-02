@@ -336,7 +336,7 @@ describe('옵션 표가 없는 화면의 예약 일정', () => {
   });
 });
 
-/* 20261202200000: 저장한 예약 물량은 재고수량을 따라 0까지, 받은 예약보다 작게도 내려간다. 목록은 그 행을 그대로 읽고
+/* 20261202210000: 저장한 예약 물량은 재고수량을 따라 0까지, 받은 예약보다 작게도 내려간다. 목록은 그 행을 그대로 읽고
    남은 수량은 DB(goods_preorder_remaining)처럼 0에서 멈춘다. */
 describe('저장한 예약 목록 읽기', () => {
   const row = (capacityQty: number, reservedQty: number, allocatedQty: number, remainingQty: number) => ({

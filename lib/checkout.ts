@@ -12,6 +12,8 @@ export type CheckoutAddressErrors = Partial<Record<CheckoutAddressField, string>
 
 export type PlaceOrderErrorCode =
   | 'account_suspended'
+  /** 고객이 직접 신청한 탈퇴의 유예 중(ADR-0054). DB `member_withdrawal_scheduled`. 철회하면 다시 주문할 수 있다. */
+  | 'member_withdrawal_scheduled'
   | 'goods_purchase_restricted'
   | 'goods_custom_inputs_changed'
   | 'cart_changed'
@@ -329,6 +331,7 @@ export function mapPlaceOrderError(message: unknown): PlaceOrderErrorCode {
   if (/goods_custom_inputs|invalid_goods_custom_inputs/.test(normalized)) return 'goods_custom_inputs_changed';
   if (normalized.includes('goods_purchase_restricted')) return 'goods_purchase_restricted';
   if (normalized.includes('account_suspended')) return 'account_suspended';
+  if (normalized.includes('member_withdrawal_scheduled')) return 'member_withdrawal_scheduled';
   if (normalized.includes('checkout key conflict')) return 'checkout_changed';
   /* 표시한 쿠폰과 주문 순간의 선택(cart_coupon_selections)이 다르다 — 대개 다른 탭에서 쿠폰을 바꾼 경우라
      만든 주문이 없다. 아래 coupon_ 일반 거절보다 먼저 나눈다. */

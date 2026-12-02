@@ -18,7 +18,7 @@ import { loadCheckoutDraft } from '@/lib/checkout-draft.server';
 import { isClosedCheckoutDraft } from '@/lib/checkout-draft';
 import { loadUserCartGoodIds, recordOrderPurchaseAcknowledgement, verifyClaimNotice } from '@/lib/checkout-acknowledgement.server';
 
-export type CartTransactionError = 'payment_paused' | 'invalid_request' | 'order_too_large' | 'auth_changed' | 'account_unavailable' | 'checkout_unavailable' | 'payment_unavailable' | 'cart_changed' | 'coupon_changed' | 'quote_changed' | 'checkout_conflict' | 'payment_in_progress'
+export type CartTransactionError = 'payment_paused' | 'invalid_request' | 'order_too_large' | 'auth_changed' | 'account_unavailable' | 'withdrawal_scheduled' | 'checkout_unavailable' | 'payment_unavailable' | 'cart_changed' | 'coupon_changed' | 'quote_changed' | 'checkout_conflict' | 'payment_in_progress'
   /** 바로구매 초안(ADR-0030)이 만료됐거나 이 계정의 것이 아니다. */
   | 'draft_expired'
   /**
@@ -54,6 +54,7 @@ function rpcError(message: string): CartTransactionError {
   if (message.includes('coupon_snapshot_changed')) return 'coupon_changed';
   if (message.includes('transaction_quote_')) return 'quote_changed';
   if (message.includes('checkout_key_conflict')) return 'checkout_conflict';
+  if (message.includes('member_withdrawal_scheduled')) return 'withdrawal_scheduled';
   if (message.includes('transaction_actor_unavailable')) return 'account_unavailable';
   if (message.includes('transaction_payment_method_unavailable') || message.includes('transaction_new_payment_disabled')) return 'payment_unavailable';
   return 'unavailable';

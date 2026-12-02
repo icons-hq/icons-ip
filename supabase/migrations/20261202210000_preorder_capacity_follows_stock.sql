@@ -164,7 +164,7 @@ select pg_temp.preorder_capacity_follow_patch(
   'public.admin_adjust_stock(uuid,text,uuid,integer,integer,text)',
   $anchor$  next_stock:=private.change_goods_variant_stock(target_good_id,target_variant_id,target_delta::bigint);$anchor$,
   $follow$
-  -- 예약 물량도 같은 만큼(20261202200000).
+  -- 재고를 따라가던 예약 물량도 함께(20261202210000).
   perform private.follow_goods_preorder_capacity(target_good_id,target_variant_id,target_delta::bigint,actor,'stock_adjustment');$follow$);
 
 -- 4-2. 상품 편집(옵션 저장)의 재고수량.
@@ -172,7 +172,7 @@ select pg_temp.preorder_capacity_follow_patch(
   'private.save_goods_options(text,jsonb,jsonb,boolean)',
   $anchor$       perform private.change_goods_variant_stock(target_id,option_id,desired_qty::bigint-variant.stock_qty);$anchor$,
   $follow$
-       -- 예약 물량도 같은 만큼(20261202200000).
+       -- 재고를 따라가던 예약 물량도 함께(20261202210000).
        perform private.follow_goods_preorder_capacity(target_id,option_id,desired_qty::bigint-variant.stock_qty,actor_id,'goods_options');$follow$);
 
 drop function pg_temp.preorder_capacity_follow_patch(regprocedure, text, text);

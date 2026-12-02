@@ -27,6 +27,8 @@ interface MyPageProps {
   dashboard: MypageDashboard;
   /** 상세 경험 `interests` 스위치(LD-16). 꺼져 있으면 최근 본 굿즈 블록을 그리지 않는다. */
   recentGoodsEnabled: boolean;
+  /** 고객이 직접 신청한 탈퇴의 처리 예정일(KST 표기). 신청하지 않았으면 없다(ADR-0054). */
+  withdrawalScheduledDate?: string | null;
 }
 
 /*
@@ -251,7 +253,7 @@ function FollowsBlock({ follows }: { follows: MypageDashboard['follows'] }) {
   );
 }
 
-export function MyPage({ avatarInitial, avatarUrl, dashboard, loyalty, nickname, recentGoodsEnabled, viewerId }: MyPageProps) {
+export function MyPage({ avatarInitial, avatarUrl, dashboard, loyalty, nickname, recentGoodsEnabled, viewerId, withdrawalScheduledDate }: MyPageProps) {
   const wishCount = dashboard.wishlist?.count ?? null;
 
   return (
@@ -264,6 +266,12 @@ export function MyPage({ avatarInitial, avatarUrl, dashboard, loyalty, nickname,
       tail={<MypageSignOut />}
     >
       <div className="wc-mydash">
+        {withdrawalScheduledDate ? (
+          <p className="wc-mydash__withdrawal" role="status">
+            탈퇴 신청 중이에요. {withdrawalScheduledDate}에 탈퇴가 처리되고, 그 전까지 새 주문은 할 수 없어요.{' '}
+            <a href="/settings/delete-account">탈퇴 철회하기</a>
+          </p>
+        ) : null}
         <OrdersBlock orders={dashboard.orders} />
         <BenefitsBlock coupons={dashboard.coupons} storeCredit={dashboard.storeCredit} />
         <WishBlock wishlist={dashboard.wishlist} />

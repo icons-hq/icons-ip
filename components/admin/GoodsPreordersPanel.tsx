@@ -36,7 +36,7 @@ const form = GOOD_DETACHED_FORM_ID;
 /** 표의 옵션 줄. `pendingByVariant`는 이전 회차의 입고 확인 전 예약 수량 — 새 예약 물량의 기본값에서 뺀다(재고수량 그대로 받으면 그만큼 더 팔린다). */
 const planTargets = (variants: readonly AdminGoodsVariant[], pendingByVariant?: ReadonlyMap<string, number>): PreorderPlanTarget[] =>
   variants.map((variant) => ({ key: variant.id, name: variant.name, stockQty: variant.stockQty, ...(pendingByVariant?.get(variant.id) ? { pendingQty: pendingByVariant.get(variant.id) } : {}) }));
-/** 저장한 예약 조건의 일정은 고칠 수 없고 재고수량과 같게 저장한 예약 물량은 재고수량을 따라 바뀐다(20261202200000)는 것은 화면에 보이지 않는 결과라 저장 버튼 위에 한 줄로 남긴다. */
+/** 저장한 예약 조건의 일정은 고칠 수 없고 재고수량과 같게 저장한 예약 물량은 재고수량을 따라 바뀐다(20261202210000)는 것은 화면에 보이지 않는 결과라 저장 버튼 위에 한 줄로 남긴다. */
 const SAVE_APPLIES_NOTE = '저장하면 바로 적용됩니다. 예약 물량을 재고수량과 같게 저장하면 그 뒤 재고수량을 고칠 때 예약 물량도 같이 바뀝니다. 일정을 바꾸려면 접수를 중지하고 새로 저장합니다.';
 /** 이미 예약판매 중인 옵션을 중지하고 새로 저장할 때 더 팔지 않게 하는 주의. 새 예약 조건은 이전에 받은 수량을 모른다. */
 const RESTART_CAPACITY_NOTE = '접수를 중지하고 새로 저장하면 예약 물량을 처음부터 다시 셉니다. 이미 받은 수량을 뺀 물량을 넣어주세요.';

@@ -86,6 +86,52 @@ describe('프로필 사진 파일 삭제', () => {
     expect(rpc).toHaveBeenCalledTimes(1);
   });
 
+  /* 예정일 cron(ADR-0054)은 운영자 세션이 없어 service_role 전용 RPC(p_user)를 쓴다. 판정과 지우는 범위는 어드민 경로와 같다. */
+  describe('예정일 cron 경로(via service)', () => {
+    const serviceRpc = (prefix: string | null, confirm: { data: unknown; error: unknown } = { data: true, error: null }) => rpc.mockImplementation(
+      async (name: string) => (name === 'service_member_withdrawal_avatar_prefix' ? { data: prefix, error: null } : confirm));
+
+    it('service_role 전용 RPC에 p_user로 접두를 묻고 지운 뒤 같은 전용 RPC로 확인한다', async () => {
+      const { list, remove, service } = storage([['a.png', 'c.webp']]);
+      serviceRpc(PREFIX);
+      await expect(eraseWithdrawnMemberAvatar({ rpc } as never, MEMBER, service as never, 'service')).resolves.toBe(true);
+      expect(rpc).toHaveBeenNthCalledWith(1, 'service_member_withdrawal_avatar_prefix', { p_user: MEMBER });
+      expect(service.storage.from).toHaveBeenCalledWith('user-uploads');
+      expect(list).toHaveBeenCalledWith(`${MEMBER}/profile`, { limit: 100 });
+      expect(remove).toHaveBeenCalledWith([`${PREFIX}a.png`, `${PREFIX}c.webp`]);
+      expect(rpc).toHaveBeenLastCalledWith('service_confirm_member_withdrawal_avatar_erased', { p_user: MEMBER });
+      /* 운영자 권한 RPC는 부르지 않는다. */
+      expect(rpc.mock.calls.map(([name]) => name)).toEqual(['service_member_withdrawal_avatar_prefix', 'service_confirm_member_withdrawal_avatar_erased']);
+    });
+
+    it('지울 사진이 없으면(접두 null) Storage도 확인 RPC도 부르지 않고 성공이다', async () => {
+      const { list, service } = storage([]);
+      serviceRpc(null);
+      await expect(eraseWithdrawnMemberAvatar({ rpc } as never, MEMBER, service as never, 'service')).resolves.toBe(true);
+      expect(list).not.toHaveBeenCalled();
+      expect(rpc).toHaveBeenCalledTimes(1);
+    });
+
+    it('접두 조회·Storage 삭제·DB 확인 중 하나라도 실패하면 false이고, 남의 접두는 지우지 않는다', async () => {
+      rpc.mockResolvedValue({ data: null, error: { message: 'permission denied' } });
+      await expect(eraseWithdrawnMemberAvatar({ rpc } as never, MEMBER, storage([['a.png']]).service as never, 'service')).resolves.toBe(false);
+
+      rpc.mockReset();
+      serviceRpc(PREFIX);
+      await expect(eraseWithdrawnMemberAvatar({ rpc } as never, MEMBER, storage([['a.png']], { message: 'down' }).service as never, 'service')).resolves.toBe(false);
+
+      rpc.mockReset();
+      serviceRpc(PREFIX, { data: null, error: { message: 'member_withdrawal_avatar_not_erased' } });
+      await expect(eraseWithdrawnMemberAvatar({ rpc } as never, MEMBER, storage([['a.png']]).service as never, 'service')).resolves.toBe(false);
+
+      rpc.mockReset();
+      const other = storage([['x.png']]);
+      serviceRpc('00000000-0000-4000-8000-000000000999/profile/');
+      await expect(eraseWithdrawnMemberAvatar({ rpc } as never, MEMBER, other.service as never, 'service')).resolves.toBe(false);
+      expect(other.remove).not.toHaveBeenCalled();
+    });
+  });
+
   it('조회·목록·삭제·DB 확인 중 하나라도 실패하면 false다. 남의 접두는 지우지 않는다', async () => {
     prefixRpc(PREFIX);
     await expect(eraseWithdrawnMemberAvatar({ rpc } as never, MEMBER, storage([['a.png']], { message: 'down' }).service as never)).resolves.toBe(false);

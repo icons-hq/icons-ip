@@ -84,6 +84,59 @@ describe('고객 상세 · 탈퇴 요청 처리', () => {
     expect(render()).toContain('프로필 익명화(닉네임은 &#x27;탈퇴한 회원&#x27;과 구분 번호로 바뀌고 생년월일·프로필 사진 파일은 삭제');
   });
 
+  /* 고객이 직접 신청한 탈퇴(30일 유예, ADR-0054): 예정일에 cron이 처리한다. 운영자는 예정을 보고, 급한 문의 탈퇴는 즉시 처리한다. */
+  describe('고객 직접 탈퇴 신청(ADR-0054)', () => {
+    const pending = { processed: false, processedAt: null, inquiryReference: null, signinBlocked: false, signinBlockedAt: null };
+    const request = { requestedAt: '2026-12-02T01:00:00Z', scheduledFor: '2027-01-01T01:00:00Z', due: false, blockers: [] };
+
+    it('신청 시각·자동 처리 예정 시각과 고객이 직접 철회할 수 있음을 알리고, 즉시 처리 폼은 그대로 둔다', () => {
+      const html = render({ ...customer, withdrawal: { ...pending, request } });
+
+      expect(html).toContain('고객이 직접 탈퇴를 신청했습니다.');
+      expect(html).toContain('2026. 12. 2.');
+      expect(html).toContain('2027. 1. 1.');
+      expect(html).toContain('자동 처리 예정');
+      expect(html).not.toContain('예정일 지남');
+      expect(html).toContain('고객은 예정일 전까지 직접 철회할 수 있습니다');
+      expect(html).not.toContain('진행 중인 거래가 끝나면 처리됩니다');
+      /* 고객이 문의로 바로 탈퇴를 요청하면 아래 문의 처리로 즉시 처리한다. */
+      expect(html).toContain('name="inquiryReference"');
+      expect(html.indexOf('고객이 직접 탈퇴를 신청했습니다.')).toBeLessThan(html.indexOf('data-member-withdrawal="pending"'));
+    });
+
+    it('예정일이 지났는데 진행 중인 거래가 남아 있으면 그 항목과 건수를 보인다', () => {
+      const html = render({
+        ...customer,
+        withdrawal: { ...pending, request: { ...request, due: true, blockers: [{ code: 'active_order', count: 2, path: '/orders' }, { code: 'staff_handover', count: 1, path: '/settings' }] } },
+      });
+
+      expect(html).toContain('자동 처리 예정일 지남');
+      expect(html).toContain('진행 중인 거래가 끝나면 처리됩니다: 진행 중인 주문(결제 대기·결제완료·발주확인·배송중·교환 재출고) 2건, 운영 권한(관리자·매니저) — 권한 회수 뒤 처리 1건.');
+    });
+
+    it('신청이 없으면 그 안내를 그리지 않는다', () => {
+      expect(render()).not.toContain('고객이 직접 탈퇴를 신청했습니다.');
+    });
+
+    it('제재할 수 없는 계정에는 예정 안내도 처리 폼도 그리지 않는다', () => {
+      const html = render({ ...customer, moderation: { managerRole: 'primary', canModerate: false }, withdrawal: { ...pending, request } });
+
+      expect(html).toContain('현재 권한으로 탈퇴 처리할 수 없습니다');
+      expect(html).not.toContain('고객이 직접 탈퇴를 신청했습니다.');
+    });
+
+    it('예정일에 처리한 계정은 근거를 본인 탈퇴 신청으로 보이고 문의 번호를 말하지 않는다', () => {
+      const html = render({ ...customer, suspendedAt: '2027-01-01T01:10:00Z', withdrawal: { processed: true, processedAt: '2027-01-01T01:10:00Z',
+        inquiryReference: null, signinBlocked: false, signinBlockedAt: null, basis: 'self' } });
+
+      expect(html).toContain('탈퇴 요청을 처리한 계정입니다');
+      expect(html).toContain('본인 탈퇴 신청 · 2027. 1. 1.');
+      expect(html).not.toContain('문의 #');
+      /* 후속(재로그인 차단)이 아직이면 다시 적용 버튼을 둔다. */
+      expect(html).toMatch(/<button(?=[^>]*type="submit")[^>]*>재로그인 차단 다시 적용<\/button>/);
+    });
+  });
+
   describe('카카오 연결 해제 탈퇴 검토 대기', () => {
     const UNLINK = { reason: 'ACCOUNT_DELETE', eventAt: '2026-11-19T01:00:00Z', accountClosed: true };
     const pending = { processed: false, processedAt: null, inquiryReference: null, signinBlocked: false, signinBlockedAt: null };

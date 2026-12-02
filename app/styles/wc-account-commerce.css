@@ -2296,6 +2296,38 @@ button.wc-settings__link-row[aria-disabled="true"] strong {
   color: var(--wc-ink-tertiary);
 }
 
+/* 탈퇴 사유(선택)·확인 체크. */
+.wc-mypage .account-deletion-reasons,
+.wc-auth .account-deletion-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--wc-hairline);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--wc-ink-sub);
+}
+
+.wc-mypage .account-deletion-reasons legend,
+.wc-auth .account-deletion-reasons legend {
+  padding: 0 4px;
+  font-size: 12.5px;
+  color: var(--wc-ink-tertiary);
+}
+
+.wc-mypage .account-deletion-reasons label,
+.wc-auth .account-deletion-reasons label,
+.wc-mypage .account-deletion-confirm,
+.wc-auth .account-deletion-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  color: var(--wc-ink-sub);
+}
+
 /* 파괴 행동 CTA — 액센트로 위장하지 않는다(state.danger). */
 .wc-mypage .account-deletion-submit,
 .wc-auth .account-deletion-submit {
@@ -6921,3 +6953,31 @@ button.wc-settings__link-row[aria-disabled="true"] strong {
 .wc-inquiry-widget__messages .inquiry-message-files a { overflow-wrap: anywhere; }
 .wc-thread__list .inquiry-message-files img,
 .wc-inquiry-widget__messages .inquiry-message-files img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; }
+
+/* 탈퇴 신청 중 안내(ADR-0054) — 마이페이지 대시보드 맨 위 한 줄, 철회 링크. */
+.wc-mydash__withdrawal {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--wc-danger);
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--wc-ink-sub);
+}
+
+.wc-mydash__withdrawal a {
+  color: var(--wc-ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 탈퇴 안내 목록은 문장마다 글머리표와 간격을 둔다(전역 목록 초기화를 되돌림). */
+.wc-mypage .account-deletion-facts,
+.wc-auth .account-deletion-facts {
+  list-style: disc;
+}
+
+.wc-mypage .account-deletion-facts li + li,
+.wc-auth .account-deletion-facts li + li {
+  margin-top: 6px;
+}
