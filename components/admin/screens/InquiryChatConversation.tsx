@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { closeInquiryAction, type AdminInquiryActionState } from '@/app/admin/inquiry-actions';
+import { closeInquiryAction, reopenInquiryAction, type AdminInquiryActionState } from '@/app/admin/inquiry-actions';
 import { sendInquiryChatMessageAction } from '@/app/admin/inquiry-file-actions';
 import { useInquiryDraft } from '@/components/admin/useInquiryDraft';
 import { InquiryMessageBody } from '@/components/screens/InquiryMessageBody';
@@ -73,6 +73,7 @@ export function InquiryChatConversation({ accountId, detail }: { accountId: stri
     } catch { return { resultKey: state.resultKey, uncertain: true, errors: { form: '전송됐는지 확인하지 못했습니다. [전송 결과 다시 확인]을 눌러주세요. 다시 눌러도 두 번 보내지지 않습니다.' } }; }
   }, EMPTY);
   const [closeState, closeAction, closePending] = useActionState(closeInquiryAction, EMPTY);
+  const [reopenState, reopenAction, reopenPending] = useActionState(reopenInquiryAction, EMPTY);
   const draft = useInquiryDraft(accountId, inquiry.id, 'reply', answerState.resultKey);
   const [closeRequested, setCloseRequested] = useState(false);
   const [attachments, setAttachments] = useState<{ resultKey?: string; entries: InquiryChatFileEntry[] }>({ entries: [] });
@@ -87,6 +88,7 @@ export function InquiryChatConversation({ accountId, detail }: { accountId: stri
   const emptyMessage = !draft.body.trim() && !attachmentEntries.some(entry => entry.file);
   useEffect(() => { if (answerState.resultKey) { followLatest.current = true; router.refresh(); } }, [answerState.resultKey, router]);
   useEffect(() => { if (closeState.message) router.refresh(); }, [closeState.message, router]);
+  useEffect(() => { if (reopenState.message) router.refresh(); }, [reopenState.message, router]);
   useEffect(() => {
     const list = messageList.current;
     if (list && followLatest.current) list.scrollTop = list.scrollHeight;
@@ -136,7 +138,12 @@ export function InquiryChatConversation({ accountId, detail }: { accountId: stri
         </div><time className="text-[0.65rem] text-muted-foreground tabular-nums" dateTime={message.createdAt}>{formatInquiryDateTime(message.createdAt)}</time>
       </li>)}
     </ol>
-    {inquiry.status === 'closed' ? <p className="shrink-0 border-t bg-background p-4 text-center text-sm text-muted-foreground" role="status">상담이 완료되었습니다. 고객이 새 문의를 남기면 새 대화에서 이어갈 수 있습니다.</p> :
+    {inquiry.status === 'closed' ? <div className="flex shrink-0 flex-col items-center gap-2 border-t bg-background p-4 text-center print:hidden">
+      <p className="text-sm text-muted-foreground" role="status">상담이 완료되었습니다. 다시 열면 이 대화에 메시지를 보낼 수 있고, 고객도 답할 수 있습니다.</p>
+      <form action={reopenAction}><input type="hidden" name="inquiryId" value={inquiry.id} />
+        <Button disabled={reopenPending} size="sm" type="submit" variant="outline">{reopenPending ? '다시 여는 중' : '상담 다시 열기'}</Button>
+      </form><Feedback state={reopenState} />
+    </div> :
       <form action={answerAction} className="flex shrink-0 flex-col gap-2 border-t bg-background px-4 pt-2 pb-3 @max-2xl/chat:px-3 print:hidden" data-chat-composer="">
         <input type="hidden" name="inquiryId" value={inquiry.id} /><input type="hidden" name="category" value={inquiry.category} />
         <input type="hidden" name="fileIds" value={JSON.stringify(attachmentEntries.flatMap(entry => entry.file ? [entry.file.id] : []))} />

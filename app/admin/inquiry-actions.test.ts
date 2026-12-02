@@ -5,6 +5,7 @@ import {
   reassignInquiryAction,
   addInquiryInternalNoteAction,
   closeInquiryAction,
+  reopenInquiryAction,
 } from './inquiry-actions';
 
 const INQUIRY_ID = '11111111-1111-4111-8111-111111111111';
@@ -201,6 +202,28 @@ describe('closeInquiryAction', () => {
     });
     expect(state.message).toBe('문의를 종결했습니다.');
     expect(mocks.revalidatePath).toHaveBeenCalledWith('/admin/cs/inquiries');
+  });
+});
+
+describe('reopenInquiryAction', () => {
+  it('staff가 다시 열면 audited RPC를 부르고 목록과 상세를 다시 그린다', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: null });
+
+    const formData = new FormData();
+    formData.set('inquiryId', INQUIRY_ID);
+    const state = await reopenInquiryAction({}, formData);
+
+    expect(mocks.rpc).toHaveBeenCalledWith('admin_reopen_inquiry', { target_inquiry_id: INQUIRY_ID });
+    expect(state.message).toBe('상담을 다시 열었습니다. 이 대화에 메시지를 보낼 수 있습니다.');
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/admin/cs/chat');
+  });
+
+  it('문의 번호가 형식 밖이면 RPC를 부르지 않는다', async () => {
+    const formData = new FormData();
+    formData.set('inquiryId', 'not-a-uuid');
+    const state = await reopenInquiryAction({}, formData);
+    expect(mocks.rpc).not.toHaveBeenCalledWith('admin_reopen_inquiry', expect.anything());
+    expect(state.errors?.form).toContain('상담을 다시 열지 못했습니다');
   });
 });
 
