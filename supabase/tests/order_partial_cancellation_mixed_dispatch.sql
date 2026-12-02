@@ -157,7 +157,8 @@ select pg_temp.md_assert(not private.order_return_intake_eligible(pg_temp.md_id(
 select pg_temp.md_error($$select pg_temp.md_ship(1, 2)$$, 'order cancellation in progress');
 select pg_temp.md_assert(public.service_complete_order_partial_cancellation((pg_temp.md_head(1)).id, 8000, 'TEST-MD-KEY-1', 'TEST-MD-TX-1', pg_temp.md_id('user', 1)) = 'completed',
  'complete_after_partial_dispatch');
-select pg_temp.md_assert(pg_temp.md_stock('partial-mixed-c') = 21
+-- 재고 부족 부분 취소는 판매 재고를 되돌리지 않는다(ADR-0032 보완 2026-12-02) — C는 처음 20개 그대로다.
+select pg_temp.md_assert(pg_temp.md_stock('partial-mixed-c') = 20
  and (select status = 'canceled' from public.order_shipments where id = pg_temp.md_id('shipment-2', 1))
  and private.shipment_closed_by_partial_cancel(pg_temp.md_id('shipment-2', 1))
  and (select status = 'shipping' and shipped_at = (select shipped_at from public.order_shipments where id = pg_temp.md_id('shipment-1', 1)) and delivered_at is null
@@ -191,7 +192,7 @@ set local role authenticated;
 select pg_temp.md_auth();
 select pg_temp.md_assert(pg_temp.md_start('c:1@3', 3, 8000, '{"bankName":"TEST은행","accountNumber":"12345678","accountHolder":"TEST"}')
  @> '{"state": "awaiting_transfer", "provider": "bank_transfer", "refundAmount": 8000}', 'bank_transfer_applies_at_start_after_partial_dispatch');
-select pg_temp.md_assert(pg_temp.md_stock('partial-mixed-c') = 23
+select pg_temp.md_assert(pg_temp.md_stock('partial-mixed-c') = 20
  and (select status = 'canceled' from public.order_shipments where id = pg_temp.md_id('shipment-2', 3))
  and (pg_temp.md_order_row(3)).status = 'shipping', 'bank_transfer_closed_unsent_origin');
 select pg_temp.md_assert(public.admin_record_order_partial_cancellation_transfer((pg_temp.md_head(3)).id, 'TEST 송금 증빙 11/19', 'TEST 확인 메모', pg_temp.md_id('transfer', 3))

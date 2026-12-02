@@ -236,7 +236,8 @@ select pg_temp.pv_error(format($q$insert into private.order_v1_price_allocation_
 
 -- 3. 토스 다회 부분 취소 → 운영자 전액 취소 remainder ---------------------------------------------------------------------
 select pg_temp.pv_assert(pg_temp.pv_complete(1, 9143, 1) = 'completed', 'v1_first_partial_completed');
-select pg_temp.pv_assert(pg_temp.pv_stock('partial-cancel-v1-a') = 11
+-- 재고 부족 부분 취소는 판매 재고를 되돌리지 않는다(ADR-0032 보완 2026-12-02) — A는 처음 10개 그대로다.
+select pg_temp.pv_assert(pg_temp.pv_stock('partial-cancel-v1-a') = 10
  and (select amount = 1429 and state = 'consumed' from private.store_credit_allocations where order_id = pg_temp.pv_id('order', 1))
  and (select coalesce(sum(issued_amount), 0) = 571 from private.store_credit_lots where source_order_id = pg_temp.pv_id('order', 1) and source_kind = 'restoration'),
  'v1_first_partial_applied_with_credit_share');
@@ -280,7 +281,7 @@ select pg_temp.pv_assert((select amount = 12143 and status = 'done' from public.
  and (select sum(refund_amount) from private.order_partial_cancellations where order_id = pg_temp.pv_id('order', 1) and applied_at is not null)
    + (select amount from public.refunds where payment_id = pg_temp.pv_id('payment', 1)) = 38000
  and (select coalesce(sum(issued_amount), 0) = 2000 from private.store_credit_lots where source_order_id = pg_temp.pv_id('order', 1) and source_kind = 'restoration')
- and pg_temp.pv_stock('partial-cancel-v1-a') = 12 and pg_temp.pv_stock('partial-cancel-v1-b') = 11 and pg_temp.pv_stock('partial-cancel-v1-c') = 11,
+ and pg_temp.pv_stock('partial-cancel-v1-a') = 10 and pg_temp.pv_stock('partial-cancel-v1-b') = 11 and pg_temp.pv_stock('partial-cancel-v1-c') = 10,
  'v1_remainder_cancel_completes_payment');
 create function pg_temp.pv_settlement(tx text, amount text) returns jsonb language sql as $$
  select private.pg_settlement_match(jsonb_build_object('orderId', 'TEST-PCV1-ORDER-1', 'paymentKey', 'TEST-PCV1-KEY-1', 'currency', 'KRW', 'amount', '38000',
@@ -311,7 +312,7 @@ reset role;
 select pg_temp.pv_assert(pg_temp.pv_heads(4) = 1 and pg_temp.pv_alloc(4) = '{"a": [20000, 571, 0, 19429], "b": [10000, 286, 0, 9714], "c": [5000, 143, 0, 4857]}'
  and private.payment_partial_refunded_amount(pg_temp.pv_id('payment', 4)) = 19428
  and private.claim_refund_settled_amount(pg_temp.pv_id('payment', 4)) = 20572 and private.claim_refund_active_deduction(pg_temp.pv_id('payment', 4)) = 19428
- and pg_temp.pv_stock('partial-cancel-v1-a') = 13 and pg_temp.pv_stock('partial-cancel-v1-b') = 12, 'v1_bank_partials_share_one_ledger');
+ and pg_temp.pv_stock('partial-cancel-v1-a') = 10 and pg_temp.pv_stock('partial-cancel-v1-b') = 11, 'v1_bank_partials_share_one_ledger');
 insert into public.order_cancellation_requests(id, order_id, requested_by, reason, claim_type, stage, collection_policy, requested_at)
  values (pg_temp.pv_id('claim', 4), pg_temp.pv_id('order', 4), pg_temp.pv_id('user', 2), 'TEST 버전1 무통장 전액 취소', 'cancel', 'processing', 'origin', clock_timestamp() - interval '40 minutes');
 insert into public.order_cancellation_claims(order_id, requested_by, previous_status) values (pg_temp.pv_id('order', 4), pg_temp.pv_id('user', 2), 'paid');

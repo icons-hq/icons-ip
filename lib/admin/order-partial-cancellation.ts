@@ -208,6 +208,12 @@ export function orderPartialCancellationResolutionMessage(code: string) {
 }
 
 /**
+ * 재고 부족 부분 취소는 판매 재고(재고수량)를 되돌리지 않는다(ADR-0032 보완 2026-12-02) — 창고에 없는 수량이라 되돌리면 품절 옵션이
+ * 다시 팔린다. 적용 뒤 결과 문장에 붙인다(확인창은 미래형 문장을 따로 쓴다).
+ */
+export const ORDER_PARTIAL_CANCELLATION_STOCK_KEPT = '창고에 없는 상품이라 재고수량은 그대로 두었습니다.';
+
+/**
  * 부분 취소 확인창의 제목·결과 문장·확정 버튼 이름. 금액은 확인창을 열 때 서버가 시작과 같은 계산으로 돌려준 값이라 실제 처리와 같다.
  * 되돌릴 수 없고 돈·재고·구매자 알림이 움직이므로, 결제 방식마다 확정하면 무엇이 일어나는지를 말한다.
  */
@@ -215,13 +221,13 @@ export function orderPartialCancellationConfirmCopy(plan: Pick<OrderPartialCance
   const zero = plan.refundAmount === 0;
   const bank = plan.provider === 'bank_transfer';
   const outcome = zero
-    ? '고른 상품의 결제 금액이 0원(전액 할인)이라 결제사에 취소를 요청하지 않고, 바로 재고를 되돌리고 배송 건에서 뺍니다.'
+    ? '고른 상품의 결제 금액이 0원(전액 할인)이라 결제사에 취소를 요청하지 않고, 바로 배송 건에서 뺍니다.'
     : bank
-      ? '확정하면 바로 재고를 되돌리고 배송 건에서 빼며, 환불은 송금 대기로 남습니다.'
-      : '확정하면 결제사(토스)에서 이 금액만 부분 취소하고, 결제사 확인 뒤 재고를 되돌리고 배송 건에서 뺍니다. 결제사가 부분 취소를 받지 않는 결제면 아무것도 바꾸지 않습니다.';
+      ? '확정하면 바로 배송 건에서 빼고, 환불은 송금 대기로 남습니다.'
+      : '확정하면 결제사(토스)에서 이 금액만 부분 취소하고, 결제사 확인 뒤 배송 건에서 뺍니다. 결제사가 부분 취소를 받지 않는 결제면 아무것도 바꾸지 않습니다.';
   return {
     title: zero ? '이 상품만 취소할까요? (환불 0원)' : `이 상품만 취소하고 ${krwAmountWords(plan.refundAmount)}을 환불할까요?`,
-    description: `되돌릴 수 없습니다. ${outcome} 적용되면 구매자에게 알림이 갑니다.`,
+    description: `되돌릴 수 없습니다. ${outcome} 창고에 없는 상품이라 재고수량은 늘리지 않습니다. 적용되면 구매자에게 알림이 갑니다.`,
     confirmLabel: zero ? '부분 취소 확정 (환불 0원)' : bank ? '부분 취소 확정 (송금 대기)' : '부분 취소 확정',
   };
 }

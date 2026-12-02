@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ORDER_PARTIAL_CANCELLATION_STATE_LABELS,
+  ORDER_PARTIAL_CANCELLATION_STOCK_KEPT,
   STAFF_CANCELLATION_PARTIALLY_DISPATCHED_GUIDE,
   orderHasUnsentShipmentAfterDispatch,
   orderPartialCancellationBlockerMessage,
@@ -129,16 +130,16 @@ describe('부분 취소 확인창 문구', () => {
     const copy = orderPartialCancellationConfirmCopy({ provider: 'toss', refundAmount: 9_500 });
     expect(copy.title).toBe('이 상품만 취소하고 9,500원을 환불할까요?');
     expect(copy.description).toContain('되돌릴 수 없습니다.');
-    expect(copy.description).toContain('결제사(토스)에서 이 금액만 부분 취소하고, 결제사 확인 뒤 재고를 되돌리고 배송 건에서 뺍니다.');
+    expect(copy.description).toContain('결제사(토스)에서 이 금액만 부분 취소하고, 결제사 확인 뒤 배송 건에서 뺍니다.');
     expect(copy.description).toContain('결제사가 부분 취소를 받지 않는 결제면 아무것도 바꾸지 않습니다.');
     expect(copy.description).toContain('구매자에게 알림이 갑니다.');
     expect(copy.confirmLabel).toBe('부분 취소 확정');
   });
 
-  it('무통장 결제: 바로 재고를 되돌리고 환불은 송금 대기로 남는다', () => {
+  it('무통장 결제: 바로 배송 건에서 빼고 환불은 송금 대기로 남는다', () => {
     const copy = orderPartialCancellationConfirmCopy({ provider: 'bank_transfer', refundAmount: 12_500 });
     expect(copy.title).toContain('12,500원을 환불할까요?');
-    expect(copy.description).toContain('환불은 송금 대기로 남습니다.');
+    expect(copy.description).toContain('확정하면 바로 배송 건에서 빼고, 환불은 송금 대기로 남습니다.');
     expect(copy.description).not.toContain('결제사(토스)');
     expect(copy.confirmLabel).toBe('부분 취소 확정 (송금 대기)');
   });
@@ -147,9 +148,24 @@ describe('부분 취소 확인창 문구', () => {
     for (const provider of ['toss', 'bank_transfer'] as const) {
       const copy = orderPartialCancellationConfirmCopy({ provider, refundAmount: 0 });
       expect(copy.title).toBe('이 상품만 취소할까요? (환불 0원)');
-      expect(copy.description).toContain('결제사에 취소를 요청하지 않고, 바로 재고를 되돌리고 배송 건에서 뺍니다.');
+      expect(copy.description).toContain('결제사에 취소를 요청하지 않고, 바로 배송 건에서 뺍니다.');
       expect(copy.confirmLabel).toBe('부분 취소 확정 (환불 0원)');
     }
+  });
+});
+
+/* 재고 부족 부분 취소는 판매 재고(재고수량)를 되돌리지 않는다(ADR-0032 보완 2026-12-02) — 창고에 없는 수량이라 되돌리면 품절 옵션이 다시 팔린다. */
+describe('부분 취소와 재고수량', () => {
+  it('확인창은 모든 결제 방식에서 재고수량을 늘리지 않는다고 말하고, 재고를 되돌린다는 말은 하지 않는다', () => {
+    for (const plan of [{ provider: 'toss', refundAmount: 9_500 }, { provider: 'bank_transfer', refundAmount: 12_500 }, { provider: 'toss', refundAmount: 0 }] as const) {
+      const copy = orderPartialCancellationConfirmCopy(plan);
+      expect(copy.description).toContain('창고에 없는 상품이라 재고수량은 늘리지 않습니다.');
+      expect(copy.description).not.toContain('재고를 되돌');
+    }
+  });
+
+  it('적용 뒤 결과 문장은 재고수량을 그대로 두었다고 말한다', () => {
+    expect(ORDER_PARTIAL_CANCELLATION_STOCK_KEPT).toBe('창고에 없는 상품이라 재고수량은 그대로 두었습니다.');
   });
 });
 
