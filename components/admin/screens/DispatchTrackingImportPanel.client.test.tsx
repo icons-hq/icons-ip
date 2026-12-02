@@ -75,13 +75,13 @@ it('비밀번호·파일이 바뀌면 확인 결과를 거두고, 읽지 못한 
   pick(new File(['reply'], 'locked-reply.XLSX'));
   expect(passwordInput()?.props).toMatchObject({ type: 'password', autoComplete: 'new-password' });
   expect(passwordInput()?.props.required).toBeUndefined();
-  expect(text(render())).toContain('파일을 내려받을 때 정한 비밀번호이고 저장하지 않습니다.');
+  expect(text(render())).toContain('비밀번호가 걸린 파일일 때만 그 파일의 비밀번호를 넣습니다. 비밀번호는 저장하지 않습니다.');
   mocks.preview.mockResolvedValue({ preview });
   (button('등록 전 확인').props.onClick as () => void)(); await Promise.all(mocks.work);
   expect(submit().props.disabled).toBe(false);
   (passwordInput()!.props.onChange as () => void)();
   expect(submit().props.disabled).toBe(true);
-  mocks.preview.mockResolvedValue({ error: '파일 비밀번호가 맞지 않습니다. 파일을 내려받을 때 정한 비밀번호를 확인해주세요.' });
+  mocks.preview.mockResolvedValue({ error: '파일 비밀번호가 맞지 않습니다. 그 파일에 걸린 비밀번호(예전에 내려받을 때 정한 값 또는 창고가 건 값)를 확인해주세요.' });
   (button('등록 전 확인').props.onClick as () => void)(); await Promise.all(mocks.work);
   expect(text(render())).toContain('파일 비밀번호가 맞지 않습니다.');expect(submit().props.disabled).toBe(true);
 });

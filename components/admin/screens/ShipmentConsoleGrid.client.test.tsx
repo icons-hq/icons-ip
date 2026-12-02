@@ -80,7 +80,10 @@ it('같은 합포장의 두 줄을 골라도 중복 계산하지 않으며, 돌�
   click('선택 배송완료');
   expect(arrivalCard(render(), 'now').props.checked).toBe(true); expect(button('2건 배송완료 처리').props.disabled).toBe(false);
 });
-it('김포·남양주에 엑스스퀘어 표준 양식을 기본으로 보내고 기존 창고 양식을 명시적으로 선택할 수 있다', async () => {
+/* 2026-12-02 사용자 결정 "계좌 파일만 유지": 출고지시 파일에는 계좌가 없어 엑스스퀘어 표준 XLSX도 비밀번호 창 없이 곧바로 받는다.
+   재고 부족 경고가 있을 때만 확인 창을 거친다(아래 재고 부족 시험). 액션에는 (배송 건, 형식, 양식) 셋만 넘긴다. */
+const hasPasswordUi = (tree: ReactNode) => nodes(tree).some(node => isInput(node) && node.props.type === 'password') || text(tree).includes('비밀번호');
+it('김포·남양주에 엑스스퀘어 표준 양식을 기본으로 보내고 기존 창고 양식을 명시적으로 선택할 수 있다 — 어느 쪽도 비밀번호 창 없이 바로 받는다', async () => {
   const readyProps = { ...props, tab: 'ready' as const, rows: props.rows.map(value => ({ ...value, status: 'ready' as const })) };
   function ready() { mocks.index = 0; return ShipmentConsoleGrid(readyProps); }
   mocks.export.mockResolvedValue({ error: '합성 응답' });
@@ -91,31 +94,22 @@ it('김포·남양주에 엑스스퀘어 표준 양식을 기본으로 보내고
     (target.props.onClick as () => void)();
   }
   expect(nodes(ready()).find(node => isSelect(node))!.props.value).toBe('auto');
-  exportFile();
-  expect(mocks.export).not.toHaveBeenCalled();
-  expect(text(ready())).toContain('비밀번호 확인');
-  for (const input of nodes(ready()).filter(node => isInput(node) && node.props.type === 'password')) {
-    expect(input.props).toMatchObject({ minLength: 4, maxLength: 16 });
-  }
-  const formData = new FormData();
-  formData.set('password', '1234'); formData.set('passwordConfirmation', '1234');
-  vi.stubGlobal('FormData', vi.fn(function() { return formData; }));
-  const form = nodes(ready()).find(node => node.type === 'form')!;
-  const reset = vi.fn();
-  (form.props.onSubmit as (event: unknown) => void)({ preventDefault: vi.fn(), currentTarget: { reset } });
-  await Promise.all(mocks.work);
-  expect(reset).toHaveBeenCalledOnce();
-  expect(formData.has('password')).toBe(false);
-  expect(mocks.export).toHaveBeenLastCalledWith([ids[0]], 'xlsx', 'smartstore', { password: '1234', passwordConfirmation: '1234' });
-  const cancel = nodes(ready()).find(node => isButton(node) && text(node.props.children as ReactNode) === '돌아가기')!;
-  (cancel.props.onClick as () => void)();
+  exportFile(); await Promise.all(mocks.work);
+  // 확인 창·비밀번호 칸 없이 곧바로 액션을 부른다. 인자는 배송 건·형식·양식 셋뿐이다(네 번째 인자 없음).
+  expect(mocks.export).toHaveBeenCalledOnce();
+  expect(mocks.export).toHaveBeenLastCalledWith([ids[0]], 'xlsx', 'smartstore');
+  expect(nodes(ready()).some(node => node.type === CustomerServiceDialog || node.type === 'form')).toBe(false);
+  expect(hasPasswordUi(ready())).toBe(false);
+  expect(text(ready())).toContain('합성 응답');
   const layout = nodes(ready()).find(node => isSelect(node))!;
   (layout.props.onChange as (event: unknown) => void)({ target: { value: 'warehouse' } });
   exportFile(); await Promise.all(mocks.work);
-  expect(mocks.export).toHaveBeenLastCalledWith([ids[0]], 'xlsx', 'warehouse', undefined);
+  expect(mocks.export).toHaveBeenCalledTimes(2);
+  expect(mocks.export).toHaveBeenLastCalledWith([ids[0]], 'xlsx', 'warehouse');
+  expect(mocks.exportOrigin).not.toHaveBeenCalled();
 });
 
-it('남양주(서원) 출고지는 원형 송장양식이 기본이고, 엑스스퀘어 표준 양식을 고르면 출고지 전체 다운로드도 암호화를 거친다',async()=>{
+it('남양주(서원) 출고지는 원형 송장양식이 기본이고, 엑스스퀘어 표준 양식을 고르면 출고지 전체 다운로드도 비밀번호 창 없이 바로 받는다',async()=>{
  const origin={id:'00000000-0000-4000-8000-000000042202',name:'남양주',template:'seowon_xlsx',active:true};
  const readyProps={...props,tab:'ready' as const,rows:[],origins:[origin]};
  function ready(){mocks.index=0;return ShipmentConsoleGrid(readyProps);}
@@ -125,17 +119,16 @@ it('남양주(서원) 출고지는 원형 송장양식이 기본이고, 엑스�
  // 버튼이 실제로 받을 양식을 적는다.
  expect(text(ready())).toContain('남양주 출고지시 내려받기 (서원 송장양식)');
  clickOrigin();await Promise.all(mocks.work);
- expect(mocks.exportOrigin).toHaveBeenLastCalledWith(origin.id,'xlsx','warehouse',undefined);
+ expect(mocks.exportOrigin).toHaveBeenLastCalledWith(origin.id,'xlsx','warehouse');
  const layout=nodes(ready()).find(node=>isSelect(node))!;(layout.props.onChange as (event:unknown)=>void)({target:{value:'smartstore'}});
  expect(text(ready())).toContain('남양주 출고지시 내려받기 (엑스스퀘어 표준 양식)');
- clickOrigin();expect(text(ready())).toContain('남양주의 출고지시 보내기 전인 발송 대기 건');
- const input=new FormData();input.set('password','1234');input.set('passwordConfirmation','1234');
- vi.stubGlobal('FormData',vi.fn(function(){return input;}));
- const form=nodes(ready()).find(node=>node.type==='form')!,reset=vi.fn();
- (form.props.onSubmit as (event:unknown)=>void)({preventDefault:vi.fn(),currentTarget:{reset}});await Promise.all(mocks.work);
- expect(mocks.exportOrigin).toHaveBeenLastCalledWith(origin.id,'xlsx','smartstore',{password:'1234',passwordConfirmation:'1234'});
- expect(mocks.export).not.toHaveBeenCalled();expect(reset).toHaveBeenCalledOnce();expect(input.has('password')).toBe(false);
- expect(text(ready())).toContain('합성 재시도 안내');expect(text(ready())).toContain('비밀번호 확인');
+ // 표준 양식도 확인 창·비밀번호 칸 없이 그 출고지 전체를 곧바로 받는다.
+ clickOrigin();await Promise.all(mocks.work);
+ expect(mocks.exportOrigin).toHaveBeenCalledTimes(2);
+ expect(mocks.exportOrigin).toHaveBeenLastCalledWith(origin.id,'xlsx','smartstore');
+ expect(mocks.export).not.toHaveBeenCalled();
+ expect(nodes(ready()).some(node=>node.type===CustomerServiceDialog||node.type==='form')).toBe(false);
+ expect(text(ready())).toContain('합성 재시도 안내');expect(hasPasswordUi(ready())).toBe(false);
 });
 it('CSV를 골라도 남양주(서원) 송장양식은 XLSX로 받는다고 알리고, 엑스스퀘어 표준 양식을 고르면 그 안내를 거둔다',()=>{
  const origin={id:'00000000-0000-4000-8000-000000042202',name:'남양주',template:'seowon_xlsx',active:true};
@@ -168,16 +161,21 @@ it('김포 등 다른 출고지와 섞이면 엑스스퀘어 표준 양식이 �
  // 버튼마다 실제 양식을 적는다.
  expect(text(ready(seowonOnly))).toContain('김포 출고지시 내려받기 (엑스스퀘어 표준 양식)');
 });
-it('출고지시를 이미 보낸 선택 건은 두 번 출고될 수 있다는 확인창을 거쳐야 내려받기 단계로 간다',async()=>{
+it('출고지시를 이미 보낸 선택 건은 두 번 출고될 수 있다는 확인창을 거쳐야 내려받기가 시작된다',async()=>{
  const readyProps={...props,tab:'ready' as const,rows:[{...row,status:'ready' as const,exportedAt:'2026-10-20T00:00:00Z'}]};
  function ready(){mocks.index=0;return ShipmentConsoleGrid(readyProps);}
+ mocks.export.mockResolvedValue({error:'합성 응답'});
  const confirm=vi.fn(()=>false);setAdminConfirmHandler(async request=>(confirm as unknown as (message: string) => boolean)(`${request.title} ${request.message} [${request.confirmLabel}/${request.cancelLabel}]`));
  const grid=nodes(ready()).find(node=>node.type===ConsoleGrid)!;(grid.props.onSelectionChange as (ids:string[])=>void)([ids[0]]);
  const trigger=nodes(ready()).find(node=>isButton(node)&&text(node.props.children as ReactNode)==='출고지시 내려받기')!;
- await (trigger.props.onClick as ()=>Promise<void>)();expect(confirm).toHaveBeenCalledOnce();
+ await (trigger.props.onClick as ()=>Promise<void>)();await Promise.all(mocks.work);expect(confirm).toHaveBeenCalledOnce();
  expect(confirm).toHaveBeenCalledWith('출고지시를 이미 보낸 배송 건 1건을 다시 내려받을까요? 창고는 같은 건을 두 번 받으면 걸러내지 못해 두 번 출고할 수 있습니다. [다시 내려받기/돌아가기]');
- expect(text(ready())).not.toContain('비밀번호 확인');expect(mocks.export).not.toHaveBeenCalled();
- confirm.mockReturnValue(true);await (trigger.props.onClick as ()=>Promise<void>)();expect(text(ready())).toContain('비밀번호 확인');
+ // 돌아가면 아무것도 받지 않는다.
+ expect(mocks.export).not.toHaveBeenCalled();expect(nodes(ready()).some(node=>node.type===CustomerServiceDialog)).toBe(false);
+ // 다시 받겠다고 하면 비밀번호 단계 없이 곧바로 내려받기가 시작된다.
+ confirm.mockReturnValue(true);await (trigger.props.onClick as ()=>Promise<void>)();await Promise.all(mocks.work);
+ expect(mocks.export).toHaveBeenCalledOnce();expect(mocks.export).toHaveBeenLastCalledWith([ids[0]],'xlsx','smartstore');
+ expect(nodes(ready()).some(node=>node.type===CustomerServiceDialog)).toBe(false);expect(hasPasswordUi(ready())).toBe(false);
 });
 
 /* 1027T-046 통합: ICONS 표준 양식도 출고지와 관계없이 모든 행에 바코드 칸이 있어, 고른 양식 기준으로 센다(표준 양식은 admin_smartstore_shipment_barcode_gaps). */
@@ -275,7 +273,7 @@ it('데이터를 바꾼 처리가 끝나면 이전 바코드 경고를 거두고
  mocks.export.mockResolvedValue({error:'그 사이 배송 건이 바뀌었습니다. 목록을 새로고침한 뒤 다시 내려받아 주세요.'});
  (nodes(ready()).find(node=>isButton(node)&&text(node.props.children as ReactNode)==='출고지시 내려받기')!.props.onClick as ()=>void)();
  await Promise.all(mocks.work);
- expect(mocks.export).toHaveBeenLastCalledWith([ids[0]],'xlsx','warehouse',undefined);
+ expect(mocks.export).toHaveBeenLastCalledWith([ids[0]],'xlsx','warehouse');
  expect(text(ready())).not.toContain('바코드가 없는 옵션 2개');
  const before=mocks.gaps.mock.calls.length;
  mocks.gaps.mockResolvedValue(0);
@@ -313,39 +311,98 @@ it('배송완료·행 처리 결과를 표 위(표보다 앞) 고정 상자에 �
  expect(reported.notice).toBeGreaterThanOrEqual(0);expect(reported.notice).toBeLessThan(reported.grid);
 });
 
-/* QA 라운드 1 m9: 맨 위 재고 경고는 행으로 내려가면 보이지 않는다. 파일을 받는 확인 단계에서 다시 알리고, 받을지는 운영자가 정한다. */
-it('재고 부족 옵션이 있으면 출고지시 내려받기 확인 단계(비밀번호 창·창고 양식 확인 창)에서 다시 알리고 막지는 않는다',async()=>{
+/* QA 라운드 1 m9: 맨 위 재고 경고는 행으로 내려가면 보이지 않는다. 파일을 받는 확인 단계에서 다시 알리고, 받을지는 운영자가 정한다.
+   2026-12-02 "계좌 파일만 유지": 확인 창은 이 경고를 위한 것일 뿐이라 어느 양식이든 같은 창이고 비밀번호 칸은 없다. */
+it('재고 부족 옵션이 있으면 출고지시 내려받기 확인 창(비밀번호 칸 없음)에서 어느 양식이든 다시 알리고 막지는 않는다',async()=>{
  const shortage={count:2,names:['QA 물류 키링 / A형 (부족 4)','QA 키링 B (부족 1)']};
  const readyProps={...props,tab:'ready' as const,stockShortage:shortage,rows:props.rows.map(value=>({...value,status:'ready' as const,pack:null}))};
  function ready(){mocks.index=0;return ShipmentConsoleGrid(readyProps);}
- (nodes(ready()).find(node=>node.type===ConsoleGrid)!.props.onSelectionChange as (value:string[])=>void)([ids[0]]);
- const exportButton=()=>nodes(ready()).find(node=>isButton(node)&&text(node.props.children as ReactNode)==='출고지시 내려받기')!;
- (exportButton().props.onClick as ()=>void)();
- // ICONS 표준 XLSX: 비밀번호 창 안에 경고가 함께 보인다.
- expect(text(ready())).toContain('비밀번호 확인');
+ const dialog=()=>nodes(ready()).find(node=>node.type===CustomerServiceDialog);
  const stockNotice=()=>nodes(ready()).find(node=>node.type===AdminNotice&&node.props.title==='창고 재고보다 출고할 주문이 많은 옵션 2개');
+ const exportButton=()=>nodes(ready()).find(node=>isButton(node)&&text(node.props.children as ReactNode)==='출고지시 내려받기')!;
+ const submit=()=>{const preventDefault=vi.fn();(nodes(ready()).find(node=>node.type==='form')!.props.onSubmit as (event:unknown)=>void)({preventDefault});return preventDefault;};
+ mocks.export.mockResolvedValue({error:'합성 응답'});
+ (nodes(ready()).find(node=>node.type===ConsoleGrid)!.props.onSelectionChange as (value:string[])=>void)([ids[0]]);
+ // 엑스스퀘어 표준 XLSX(기본): 비밀번호 칸 없이 재고 경고가 든 확인 창만 뜨고, 아직 받지 않는다.
+ (exportButton().props.onClick as ()=>void)();
+ expect(mocks.export).not.toHaveBeenCalled();
+ expect(dialog()?.props.title).toBe('출고지시 내려받기');expect(hasPasswordUi(ready())).toBe(false);
+ expect(text(ready())).toContain('선택한 1개 배송 건을 엑스스퀘어 표준 양식으로 내려받습니다.');
  expect(stockNotice()).toBeDefined();expect(text(stockNotice()!.props.children as ReactNode)).toContain('QA 물류 키링 / A형 (부족 4)');
+ // 돌아가면 창이 닫히고 받지 않는다.
  (nodes(ready()).find(node=>isButton(node)&&text(node.props.children as ReactNode)==='돌아가기')!.props.onClick as ()=>void)();
- // 기존 창고 양식은 비밀번호가 없어도 같은 확인 창을 거친다.
+ expect(dialog()).toBeUndefined();expect(mocks.export).not.toHaveBeenCalled();
+ // 기존 창고 양식도 같은 확인 창을 거친다.
  const layout=nodes(ready()).find(node=>isSelect(node))!;(layout.props.onChange as (event:unknown)=>void)({target:{value:'warehouse'}});
  (exportButton().props.onClick as ()=>void)();
  expect(mocks.export).not.toHaveBeenCalled();
- expect(stockNotice()).toBeDefined();
- expect(nodes(ready()).some(node=>node.type===CustomerServiceDialog&&node.props.title==='출고지시 내려받기')).toBe(true);
- expect(nodes(ready()).some(node=>isInput(node)&&node.props.type==='password')).toBe(false);
- mocks.export.mockResolvedValue({error:'합성 응답'});
- const form=nodes(ready()).find(node=>node.type==='form')!;
- (form.props.onSubmit as (event:unknown)=>void)({preventDefault:vi.fn(),currentTarget:{reset:vi.fn()}});await Promise.all(mocks.work);
- expect(mocks.export).toHaveBeenLastCalledWith([ids[0]],'xlsx','warehouse',undefined);
- // 경고가 없으면 기존 창고 양식은 확인 창 없이 바로 받는다(지금 동작 그대로).
+ expect(dialog()?.props.title).toBe('출고지시 내려받기');expect(hasPasswordUi(ready())).toBe(false);expect(stockNotice()).toBeDefined();
+ expect(text(ready())).toContain('선택한 1개 배송 건을 기존 창고 양식으로 내려받습니다.');
+ // 창의 [출고지시 내려받기](제출)가 받는다. 막지는 않는다.
+ expect(submit()).toHaveBeenCalledOnce();await Promise.all(mocks.work);
+ expect(mocks.export).toHaveBeenCalledOnce();expect(mocks.export).toHaveBeenLastCalledWith([ids[0]],'xlsx','warehouse');
+ // 받지 못했으면 창을 닫지 않고 그 안에서 이유를 보인다.
+ expect(dialog()).toBeDefined();expect(text(ready())).toContain('합성 응답');
+ // 경고가 없으면 어느 양식이든 확인 창 없이 바로 받는다.
  mocks.states=[];mocks.work=[];mocks.export.mockClear();
  const plainProps={...readyProps,stockShortage:null};
  const plain=()=>{mocks.index=0;return ShipmentConsoleGrid(plainProps);};
+ const plainExport=()=>nodes(plain()).find(node=>isButton(node)&&text(node.props.children as ReactNode)==='출고지시 내려받기')!;
  (nodes(plain()).find(node=>node.type===ConsoleGrid)!.props.onSelectionChange as (value:string[])=>void)([ids[0]]);
+ (plainExport().props.onClick as ()=>void)();await Promise.all(mocks.work);
+ expect(mocks.export).toHaveBeenLastCalledWith([ids[0]],'xlsx','smartstore');
  (nodes(plain()).find(node=>isSelect(node))!.props.onChange as (event:unknown)=>void)({target:{value:'warehouse'}});
- (nodes(plain()).find(node=>isButton(node)&&text(node.props.children as ReactNode)==='출고지시 내려받기')!.props.onClick as ()=>void)();await Promise.all(mocks.work);
- expect(mocks.export).toHaveBeenLastCalledWith([ids[0]],'xlsx','warehouse',undefined);
+ (plainExport().props.onClick as ()=>void)();await Promise.all(mocks.work);
+ expect(mocks.export).toHaveBeenCalledTimes(2);expect(mocks.export).toHaveBeenLastCalledWith([ids[0]],'xlsx','warehouse');
  expect(nodes(plain()).some(node=>node.type===CustomerServiceDialog)).toBe(false);
+});
+
+it('출고지 전체 내려받기도 재고 부족 경고가 있을 때만 확인 창을 거치고, 창의 제출이 그 출고지를 받는다',async()=>{
+ const origin={id:'00000000-0000-4000-8000-000000042202',name:'남양주',template:'seowon_xlsx',active:true};
+ const shortage={count:1,names:['QA 키링 B (부족 1)']};
+ const ready=(stockShortage:typeof shortage|null)=>{mocks.index=0;return ShipmentConsoleGrid({...props,tab:'ready',rows:[],origins:[origin],stockShortage});};
+ mocks.exportOrigin.mockResolvedValue({error:'합성 재시도 안내'});
+ const clickOrigin=(stockShortage:typeof shortage|null)=>(nodes(ready(stockShortage)).find(node=>isButton(node)&&text(node.props.children as ReactNode).startsWith('남양주 출고지시 내려받기'))!.props.onClick as ()=>void)();
+ // 경고가 있으면 확인 창이 먼저 뜬다. 비밀번호 칸은 없고 서원 송장양식 안내와 재고 경고만 있다.
+ clickOrigin(shortage);
+ expect(mocks.exportOrigin).not.toHaveBeenCalled();
+ expect(text(ready(shortage))).toContain('남양주의 출고지시 보내기 전인 발송 대기 건을 서원 송장양식으로 내려받습니다.');
+ expect(nodes(ready(shortage)).some(node=>node.type===AdminNotice&&node.props.title==='창고 재고보다 출고할 주문이 많은 옵션 1개')).toBe(true);
+ expect(hasPasswordUi(ready(shortage))).toBe(false);
+ const preventDefault=vi.fn();
+ (nodes(ready(shortage)).find(node=>node.type==='form')!.props.onSubmit as (event:unknown)=>void)({preventDefault});await Promise.all(mocks.work);
+ expect(preventDefault).toHaveBeenCalledOnce();
+ expect(mocks.exportOrigin).toHaveBeenCalledExactlyOnceWith(origin.id,'xlsx','warehouse');
+ expect(mocks.export).not.toHaveBeenCalled();
+ // 경고가 없으면 창 없이 바로 받는다.
+ mocks.states=[];mocks.work=[];mocks.exportOrigin.mockClear();
+ clickOrigin(null);await Promise.all(mocks.work);
+ expect(mocks.exportOrigin).toHaveBeenCalledExactlyOnceWith(origin.id,'xlsx','warehouse');
+ expect(nodes(ready(null)).some(node=>node.type===CustomerServiceDialog)).toBe(false);
+});
+
+/* 예전에는 표준 XLSX가 암호화 표식(encryption: 'ECMA-376-Agile')이 없으면 '파일 암호화를 확인하지 못해 파일을 저장하지 않았습니다'로 버렸다.
+   이제 서버가 평문 XLSX를 주므로 표식이 없는 파일을 그대로 저장하고 결과 문구를 알린다. */
+it('엑스스퀘어 표준 양식 XLSX는 암호화 표식이 없는 평문 파일을 그대로 저장하고 결과를 알린다',async()=>{
+ const gimpo={id:'00000000-0000-4000-8000-000000042201',name:'김포',template:'wms_csv',active:true};
+ const rows=[{...row,status:'ready' as const,pack:null,originId:gimpo.id}];
+ const ready=()=>{mocks.index=0;mocks.effects=[];return ShipmentConsoleGrid({...props,tab:'ready',rows,origins:[gimpo]});};
+ const anchor={click:vi.fn(),href:'',download:''};
+ const createObjectURL=vi.fn(()=>'blob:x');
+ vi.stubGlobal('document',{createElement:()=>anchor});vi.stubGlobal('URL',{createObjectURL,revokeObjectURL:vi.fn()});
+ // 'UEsDBA=='는 ZIP 서명 PK(0x50 0x4B 0x03 0x04)의 base64다. encryption·sha256 없이 서버가 돌려준 평문 XLSX를 흉내 낸다.
+ mocks.export.mockResolvedValue({file:{base64:'UEsDBA==',mime:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',name:'xsquare-출고지시-20261202-0900.xlsx'},message:'1건의 출고지시를 내려받았습니다.'});
+ (nodes(ready()).find(node=>node.type===ConsoleGrid)!.props.onSelectionChange as (value:string[])=>void)([ids[0]]);
+ expect(text(ready())).toContain('→ 엑스스퀘어 표준 양식');
+ (nodes(ready()).find(node=>isButton(node)&&text(node.props.children as ReactNode)==='출고지시 내려받기')!.props.onClick as ()=>void)();await Promise.all(mocks.work);
+ expect(mocks.export).toHaveBeenCalledExactlyOnceWith([ids[0]],'xlsx','smartstore');
+ expect(anchor.click).toHaveBeenCalledOnce();expect(anchor.download).toBe('xsquare-출고지시-20261202-0900.xlsx');
+ const blob=(createObjectURL.mock.calls[0] as unknown as [Blob])[0];
+ expect(blob.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+ expect(Buffer.from(await blob.arrayBuffer()).subarray(0,2).toString('latin1')).toBe('PK');
+ expect(text(ready())).toContain('1건의 출고지시를 내려받았습니다.');
+ expect(text(ready())).not.toContain('암호화');
+ expect(mocks.refresh).toHaveBeenCalledOnce();
 });
 
 afterEach(()=>{setAdminConfirmHandler(null);});

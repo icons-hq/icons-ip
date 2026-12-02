@@ -36,8 +36,8 @@ export async function prepareReviewExport(expectedActorId: string, filters: Revi
   if (!snapshot) throw new ReviewExportError('리뷰 목록을 확인하지 못해 파일을 만들지 않았습니다. 잠시 후 다시 시도해주세요.', 503);
   return {
     snapshot,
-    async recordEncryptedFile(fileSha256: string): Promise<string> {
-      if (!/^[a-f0-9]{64}$/.test(fileSha256)) throw new ReviewExportError('암호화 파일을 확인하지 못했습니다. 다시 시도해주세요.', 503);
+    async recordFile(fileSha256: string): Promise<string> {
+      if (!/^[a-f0-9]{64}$/.test(fileSha256)) throw new ReviewExportError('파일을 확인하지 못했습니다. 다시 시도해주세요.', 503);
       await identity(client, caller.actorId, caller.sessionId);
       const service = createServiceClient();
       const audit = await service.rpc('service_record_review_export_v2', {

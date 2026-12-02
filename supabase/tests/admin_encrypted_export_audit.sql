@@ -24,8 +24,8 @@ do $$ declare event_id uuid; event public.audit_log; screen text;begin
   select * into event from public.audit_log where id=event_id;
   perform pg_temp.enc_assert(event.actor_id=pg_temp.enc_id(1) and event.action='admin.list_export.file_issued'
    and event.target='admin_screen:'||screen and event.diff->>'rowCount'='3' and event.diff->>'recordCount'='2'
-   and event.diff->>'fileSha256'=repeat('a',64) and event.diff->>'encryption'='ECMA-376-Agile'
-   and event.diff->'filters'->>'query'='홍','all seven list audits preserve exact normalized filters');
+   and event.diff->>'fileSha256'=repeat('a',64) and event.diff->>'encryption'='none'
+   and event.diff->'filters'->>'query'='홍','all seven list audits preserve exact normalized filters and record plain files');
  end loop;
  perform public.service_record_encrypted_list_export((select auth.uid()),'orders','{}',0,0,repeat('b',64));
  perform public.service_record_encrypted_list_export((select auth.uid()),'orders','{}',10000,10000,repeat('b',64));
@@ -33,7 +33,8 @@ do $$ declare event_id uuid; event public.audit_log; screen text;begin
  select * into event from public.audit_log where id=event_id;
  perform pg_temp.enc_assert(event.actor_id=pg_temp.enc_id(1) and event.action='admin.settled_export.file_issued'
   and event.target='settled_export:'||pg_temp.enc_id(10) and event.diff->>'orderCount'='2' and event.diff->>'itemCount'='3'
-  and event.diff->'filters'='{"query":"frozen"}' and event.diff->>'capturedAt'='2020-01-01T00:00:00Z','settled derives counts and filters from frozen owner receipt');
+  and event.diff->'filters'='{"query":"frozen"}' and event.diff->>'capturedAt'='2020-01-01T00:00:00Z'
+  and event.diff->>'encryption'='none','settled derives counts and filters from frozen owner receipt and records a plain file');
  perform public.service_record_encrypted_settled_export((select auth.uid()),pg_temp.enc_id(10),repeat('d',64));
  perform pg_temp.enc_assert((select count(*)=2 from public.audit_log where actor_id=pg_temp.enc_id(1) and action='admin.settled_export.file_issued'),'each reissue has independent file audit');
  perform pg_temp.enc_error($q$select public.service_record_encrypted_list_export((select auth.uid()),'stats','{}',1,1,repeat('a',64))$q$,'22023');

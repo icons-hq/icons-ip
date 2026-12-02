@@ -218,7 +218,7 @@ insert into gift_console_values select 'fileAudit',to_jsonb(public.service_recor
  from gift_console_values where key='export';
 reset role;
 select pg_temp.gift_console_assert((select a.actor_id=pg_temp.gift_console_id('actor',1) and a.action='admin.gift_export.file_issued'
- and a.diff->>'rowCount'='207' and a.diff->>'fileSha256'=repeat('a',64) and a.diff->>'encryption'='ECMA-376-Agile' and a.diff->>'format'='xlsx'
+ and a.diff->>'rowCount'='207' and a.diff->>'fileSha256'=repeat('a',64) and a.diff->>'encryption'='none' and a.diff->>'format'='xlsx'
  and a.diff->>'fingerprint'=v.value->>'fingerprint' and a.diff::text !~ '(GCONSOLE-PRIVATE|address|phone|inputValues|token|message)'
  from public.audit_log a cross join gift_console_values v where a.id=((select value from gift_console_values where key='fileAudit')#>>'{}')::uuid and v.key='export'),
  'file audit stores safe snapshot/hash identity') as encrypted_file_audit;

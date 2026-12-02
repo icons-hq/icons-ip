@@ -3,10 +3,23 @@ import CFB from 'cfb';
 import ExcelJS from 'exceljs';
 import officeCrypto from 'officecrypto-tool';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { decryptUploadedWorkbook, encryptAdminWorkbook, isOleContainer } from './encrypted-workbook.server';
+import { decryptUploadedWorkbook, encryptAdminWorkbook, isOleContainer, plainAdminWorkbook } from './encrypted-workbook.server';
 
 // 실제 Agile 암호화·복호화는 키마다 SHA-512를 100,000번 돌려 CI 러너에서 테스트 하나가 2~5초 걸린다.
 const CRYPTO_TEST_TIMEOUT = 20_000;
+
+describe('비밀번호 없이 내려주는 관리자 엑셀(2026-12-02 "계좌 파일만 유지")', () => {
+  it('ZIP 바이트를 그대로 돌려주고 감사용 SHA-256만 붙이며 평문을 비우지 않는다', async () => {
+    const workbook = new ExcelJS.Workbook(); workbook.addWorksheet('목록').addRow(['00000123', 1000]);
+    const plain = Buffer.from(await workbook.xlsx.writeBuffer()); const before = Buffer.from(plain);
+    const file = plainAdminWorkbook(plain);
+    expect(file.bytes).toBe(plain); expect(plain.equals(before)).toBe(true); expect(isOleContainer(file.bytes)).toBe(false);
+    expect(file.sha256).toBe(createHash('sha256').update(before).digest('hex'));
+  });
+  it('ZIP이 아닌 바이트는 파일로 내보내지 않는다', () => {
+    expect(() => plainAdminWorkbook(Buffer.from('not zip'))).toThrow('엑셀 파일을 만들지 못했습니다');
+  });
+});
 
 describe('Office Agile 파일 암호화', { timeout: CRYPTO_TEST_TIMEOUT }, () => {
   it.each(['1234', 'A'.repeat(16)])('허용 길이의 암호 %s로 원본 ZIP 바이트를 보존하고 매번 다른 파일을 만든다', async password => {

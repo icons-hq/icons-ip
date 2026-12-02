@@ -133,7 +133,7 @@ export function DispatchTrackingImportPanel({ carriers, originId, shippingHref =
             spellCheck={false}
             type="password"
           />
-          <p className={NOTE} id="admin-dispatch-import-file-password-hint">비밀번호를 건 파일일 때만 넣습니다. 파일을 내려받을 때 정한 비밀번호이고 저장하지 않습니다.</p>
+          <p className={NOTE} id="admin-dispatch-import-file-password-hint">비밀번호가 걸린 파일일 때만 그 파일의 비밀번호를 넣습니다. 비밀번호는 저장하지 않습니다.</p>
         </> : null}
         <details className={DISCLOSURE} data-tracking-import-paste="">
           <summary>붙여넣기로 등록 (배송건번호 · 택배사코드 · 운송장번호)</summary>

@@ -4,10 +4,10 @@ import { createSettledExportAction } from '@/app/admin/settled-export-actions';
 import type { SettledExportFilters } from '@/lib/admin/settled-export';
 import { Download } from 'lucide-react';
 import { Button } from '@/components/admin/kit/ui/button';
-import { EncryptedWorkbookDownloadButton } from '../EncryptedWorkbookDownloadButton';
+import { WorkbookDownloadButton } from '../WorkbookDownloadButton';
 
 /*
- * 거래확정 엑셀은 두 단계다: [엑셀 만들기]가 지금 조회 조건의 내용을 그때 모습 그대로 담아 두고, [엑셀 내려받기]가 비밀번호를 정해 파일로 받는다.
+ * 거래확정 엑셀은 두 단계다: [엑셀 만들기]가 지금 조회 조건의 내용을 그때 모습 그대로 담아 두고, [엑셀 내려받기]가 그 내용을 파일로 받는다(계좌가 없어 비밀번호 없음).
  * 첫 버튼은 파일을 받지 않으므로 다른 목록의 '목록 엑셀 다운로드'와 이름을 달리한다. 위치와 모양은 그 버튼(kit)과 같다.
  */
 export function SettledExportForm({ filters, requestId, initialReceiptId }: { filters: SettledExportFilters; requestId: string; initialReceiptId?: string }) {
@@ -28,9 +28,9 @@ export function SettledExportForm({ filters, requestId, initialReceiptId }: { fi
   </form>
     {receiptId ? <div className="flex flex-wrap items-center justify-end gap-2">
       {state.receipt ? <span className="text-sm text-success" role="status">주문 {state.receipt.orderCount.toLocaleString('ko-KR')}건을 담았습니다.</span> : null}
-      <EncryptedWorkbookDownloadButton key={receiptId} href={`/api/admin/settled-workbook?id=${receiptId}`} label="엑셀 내려받기" snapshot />
+      <WorkbookDownloadButton key={receiptId} href={`/api/admin/settled-workbook?id=${receiptId}`} label="엑셀 내려받기" />
       <a className="text-sm underline underline-offset-4" href={`/admin/sales/settled?exportReceipt=${receiptId}`}>이 엑셀을 다시 받는 주소</a>
-      <span className="basis-full text-right text-xs text-muted-foreground">이 주소를 저장해 두면 만든 사람이 같은 내용을 새 비밀번호로 다시 받을 수 있습니다.</span>
+      <span className="basis-full text-right text-xs text-muted-foreground">이 주소를 저장해 두면 만든 사람이 같은 내용을 다시 받을 수 있습니다.</span>
     </div> : null}
   </div>;
 }

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-vi.mock('@/components/admin/EncryptedWorkbookDownloadButton', () => ({ EncryptedWorkbookDownloadButton: ({ href, label }: { href: string; label: string }) => <a href={href}>{label}</a> }));
+/* password(계좌번호 파일의 비밀번호 창)를 켜고 불렀는지 data-password로 드러내는 대역이다. */
+vi.mock('@/components/admin/WorkbookDownloadButton', () => ({ WorkbookDownloadButton: ({ href, label, password }: { href: string; label: string; password?: boolean }) => <a data-password={String(Boolean(password))} href={href}>{label}</a> }));
 import { AdminSubscriptionsScreen } from './AdminSubscriptionsScreen';
 import { adminSubscriptionRow } from '../../../test/fixtures/goods-subscriptions';
 import { normalizeAdminSubscriptionFilters, type AdminSubscriptionRow } from '@/lib/admin/subscriptions';
@@ -28,6 +29,14 @@ it('메뉴설명은 한 문단이고 결제 확인이 필요한 회차가 가는
   expect(guide).toContain(SUBSCRIPTION_CYCLE_LABELS.unknown); expect(guide).toContain(SUBSCRIPTION_CYCLE_LABELS.needs_review);
   expect(guide).toContain('정산 완료액과 다릅니다');
   expect(html).toMatch(/id="sales-subscriptions-query-hint">구매자 · 상품</);
+});
+/* 2026-12-02 사용자 결정 "계좌 파일만 유지": 정기구매 엑셀은 비밀번호 창 없이 바로 받는다. 검색 조건은 그대로 주소에 싣는다. */
+it('엑셀은 비밀번호 없이 바로 받고 상태·검색어 조건을 같은 주소로 보낸다', () => {
+  const plain = render();
+  expect(plain).toMatch(/<a data-password="false" href="\/api\/admin\/subscriptions\/export">엑셀 다운로드<\/a>/);
+  expect(plain).toContain('현재 검색 조건의 전체 신청을 받습니다. 최대 10,000건이며 내려받은 기록이 남습니다.'); expect(plain).not.toContain('비밀번호');
+  const filtered = render([adminSubscriptionRow], { state: 'needs_confirmation', query: 'abc' });
+  expect(filtered).toMatch(/<a data-password="false" href="\/api\/admin\/subscriptions\/export\?state=needs_confirmation&amp;query=abc">엑셀 다운로드<\/a>/);
 });
 it('변경 내용 확인이 필요한 신청에는 상세로 가는 링크와 건수를 남긴다', () => {
   const html = render([{ ...adminSubscriptionRow, state: 'needs_confirmation' }]);

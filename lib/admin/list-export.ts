@@ -53,6 +53,15 @@ export const ADMIN_LIST_EXPORT_SCREENS: Record<AdminListExportScreenId, AdminLis
   'refund-transfers': { id: 'refund-transfers', label: '환불 송금 대기', href: '/admin/sales/claims/refund-transfers', fileLabel: '환불송금대기', asciiLabel: 'refund-transfers' },
 };
 
+/**
+ * 2026-12-02 사용자 결정 "계좌 파일만 유지": 목록 엑셀 가운데 계좌번호가 담기는 환불 송금 대기만 파일을 열 비밀번호를 건다.
+ * 나머지 목록은 비밀번호 없이 바로 받는다. DB 발급 감사(`service_record_encrypted_list_export`)도 같은 기준으로 암호화 여부를 적으므로
+ * 바꿀 때는 그 함수와 함께 바꾼다(migration `20261202190000`).
+ */
+export function adminListExportNeedsPassword(screen: AdminListExportScreenId): boolean {
+  return screen === 'refund-transfers';
+}
+
 /** 클레임 유형별 화면 id. 사이드바 id(`claims-cancels` 등)와 같다. */
 export function adminListExportClaimScreenId(claimType: OrderClaimType): AdminListExportScreenId {
   return `claims-${ORDER_CLAIM_TYPE_SLUGS[claimType]}` as AdminListExportScreenId;
