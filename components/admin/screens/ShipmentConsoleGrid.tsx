@@ -10,7 +10,6 @@ import type {FulfillmentMethod} from '@/lib/goods-fulfillment';
 import {ShipmentConsoleActionsContext,ShipmentConsoleNoticeContext,type ShipmentConsoleActions,type ShipmentConsoleNotice,type ShipmentDeliveryDialogMode} from './ShipmentConsoleContext';
 import {ShipmentConsoleDeliveryDialog,type DispatchTargetSummary} from './ShipmentConsoleDeliveryDialog';
 import {shipmentBarcodeGapWarning,type ShipmentExportLayout} from '@/lib/admin/shipment-workbook';
-import {EXPORT_PASSWORD_HINT,EXPORT_PASSWORD_MAX_LENGTH,EXPORT_PASSWORD_MIN_LENGTH,exportPasswordError} from '@/lib/admin/export-password';
 import {ShipmentPackPanel} from './ShipmentPackPanel';
 import {OrderDelayNoticePanel} from './OrderDelayNoticePanel';
 import {DispatchDelayBulkNote,type DispatchDelayBulkTarget} from './DispatchDelayBulkNote';
@@ -44,8 +43,7 @@ const PACK_TARGET_LIMIT=100;
 type ExportRequest={format:'xlsx'|'csv';layout:ShipmentExportLayout}&({kind:'selection';ids:string[]}|{kind:'origin';origin:ShipmentConsoleOrigin});
 /** 출고지시 내려받기 확인 단계에서 다시 알릴 재고 부족(1007-011, QA 라운드 1 m9). 페이지 위 재고 경고와 같은 자료다. */
 export interface ShipmentExportStockShortage {count:number;names:string[]}
-/* 엑스스퀘어 표준 XLSX는 비밀번호를 받는 확인 단계를 거친다. 재고 부족 경고가 있으면 다른 양식도 같은 확인 단계를 거쳐 경고를 다시 보인다. */
-const needsExportPassword=(request:ExportRequest)=>request.layout==='smartstore'&&request.format==='xlsx';
+/* 출고지시 파일은 어느 양식이든 비밀번호 없이 받는다(2026-12-02 "계좌 파일만 유지"). 재고 부족 경고가 있을 때만 확인 단계를 거쳐 경고를 다시 보인다. */
 function download(file:{base64:string;mime:string;name:string}){
  const bytes=Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:file.mime}));
  const anchor=document.createElement('a');anchor.href=url;anchor.download=file.name;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -173,17 +171,17 @@ export function ShipmentConsoleGrid({rows,columns,gridRows,tab,currentHref,ready
   const resent=ids.filter(id=>rows.some(row=>row.id===id&&row.exportedAt)||downloadedIds.has(id)).length;
   if(resent&&!await adminConfirm({title:`출고지시를 이미 보낸 배송 건 ${resent.toLocaleString('ko-KR')}건을 다시 내려받을까요?`,message:'창고는 같은 건을 두 번 받으면 걸러내지 못해 두 번 출고할 수 있습니다.',confirmLabel:'다시 내려받기',cancelLabel:ADMIN_CONFIRM_BACK}))return;
   const request:ExportRequest={kind:'selection',ids:[...ids],format,layout};
-  if(needsExportPassword(request)||stockShortage){setError('');setExportRequest(request);}
-  else run('export',undefined,request);
+  if(stockShortage){setError('');setExportRequest(request);}
+  else run('export',request);
  }
  function exportOrigin(origin:ShipmentConsoleOrigin){
   if(pending)return;
   const originLayout=layoutChoice??defaultExportLayout(origins,[origin.id]);
   const request:ExportRequest={kind:'origin',origin,format,layout:originLayout};
-  if(needsExportPassword(request)||stockShortage){setError('');setExportRequest(request);}
-  else run('export',undefined,request);
+  if(stockShortage){setError('');setExportRequest(request);}
+  else run('export',request);
  }
- function run(kind:'confirm'|'export'|'complete',credentials?:{password:string;passwordConfirmation:string},requestedExport?:ExportRequest){
+ function run(kind:'confirm'|'export'|'complete',requestedExport?:ExportRequest){
   const exportBatch=kind==='export'?(requestedExport??exportRequest):null;
   const targetIds=kind==='complete'?completion?.ids:exportBatch?.kind==='selection'?exportBatch.ids:ids;
   if(pending||(kind==='export'?!exportBatch:!targetIds?.length))return;
@@ -209,11 +207,10 @@ export function ShipmentConsoleGrid({rows,columns,gridRows,tab,currentHref,ready
     }else{
      const request=exportBatch!;
      const result=request.kind==='origin'
-      ?await exportPendingOriginShipmentsAction(request.origin.id,request.format,request.layout,credentials)
-      :await exportShipmentsAction(request.ids,request.format,request.layout,credentials);
+      ?await exportPendingOriginShipmentsAction(request.origin.id,request.format,request.layout)
+      :await exportShipmentsAction(request.ids,request.format,request.layout);
      if(result.error)setError(result.error);
      else if(result.file){
-      if(request.layout==='smartstore'&&request.format==='xlsx'&&result.file.encryption!=='ECMA-376-Agile'){setError('파일 암호화를 확인하지 못해 파일을 저장하지 않았습니다. 다시 내려받아 주세요.');return;}
       download(result.file);setExportRequest(null);setMessage(result.message??(request.kind==='selection'?`${request.ids.length}건의 출고지시를 내려받았습니다.`:'출고지시를 내려받았습니다.'));
       if(request.kind==='selection')setDownloadedIds(current=>new Set([...current,...request.ids]));
      }
@@ -240,7 +237,6 @@ export function ShipmentConsoleGrid({rows,columns,gridRows,tab,currentHref,ready
    <ul className="flex max-h-40 min-w-0 list-disc flex-col gap-1 overflow-y-auto pl-5">{failures.map(row=><li key={row.id}><span className="tabular-nums">{commerceReferenceLabel(row.id,rows.find(item=>item.id===row.id)?.shipmentNumber)}</span>: {row.reason}</li>)}</ul>
    <Button type="button" size="xs" variant="ghost" onClick={()=>setFailures([])}>닫기</Button></span></AdminNotice>:null}
  </div>:null;
- const exportNeedsPassword=exportRequest?needsExportPassword(exportRequest):false;
  /* 배송완료 창에 적은 '늦게 처리한 사유'가 있으면 닫기 전에 묻는다(화면 규칙 7). 처리 중에는 닫지 못한다. */
  const closeCompletion=()=>{if(!pending)closeAdminDialog(Boolean(completion?.mode==='carrier'&&completion.reason.trim()),()=>setCompletion(null),()=>document.querySelector('[data-completion-dialog]'));};
  return <ShipmentConsoleActionsContext.Provider value={consoleActions}><ShipmentConsoleNoticeContext.Provider value={report}><div className="flex min-w-0 flex-col gap-3" data-shipment-console-grid="">
@@ -304,29 +300,14 @@ export function ShipmentConsoleGrid({rows,columns,gridRows,tab,currentHref,ready
     </div>
    </div>
   </CustomerServiceDialog>:null}
-  {exportRequest?<CustomerServiceDialog title={exportNeedsPassword?'엑셀 비밀번호 설정':'출고지시 내려받기'} busy={pending} onClose={()=>{setExportRequest(null);setError('');}}>
-   <form autoComplete="off" className="flex flex-col gap-3 text-sm leading-relaxed" data-encrypted-export={exportNeedsPassword?'':undefined} data-export-confirm="" onSubmit={event=>{
-    event.preventDefault();
-    if(!exportNeedsPassword){run('export');return;}
-    const form=event.currentTarget;const input=new FormData(form);
-    const password=input.get('password'),passwordConfirmation=input.get('passwordConfirmation');
-    form.reset();input.delete('password');input.delete('passwordConfirmation');
-    const invalid=exportPasswordError(password,passwordConfirmation);
-    if(invalid||typeof password!=='string'||typeof passwordConfirmation!=='string'){setError(invalid??EXPORT_PASSWORD_HINT);return;}
-    run('export',{password,passwordConfirmation});
-   }}>
-    <p>{exportRequest.kind==='selection'?`선택한 ${exportRequest.ids.length}개 배송 건`:`${exportRequest.origin.name}의 출고지시 보내기 전인 발송 대기 건`}을 {(()=>{const label=exportNeedsPassword?'엑스스퀘어 표준 양식':layoutLabel(exportRequest.layout,exportRequest.kind==='origin'?exportRequest.origin.template==='seowon_xlsx':exportRequest.ids.every(id=>originTemplate(rows.find(row=>row.id===id)?.originId??'')==='seowon_xlsx'));return exportRequest.format==='csv'?`${label} CSV로`:`${label}${directionParticle(label)}`;})()} 내려받습니다.</p>
+  {exportRequest?<CustomerServiceDialog title="출고지시 내려받기" busy={pending} onClose={()=>{setExportRequest(null);setError('');}}>
+   <form autoComplete="off" className="flex flex-col gap-3 text-sm leading-relaxed" data-export-confirm="" onSubmit={event=>{event.preventDefault();run('export');}}>
+    <p>{exportRequest.kind==='selection'?`선택한 ${exportRequest.ids.length}개 배송 건`:`${exportRequest.origin.name}의 출고지시 보내기 전인 발송 대기 건`}을 {(()=>{const label=layoutLabel(exportRequest.layout,exportRequest.kind==='origin'?exportRequest.origin.template==='seowon_xlsx':exportRequest.ids.every(id=>originTemplate(rows.find(row=>row.id===id)?.originId??'')==='seowon_xlsx'));return exportRequest.format==='csv'?`${label} CSV로`:`${label}${directionParticle(label)}`;})()} 내려받습니다.</p>
     {/* 1007-011·QA 라운드 1 m9: 페이지 맨 위 재고 경고는 줄로 내려가면 보이지 않는다. 파일을 받기 직전에 다시 알리고, 받을지는 운영자가 정한다. */}
     {stockShortage?<AdminNotice role="alert" tone="danger" title={`창고 재고보다 출고할 주문이 많은 옵션 ${stockShortage.count.toLocaleString('ko-KR')}개`}>
      <p>{stockShortage.names.join(', ')}{stockShortage.count>stockShortage.names.length?` 외 ${(stockShortage.count-stockShortage.names.length).toLocaleString('ko-KR')}개`:''}</p>
      <p className="text-muted-foreground">출고 대기 주문 전체 기준입니다. 고른 배송 건에 이 옵션이 있으면 창고 실재고를 확인한 뒤 내려받아 주세요. 내려받기를 막지는 않습니다.</p>
     </AdminNotice>:null}
-    {exportNeedsPassword?<>
-     <p className="text-muted-foreground">{EXPORT_PASSWORD_HINT}</p>
-     <label className={FIELD}><span>비밀번호</span><Input name="password" type="password" autoComplete="new-password" autoFocus data-dialog-autofocus="" minLength={EXPORT_PASSWORD_MIN_LENGTH} maxLength={EXPORT_PASSWORD_MAX_LENGTH} required disabled={pending} spellCheck={false}/></label>
-     <label className={FIELD}><span>비밀번호 확인</span><Input name="passwordConfirmation" type="password" autoComplete="new-password" minLength={EXPORT_PASSWORD_MIN_LENGTH} maxLength={EXPORT_PASSWORD_MAX_LENGTH} required disabled={pending} spellCheck={false}/></label>
-     <p className="text-muted-foreground">비밀번호는 저장하지 않습니다. 운송장 회신 파일을 올릴 때 같은 비밀번호를 넣습니다.</p>
-    </>:null}
     {error?<p role="alert" className="text-destructive">{error}</p>:null}
     <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
      <Button type="button" variant="outline" disabled={pending} onClick={()=>{setExportRequest(null);setError('');}}>돌아가기</Button>

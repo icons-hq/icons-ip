@@ -2,16 +2,16 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { configuredOperatorAccessFixture } from '@/lib/admin/access.test-fixtures';
-import { decryptUploadedWorkbook } from '@/lib/admin/encrypted-workbook.server';
 import { DEFAULT_SHIPMENT_EXPORT_COLUMNS } from '@/lib/admin/shipment-workbook';
 import { GIMPO_EXPORT_HEADERS, WAREHOUSE_OPERATION_HEADERS } from '@/lib/admin/warehouse-templates';
 import { parseDelimitedText } from '@/lib/admin/spreadsheet-text';
 import { exportShipmentsAction } from './shipment-actions';
 
 /*
- * QA 라운드 1(B1·M2): 물류출고관리(sales.dispatch만, sales.read 없음)가 내려받는 출고지시 파일을 실제 빌더·실제 암호화로 만든다.
+ * QA 라운드 1(B1·M2): 물류출고관리(sales.dispatch만, sales.read 없음)가 내려받는 출고지시 파일을 실제 빌더로 만든다.
  * 다른 시험(shipment-actions.test.ts)은 빌더를 바꿔 끼워 null 구매자 칸이 빌더에서 터지는 것을 잡지 못했다.
  * 여기서는 RPC 응답과 권한만 바꿔 끼우고, 파일을 열어 칸 값을 확인한다.
+ * 2026-12-02 "계좌 파일만 유지": 출고지시 XLSX는 비밀번호·암호화 없이 평문(ZIP)이라 받은 파일을 그대로 연다.
  */
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), rpc: vi.fn(), refresh: vi.fn() }));
 vi.mock('@/lib/admin/pii-access-log.server', () => ({ recordPiiAccess: vi.fn(async () => '1') }));
@@ -21,8 +21,6 @@ vi.mock('next/cache', () => ({ revalidatePath: mocks.refresh }));
 vi.mock('@/lib/orders/shipment.server', () => ({ getShippingCarrierRegistry: vi.fn() }));
 vi.mock('@/lib/email/order-shipment-jobs.server', () => ({ enqueueOrderShippedEmails: vi.fn() }));
 
-const PASSWORD = 'Qa1-logistics';
-const credentials = { password: PASSWORD, passwordConfirmation: PASSWORD };
 const SHIPMENT = '70000000-0000-4000-8000-000000000001';
 const COLLECT_SHIPMENT = '70000000-0000-4000-8000-000000000002';
 const ORIGIN = '70000000-0000-4000-8000-000000000009';
@@ -73,12 +71,16 @@ function column(sheet: ExcelJS.Worksheet, header: string) {
 beforeEach(() => { vi.clearAllMocks(); });
 
 describe('물류 계정 출고지시 파일 — 실제 빌더 (QA 라운드 1 B1·M2, 1014-084 수령인 정보만)', () => {
-  it('엑스스퀘어 표준 양식(암호 XLSX)을 만들고 구매자·결제·금액 칸은 비우며 수령인·수량·착불 표기는 남긴다', async () => {
+  it('엑스스퀘어 표준 양식(평문 XLSX)을 만들고 구매자·결제·금액 칸은 비우며 수령인·수량·착불 표기는 남긴다', async () => {
     as('logistics'); respond(payload({ amounts: 'blank', buyer: 'blank', smartstore: true }));
-    const result = await exportShipmentsAction([SHIPMENT, COLLECT_SHIPMENT], 'xlsx', 'smartstore', credentials);
+    const result = await exportShipmentsAction([SHIPMENT, COLLECT_SHIPMENT], 'xlsx', 'smartstore');
     expect(result.error).toBeUndefined();
-    expect(result.file).toMatchObject({ encryption: 'ECMA-376-Agile' });
-    const book = await workbook(await decryptUploadedWorkbook(Buffer.from(result.file!.base64, 'base64'), PASSWORD, 5 * 1024 * 1024));
+    // 비밀번호 없이 그대로 열리는 평문 XLSX(ZIP 서명 'PK')이고, 암호화 표식(encryption·sha256)도 없다.
+    const bytes = Buffer.from(result.file!.base64, 'base64');
+    expect(bytes.subarray(0, 2).toString('latin1')).toBe('PK');
+    expect(result.file).not.toHaveProperty('encryption');
+    expect(result.file).not.toHaveProperty('sha256');
+    const book = await workbook(bytes);
     const sheet = book.worksheets[0];
     expect(column(sheet, '구매자')).toEqual(['', '']);
     for (const header of ['결제일', '결제수단', '상품별 할인액', '품목 실결제액(배송비 제외)', '배송비 합계', '제주/도서 추가배송비', '배송비 할인액']) {

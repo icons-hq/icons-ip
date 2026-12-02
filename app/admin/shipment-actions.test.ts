@@ -1,3 +1,4 @@
+import ExcelJS from 'exceljs';
 import { configuredOperatorAccessFixture, legacyOperatorAccessFixture } from '@/lib/admin/access.test-fixtures';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyDispatchDeliveryAction, completeShipmentsAction, exportPendingOriginShipmentsAction, exportShipmentsAction, originBarcodeGapsAction, readDispatchDeliveryOptionsAction, registerShipmentTrackingAction, saveShipmentExportColumnsAction, shipmentBarcodeGapsAction } from './shipment-actions';
@@ -8,7 +9,8 @@ const ID = '00000000-0000-4000-8000-000000000001';
 const NO_PERMISSION = '출고 권한이 없거나 로그인이 끝났습니다. 로그인한 계정을 확인하고, 권한이 없으면 계정 주매니저에게 요청해주세요.';
 const SECOND = '00000000-0000-4000-8000-000000000002';
 const STAMP = '2026-09-08T00:00:00Z';
-const credentials = { password: '1234', passwordConfirmation: '1234' };
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const XLSX_NAME = 'xsquare-출고지시-20261202-0900.xlsx';
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), rpc: vi.fn(), build: vi.fn(), encrypt: vi.fn(), refresh: vi.fn(), carriers: vi.fn(), enqueue: vi.fn(), access: vi.fn() }));
 vi.mock('@/lib/admin/pii-access-log.server', () => ({ recordPiiAccess: mocks.access }));
 vi.mock('@/lib/orders/shipment.server', () => ({ getShippingCarrierRegistry: mocks.carriers }));
@@ -16,8 +18,15 @@ vi.mock('@/lib/email/order-shipment-jobs.server', () => ({ enqueueOrderShippedEm
 vi.mock('@/lib/auth/admin', () => ({ getCurrentAdminAuthState: mocks.auth }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ rpc: mocks.rpc }) }));
 vi.mock('@/lib/admin/shipment-workbook.server', () => ({ buildShipmentExport: mocks.build }));
+/* 2026-12-02 "계좌 파일만 유지": 출고지시 파일은 더 이상 암호화하지 않는다. 암호화 모듈을 가로채 어느 양식에서도 부르지 않음을 확인한다. */
 vi.mock('@/lib/admin/encrypted-workbook.server', () => ({ encryptAdminWorkbook: mocks.encrypt }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.refresh }));
+/** 진짜 XLSX(ZIP 컨테이너) 한 장. 암호화한 파일은 ZIP이 아닌 OLE 컨테이너로 시작하므로 'PK' 서명이 평문임을 가린다. */
+async function plainXlsx() {
+  const book = new ExcelJS.Workbook();
+  book.addWorksheet('1-남양주').addRow(['수취인', '수령인']);
+  return Buffer.from(await book.xlsx.writeBuffer());
+}
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.auth.mockResolvedValue({ operatorAccess: legacyOperatorAccessFixture(), isConfigured: true, user: { id: 'staff' }, isStaff: true, role: 'staff' });
@@ -39,6 +48,20 @@ describe('출고지시 파일의 개인정보 접속기록', () => {
     const failed = await exportShipmentsAction([ID], 'xlsx', 'warehouse');
     expect(failed).toEqual({ error: expect.stringContaining('개인정보 접속기록을 남기지 못해') });
     expect(mocks.rpc.mock.calls.map(([name]) => name)).not.toContain('admin_mark_shipments_exported');
+  });
+  /* 2026-12-02 "계좌 파일만 유지": 표준 양식 XLSX는 암호화 단계가 빠졌어도 파일을 만든 뒤 → 접속기록 → 전달 표시 순서와 '기록이 없으면 내보내지 않는다'는 그대로다. */
+  it('엑스스퀘어 표준 양식 XLSX도 파일을 만든 뒤·전달 표시 전에 접속기록을 남기고, 기록이 실패하면 전달 표시도 파일도 없다', async () => {
+    mocks.build.mockResolvedValue({ bytes: await plainXlsx(), mime: XLSX_MIME, extension: 'xlsx', name: XLSX_NAME });
+    expect(await exportShipmentsAction([ID], 'xlsx', 'smartstore')).toMatchObject({ file: { name: XLSX_NAME } });
+    expect(mocks.access).toHaveBeenCalledExactlyOnceWith({ actorId: 'staff', action: 'export', surface: 'export.shipment', path: '/admin/sales/dispatch',
+      subjectKind: 'shipment', subjectIds: [ID], subjectCount: 1, detail: { layout: 'smartstore', format: 'xlsx' } });
+    const markAt = mocks.rpc.mock.calls.findIndex(([name]) => name === 'admin_mark_shipments_exported');
+    expect(mocks.build.mock.invocationCallOrder[0]).toBeLessThan(mocks.access.mock.invocationCallOrder[0]);
+    expect(mocks.access.mock.invocationCallOrder[0]).toBeLessThan(mocks.rpc.mock.invocationCallOrder[markAt]);
+    mocks.rpc.mockClear(); mocks.refresh.mockClear(); mocks.access.mockRejectedValueOnce(new Error('pii log down'));
+    expect(await exportShipmentsAction([ID], 'xlsx', 'smartstore')).toEqual({ error: expect.stringContaining('개인정보 접속기록을 남기지 못해') });
+    expect(mocks.rpc.mock.calls.map(([name]) => name)).not.toContain('admin_mark_shipments_exported');
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 });
 
@@ -73,7 +96,7 @@ describe('shipment action boundaries', () => {
       lines: [{ orderId: ID, recipient: '수령인', smartstore: detail }, { orderId: ID, recipient: '수령인', smartstore: { ...detail, itemTotal: 1700 } }] }] };
     mocks.rpc.mockImplementation(async (name: string) => ({ error: null, data: name === 'admin_smartstore_shipment_export' ? structuredClone(exported) : 1 }));
     mocks.auth.mockResolvedValue({ operatorAccess: configuredOperatorAccessFixture('logistics'), isConfigured: true, user: { id: 'logistics' }, isStaff: true, role: 'staff' });
-    expect(await exportShipmentsAction([ID], 'xlsx', 'smartstore', credentials)).toMatchObject({ file: { encryption: 'ECMA-376-Agile' } });
+    expect(await exportShipmentsAction([ID], 'xlsx', 'smartstore')).toHaveProperty('file');
     expect(mocks.rpc.mock.calls.map(([name]) => name)).not.toContain('admin_order_item_allocation_inputs');
     const built = mocks.build.mock.calls[0][0] as typeof exported;
     expect(built.shipments[0]).toMatchObject({ id: ID, shippingFee: null, shippingCollectFee: 4000, pack: { collectFee: 4000, count: 2 } });
@@ -91,7 +114,7 @@ describe('shipment action boundaries', () => {
       lines: [{ orderId: ID, recipient: '수령인', smartstore: { itemId: SECOND, buyerName: '구매자', paymentMethod: 'card', itemTotal: 1700, itemDiscount: 300 } }] }] };
     mocks.rpc.mockImplementation(async (name: string) => ({ error: null, data: name === 'admin_smartstore_shipment_export' ? structuredClone(exported) : 1 }));
     mocks.auth.mockResolvedValue({ operatorAccess: configuredOperatorAccessFixture('primary'), isConfigured: true, user: { id: 'primary' }, isStaff: true, role: 'staff' });
-    await exportShipmentsAction([ID], 'xlsx', 'smartstore', credentials);
+    await exportShipmentsAction([ID], 'xlsx', 'smartstore');
     expect(mocks.build).toHaveBeenCalledWith(exported, 'xlsx', 'smartstore');
   });
   /* QA 라운드 1 M2: 결정(1014-084 수령인 정보만)의 '내려받는 파일'은 창고 고유 양식도 포함한다. 단가·선결제 배송비만 비우고 수량·착불은 남긴다. */
@@ -127,25 +150,36 @@ describe('shipment action boundaries', () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
     expect(mocks.build).not.toHaveBeenCalled();
   });
-  it('marks the exact read version only after a file has been generated and encrypted', async () => {
-    const result = await exportShipmentsAction([ID, ID.toUpperCase()], 'xlsx', 'smartstore', credentials);
-    expect(result).toMatchObject({ file: { base64: Buffer.from('encrypted-workbook').toString('base64'), encryption: 'ECMA-376-Agile', sha256: 'a'.repeat(64) } });
+  /* 2026-12-02 "계좌 파일만 유지": 출고지시 파일에는 계좌가 없어 표준 양식 XLSX도 비밀번호 없이 평문(ZIP) 그대로 내려준다. */
+  it('엑스스퀘어 표준 양식 XLSX는 비밀번호 없이 만든 평문 파일 그대로 돌려주고, 파일을 만든 뒤에만 읽은 버전 그대로 전달 표시한다', async () => {
+    const plain = await plainXlsx();
+    const expectedBase64 = plain.toString('base64');
+    mocks.build.mockResolvedValue({ bytes: plain, mime: XLSX_MIME, extension: 'xlsx', name: XLSX_NAME });
+    const result = await exportShipmentsAction([ID, ID.toUpperCase()], 'xlsx', 'smartstore');
+    // 암호화 표식(encryption·sha256) 없이 빌더가 만든 그대로이고, 만든 버퍼를 0으로 지우지도 않는다.
+    expect(result.file).toStrictEqual({ base64: expectedBase64, mime: XLSX_MIME, name: XLSX_NAME });
+    expect(plain.toString('base64')).toBe(expectedBase64);
+    const bytes = Buffer.from(result.file!.base64, 'base64');
+    expect(bytes.subarray(0, 2).toString('latin1')).toBe('PK');
+    const opened = new ExcelJS.Workbook(); await opened.xlsx.load(bytes as never);
+    expect(opened.worksheets).toHaveLength(1);
+    expect(mocks.encrypt).not.toHaveBeenCalled();
     expect(mocks.rpc).toHaveBeenCalledWith('admin_smartstore_shipment_export', { p_ids: [ID] });
     expect(mocks.build).toHaveBeenCalledWith({ shipments: [{ id: ID, updatedAt: STAMP }] }, 'xlsx', 'smartstore');
     expect(mocks.rpc.mock.calls.map(([name]) => name)).toEqual(['admin_smartstore_shipment_export', 'admin_mark_shipments_exported', 'admin_smartstore_shipment_barcode_gaps']);
     expect(mocks.rpc).toHaveBeenCalledWith('admin_mark_shipments_exported', { target_versions: [{ id: ID, updatedAt: STAMP }] });
     expect(mocks.build.mock.invocationCallOrder[0]).toBeLessThan(mocks.rpc.mock.invocationCallOrder[1]);
-    expect(mocks.encrypt.mock.invocationCallOrder[0]).toBeLessThan(mocks.rpc.mock.invocationCallOrder[1]);
   });
   it('does not record exported_at when file generation fails', async () => {
     mocks.build.mockRejectedValue(new Error('출고지시 양식 또는 상품 정보를 확인해주세요.'));
-    expect(await exportShipmentsAction([ID], 'xlsx', 'smartstore', credentials)).toMatchObject({ error: '출고지시 양식 또는 상품 정보를 확인해주세요.' });
+    expect(await exportShipmentsAction([ID], 'xlsx', 'smartstore')).toMatchObject({ error: '출고지시 양식 또는 상품 정보를 확인해주세요.' });
     expect(mocks.rpc.mock.calls.map(([name]) => name)).toEqual(['admin_smartstore_shipment_export']);
+    expect(mocks.access).not.toHaveBeenCalled();
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
   it('explains an incomplete production hold without generating or marking an export', async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { message: 'production_incomplete' } });
-    expect(await exportShipmentsAction([ID], 'xlsx', 'smartstore', credentials)).toEqual({ error: '제작 완료를 확인한 뒤 출고지시·발송·교환 재출고를 진행해주세요.' });
+    expect(await exportShipmentsAction([ID], 'xlsx', 'smartstore')).toEqual({ error: '제작 완료를 확인한 뒤 출고지시·발송·교환 재출고를 진행해주세요.' });
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('admin_smartstore_shipment_export', { p_ids: [ID] });
     expect(mocks.build).not.toHaveBeenCalled();
     expect(mocks.refresh).not.toHaveBeenCalled();
@@ -154,7 +188,7 @@ describe('shipment action boundaries', () => {
     mocks.rpc.mockImplementation(async (name: string) => name === 'admin_smartstore_shipment_export'
       ? { data: { shipments: [{ id: ID, updatedAt: STAMP }] }, error: null }
       : { data: null, error: { message: 'shipment_changed' } });
-    expect(await exportShipmentsAction([ID], 'xlsx', 'smartstore', credentials)).toEqual({ error: '그 사이 배송 건이 바뀌었습니다. 목록을 새로고침한 뒤 다시 내려받아 주세요.' });
+    expect(await exportShipmentsAction([ID], 'xlsx', 'smartstore')).toEqual({ error: '그 사이 배송 건이 바뀌었습니다. 목록을 새로고침한 뒤 다시 내려받아 주세요.' });
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
   it('names the downloaded file after the built warehouse file and explains a multi-warehouse ZIP', async () => {
@@ -176,14 +210,20 @@ describe('shipment action boundaries', () => {
     expect(result).toMatchObject({ file: { name: 'icons-출고지시-남양주-20261012-0900.xlsx' } });
     expect(result.message).toContain('남은 1,200건');
   });
-  it('uses encrypted SmartStore by default for a whole origin and checks the password before reading IDs',async()=>{
-    expect(await exportPendingOriginShipmentsAction(SECOND,'xlsx')).toHaveProperty('error');
-    expect(mocks.rpc).not.toHaveBeenCalled();
+  it('uses plain SmartStore XLSX by default for a whole origin and reads the pending IDs without asking for a password',async()=>{
+    const plain=await plainXlsx();const expectedBase64=plain.toString('base64');
+    mocks.build.mockResolvedValue({bytes:plain,mime:XLSX_MIME,extension:'xlsx',name:XLSX_NAME});
     mocks.rpc.mockImplementation(async (name:string)=>({error:null,data:name==='admin_origin_pending_export_ids'?{ids:[ID],total:1}:name==='admin_smartstore_shipment_export'?{shipments:[{id:ID,updatedAt:STAMP}]}:1}));
-    const result=await exportPendingOriginShipmentsAction(SECOND,'xlsx',undefined,credentials);
-    expect(result.file?.encryption).toBe('ECMA-376-Agile');
+    const result=await exportPendingOriginShipmentsAction(SECOND,'xlsx');
+    expect(result.error).toBeUndefined();
+    // 비밀번호를 먼저 받지 않으므로 첫 호출이 곧바로 그 출고지의 발송 대기 건 읽기다.
+    expect(mocks.rpc.mock.calls.map(([name])=>name)).toEqual(['admin_origin_pending_export_ids','admin_smartstore_shipment_export','admin_mark_shipments_exported','admin_smartstore_shipment_barcode_gaps']);
+    expect(mocks.rpc).toHaveBeenCalledWith('admin_origin_pending_export_ids',{target_origin_id:SECOND});
     expect(mocks.rpc).toHaveBeenCalledWith('admin_smartstore_shipment_export',{p_ids:[ID]});
     expect(mocks.build).toHaveBeenCalledWith({shipments:[{id:ID,updatedAt:STAMP}]},'xlsx','smartstore');
+    expect(result.file).toStrictEqual({base64:expectedBase64,mime:XLSX_MIME,name:XLSX_NAME});
+    expect(Buffer.from(result.file!.base64,'base64').subarray(0,2).toString('latin1')).toBe('PK');
+    expect(mocks.encrypt).not.toHaveBeenCalled();
   });
   it('does not build a file when a warehouse has nothing new to hand over', async () => {
     mocks.rpc.mockResolvedValue({ error: null, data: { ids: [], total: 0 } });
@@ -215,23 +255,24 @@ describe('shipment action boundaries', () => {
     expect(call[1].target_batch).toMatch(/^[0-9a-f-]{36}$/);
     expect(mocks.rpc).not.toHaveBeenCalledWith('admin_mark_shipments_exported', expect.anything());
   });
-  it('requires a matching password before reading personal data for the default XLSX', async () => {
-    expect(await exportShipmentsAction([ID], 'xlsx')).toHaveProperty('error');
-    expect(await exportShipmentsAction([ID], 'xlsx', 'smartstore', { ...credentials, passwordConfirmation: 'Mismatch-1234' })).toHaveProperty('error');
-    expect(mocks.rpc).not.toHaveBeenCalled();
+  /* 2026-12-02 "계좌 파일만 유지": 형식·양식과 관계없이 비밀번호를 받지 않고 암호화도 하지 않는다. 입력은 (배송 건, 형식, 양식)뿐이다. */
+  it('does not ask for a password or encrypt for any format or layout, and the default layout is SmartStore', async () => {
+    for (const [format, layout] of [['xlsx', undefined], ['xlsx', 'smartstore'], ['csv', 'smartstore'], ['xlsx', 'warehouse'], ['csv', 'warehouse']] as const) {
+      mocks.rpc.mockClear(); mocks.build.mockClear();
+      const result = await exportShipmentsAction([ID], format, layout);
+      expect(result, `${format}/${layout ?? 'default'}`).toHaveProperty('file');
+      expect(result.file, `${format}/${layout ?? 'default'}`).not.toHaveProperty('encryption');
+      expect(mocks.build, `${format}/${layout ?? 'default'}`).toHaveBeenCalledExactlyOnceWith({ shipments: [{ id: ID, updatedAt: STAMP }] }, format, layout ?? 'smartstore');
+    }
+    expect(mocks.encrypt).not.toHaveBeenCalled();
   });
-  it('erases plaintext and does not mark an export when encryption fails', async () => {
-    const plain = Buffer.from('workbook');
-    mocks.build.mockResolvedValue({ bytes: plain, mime: 'test/workbook', extension: 'xlsx' });
-    mocks.encrypt.mockImplementation(() => { throw new Error('파일을 암호화하지 못했습니다.'); });
-    expect(await exportShipmentsAction([ID], 'xlsx', 'smartstore', credentials)).toEqual({ error: '파일을 암호화하지 못했습니다.' });
-    expect(plain.every(byte => byte === 0)).toBe(true);
-    expect(mocks.rpc.mock.calls.map(([name]) => name)).toEqual(['admin_smartstore_shipment_export']);
-    expect(mocks.refresh).not.toHaveBeenCalled();
-  });
-  it('rejects unknown layouts before reading export data', async () => {
+  it('rejects unknown formats and layouts before reading export data, for a selection and for a whole origin', async () => {
     expect(await exportShipmentsAction([ID], 'xlsx', 'unknown' as never)).toHaveProperty('error');
+    expect(await exportShipmentsAction([ID], 'pdf' as never, 'smartstore')).toHaveProperty('error');
+    expect(await exportPendingOriginShipmentsAction(SECOND, 'xlsx', 'unknown' as never)).toHaveProperty('error');
+    expect(await exportPendingOriginShipmentsAction(SECOND, 'pdf' as never)).toHaveProperty('error');
     expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.build).not.toHaveBeenCalled();
   });
   it('rejects a 1001-row selection before DB access', async () => {
     expect(await completeShipmentsAction(Array.from({ length: 1001 }, () => ID))).toHaveProperty('error');
@@ -286,7 +327,7 @@ describe('내보내기 전 바코드 경고 조회', () => {
   it('엑스스퀘어 표준 양식은 표준 양식 기준으로 바코드 빈칸을 세고, 실패한 내보내기는 세지 않는다', async () => {
     mocks.rpc.mockImplementation(async (name: string) => ({ error: null, data: name === 'admin_smartstore_shipment_export' ? { shipments: [{ id: ID, updatedAt: STAMP }] }
       : name === 'admin_smartstore_shipment_barcode_gaps' ? 2 : 1 }));
-    const standard = await exportShipmentsAction([ID], 'xlsx', 'smartstore', credentials);
+    const standard = await exportShipmentsAction([ID], 'xlsx', 'smartstore');
     expect(standard.message).toContain('바코드가 없는 옵션 2개');
     expect(mocks.rpc).toHaveBeenLastCalledWith('admin_smartstore_shipment_barcode_gaps', { p_ids: [ID] });
     expect(mocks.rpc).not.toHaveBeenCalledWith('admin_shipment_barcode_gaps', expect.anything());

@@ -14,12 +14,14 @@ it('separates gift payer from requester and links to existing claim detail', () 
   expect(html).toContain('>요청 상세에서 기록<');
   for (const old of ['송금 대기 금액', '미접수', '이름 미등록', '송금 처리', '송금 완료 확정']) expect(html, old).not.toContain(old);
 });
-it('목록 엑셀은 다른 목록과 같은 비밀번호 내려받기 버튼으로 전체 송금 대기 요청을 받는다(1007-047·048)', () => {
+it('목록 엑셀은 계좌 파일이라 비밀번호를 정하는 내려받기 버튼으로 전체 송금 대기 요청을 받는다(1007-047·048, 2026-12-02 계좌 파일만 유지)', () => {
   const html = renderToStaticMarkup(<RefundTransfersScreen data={{ page: 2, pageSize: 50, total: 51, rows: [] }} />);
   // 페이지와 무관하게 전체 목록을 받는다. 화면에는 계좌 원문을 그리지 않는다.
   expect(html).toContain('data-export-href="/api/admin/list-export?screen=refund-transfers"');
   expect(html).toContain('목록 엑셀 다운로드');
   expect(html).toContain('전체 51건');
+  /* 다른 목록 엑셀은 비밀번호 없이 받고, 계좌가 담기는 이 목록만 비밀번호를 정한다. */
+  expect(html).toContain('계좌 정보가 담겨 파일을 열 비밀번호를 정합니다.');
   expect(html).toContain('받거나 볼 때마다 누가 언제 봤는지 요청별로 기록이 남습니다.');
   expect(html).not.toContain('계좌번호');
   /* 메뉴설명은 화면에 보이지 않는 것만 말한다: 계좌를 받는 곳·열람 기록, 목록에서 빠지는 조건, 선물 주문의 받는 사람. */

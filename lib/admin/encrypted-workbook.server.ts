@@ -27,6 +27,15 @@ export function encryptAdminWorkbook(plain: Buffer, password: string): { bytes: 
   }
 }
 
+/**
+ * 비밀번호 없이 내려주는 관리자 엑셀(계좌가 없는 파일, 2026-12-02 사용자 결정 "계좌 파일만 유지").
+ * 바이트는 그대로 두고 발급 감사에 적을 SHA-256만 붙인다. 평문 버퍼는 응답 본문이 되므로 비우지 않는다.
+ */
+export function plainAdminWorkbook(plain: Buffer): { bytes: Buffer; sha256: string } {
+  if (!plain.subarray(0, 4).equals(ZIP_SIGNATURE)) throw new Error('엑셀 파일을 만들지 못했습니다. 잠시 후 다시 내려받아 주세요.');
+  return { bytes: plain, sha256: createHash('sha256').update(plain).digest('hex') };
+}
+
 /** 비밀번호가 걸린 XLSX 또는 구형 XLS. 일반 XLSX는 ZIP이라 해당하지 않는다. */
 export function isOleContainer(bytes: Buffer): boolean {
   return bytes.subarray(0, 8).equals(OLE_SIGNATURE);
@@ -61,7 +70,7 @@ export async function decryptUploadedWorkbook(bytes: Buffer, password: string, m
     plain = await officeCrypto.decrypt(bytes, { password });
   } catch (error) {
     throw new Error(error instanceof Error && error.message === 'The password is incorrect'
-      ? '파일 비밀번호가 맞지 않습니다. 파일을 내려받을 때 정한 비밀번호를 확인해주세요.'
+      ? '파일 비밀번호가 맞지 않습니다. 그 파일에 걸린 비밀번호(예전에 내려받을 때 정한 값 또는 창고가 건 값)를 확인해주세요.'
       : UNREADABLE_WORKBOOK);
   }
   if (!Buffer.isBuffer(plain) || !plain.subarray(0, 4).equals(ZIP_SIGNATURE)) throw new Error(UNREADABLE_WORKBOOK);

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-vi.mock('@/components/admin/EncryptedWorkbookDownloadButton', () => ({ EncryptedWorkbookDownloadButton: ({ href, label }: { href: string; label: string }) => <a href={href}>{label}</a> }));
+/* password(계좌번호 파일의 비밀번호 창)를 켜고 불렀는지 data-password로 드러내는 대역이다. */
+vi.mock('@/components/admin/WorkbookDownloadButton', () => ({ WorkbookDownloadButton: ({ href, label, password }: { href: string; label: string; password?: boolean }) => <a data-password={String(Boolean(password))} href={href}>{label}</a> }));
 import { AdminGiftsScreen } from './AdminGiftsScreen';
 import { adminGiftRow, giftConsoleId } from '../../../test/fixtures/admin-gifts';
 import { normalizeAdminGiftFilters } from '@/lib/admin/gifts';
@@ -16,6 +17,14 @@ it('수락 전 결제 안내·빈 수령인·50/100/200 선택과 검색 전체 
   expect(html).toMatch(/<button[^>]*type="submit"[^>]*>적용</);
   expect(html).toMatch(/<button[^>]*type="submit"[^>]*>검색</);
   expect(html).toContain('/api/admin/gifts/export'); expect(html).toContain('page=2');
+});
+/* 2026-12-02 사용자 결정 "계좌 파일만 유지": 선물 엑셀은 비밀번호 창 없이 바로 받는다. 안내도 기록이 남는다는 말뿐이다. */
+it('엑셀은 비밀번호 없이 바로 받고, 현재 검색 조건 전체를 받는다는 안내만 둔다', () => {
+  const html = renderToStaticMarkup(<AdminGiftsScreen data={{ rows: [adminGiftRow], total: 201, page: 1, pageSize: 100,
+    asOf: adminGiftRow.createdAt, filters: normalizeAdminGiftFilters({}) }} />);
+  expect(html).toMatch(/<a data-password="false" href="\/api\/admin\/gifts\/export[^"]*">엑셀 다운로드<\/a>/);
+  expect(html).toContain('현재 검색 조건의 전체 선물을 받습니다. 최대 10,000건이며 내려받은 기록이 남습니다.');
+  expect(html).not.toContain('비밀번호');
 });
 it('주문 생성 상태는 결제완료로 표시하지 않고 실제 주문 상세로 연결한다', () => {
   const orderId = giftConsoleId(20), row = { ...adminGiftRow, state: 'ordered' as const, recipientName: 'TEST 받는 사람', orderId, orderNumber: ORDER_NUMBER };

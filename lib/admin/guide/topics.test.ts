@@ -302,7 +302,10 @@ describe('어드민 가이드 인용·수치 정합', () => {
     for (const slug of ['orders-shipping', 'store-settings'] as const) {
       const text = plainText(ADMIN_GUIDE_TOPICS[slug]);
       expect(text, slug).toContain('출고지 기본 양식');
-      expect(text, slug).toContain('서원 송장양식 XLSX(비밀번호 없음)');
+      expect(text, slug).toContain('서원 송장양식 XLSX');
+      /* 2026-12-02 "계좌 파일만 유지": 출고지시는 어느 양식이든 비밀번호 없이 받는다. */
+      expect(text, slug).toContain('어느 양식이든 비밀번호 없이 받습니다.');
+      expect(text, slug).not.toContain('비밀번호를 걸어 받음');
       expect(text, slug).not.toMatch(/기본은 (ICONS|엑스스퀘어)|기본 내보내기는 (ICONS|엑스스퀘어)|위에서 고른 양식/);
     }
     expect(plainText(ADMIN_GUIDE_TOPICS['orders-shipping'])).toContain('버튼에 적힌 양식');

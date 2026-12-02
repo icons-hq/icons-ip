@@ -8,7 +8,7 @@ migration 파일 경로는 [배포 매핑](../../supabase/manifests/admin-rollou
 
 - 상품 설정은 `catalog.manage`가 `/admin/catalog/goods`의 정기배송 패널에서 수정한다. 주기는 1·2·4주 또는 1·2·3개월이다.
 - 고객은 `/my/subscriptions`에서 등록카드, 신청, 회차, 일시정지·해지, 미래 일정·배송지·카드 변경과 재동의를 처리한다. 목록과 회차는 50건씩 과거 내역을 탐색한다. 현재 미확정 회차 판단은 과거 페이지와 분리한다.
-- `/admin/sales/subscriptions` 목록·상세·암호화 엑셀은 `sales.read`, 기존에 발송한 회차의 결제 결과 재조회는 `sales.manage`다. 관리자가 고객 대신 새 결제를 청구하거나 자동결제 동의를 생성하지 않는다.
+- `/admin/sales/subscriptions` 목록·상세·엑셀은 `sales.read`, 기존에 발송한 회차의 결제 결과 재조회는 `sales.manage`다. 관리자가 고객 대신 새 결제를 청구하거나 자동결제 동의를 생성하지 않는다.
 - 금액은 온라인 결제 T와 수령 시 별도 착불 배송비 D를 구분한다. 운영 화면의 결제완료 누계는 취소된 주문을 제외한 온라인 금액이며 PG 정산 완료액이 아니다.
 - migration 기본값은 모두 OFF다. 코드·빌드·Fake 시험 완료가 실제 PG 계약, 키 발급, Preview/운영 배포, 공개 승인 또는 실결제 성공을 뜻하지 않는다.
 

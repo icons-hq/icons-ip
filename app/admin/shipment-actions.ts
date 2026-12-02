@@ -12,8 +12,6 @@ import {randomUUID} from 'node:crypto';
 import {shipmentMutationError,type ShipmentExportData} from '@/lib/admin/shipment-dispatch';
 import {shipmentArrivalError,shipmentCompletionFailure} from '@/lib/admin/shipment-revert';
 import {parseShipmentExportColumns,shipmentBarcodeGapWarning,type ShipmentExportLayout} from '@/lib/admin/shipment-workbook';
-import {exportPasswordError} from '@/lib/admin/export-password';
-import {encryptAdminWorkbook} from '@/lib/admin/encrypted-workbook.server';
 import {recordPiiAccess} from '@/lib/admin/pii-access-log.server';
 import {unstable_rethrow} from 'next/navigation';
 import {carrierTrackingNumberIssue,findShippingCarrier,isTrackingNumber,normalizeTrackingNumber} from '@/lib/orders/shipment';
@@ -43,14 +41,13 @@ function refresh(){revalidatePath('/admin/sales/dispatch');revalidatePath('/admi
 /** 발송·인계 기록은 고객 주문 화면과 주문 상세(팝업 포함)에도 바로 보여야 한다. */
 function refreshDispatched(){refresh();revalidatePath('/orders/[orderId]','page');revalidatePath('/admin/sales/orders/[orderId]','page');}
 type Client=Awaited<ReturnType<typeof createClient>>;
-type ExportCredentials={password:string;passwordConfirmation:string};
-type ExportResult={error:string;file?:undefined;message?:undefined}|{file:{base64:string;mime:string;name:string;encryption?:'ECMA-376-Agile';sha256?:string};message:string;error?:undefined};
-function exportInputError(format:unknown,layout:unknown,credentials?:ExportCredentials){
- if(!['xlsx','csv'].includes(String(format))||!['smartstore','warehouse'].includes(String(layout)))return '파일 형식(XLSX·CSV)과 내려받을 양식을 다시 골라주세요.';
- return layout==='smartstore'&&format==='xlsx'?exportPasswordError(credentials?.password,credentials?.passwordConfirmation):null;
+type ExportResult={error:string;file?:undefined;message?:undefined}|{file:{base64:string;mime:string;name:string};message:string;error?:undefined};
+/* 2026-12-02 사용자 결정 "계좌 파일만 유지": 출고지시 파일에는 계좌가 없어 어느 양식이든 비밀번호 없이 만든다. */
+function exportInputError(format:unknown,layout:unknown){
+ return !['xlsx','csv'].includes(String(format))||!['smartstore','warehouse'].includes(String(layout))?'파일 형식(XLSX·CSV)과 내려받을 양식을 다시 골라주세요.':null;
 }
-/** Build and encrypt successfully before recording a warehouse handover. */
-async function exportShipments(actorId:string,client:Client,keys:string[],format:'xlsx'|'csv',layout:ShipmentExportLayout,credentials?:ExportCredentials,note='',readsOrderAmounts=true):Promise<ExportResult>{
+/** Build the file successfully before recording a warehouse handover. */
+async function exportShipments(actorId:string,client:Client,keys:string[],format:'xlsx'|'csv',layout:ShipmentExportLayout,note='',readsOrderAmounts=true):Promise<ExportResult>{
  const result=await client.rpc(layout==='smartstore'?'admin_smartstore_shipment_export':'admin_shipment_export',{p_ids:keys});
  const exportError=result.error?.message??'';
  if(result.error||!result.data)return {error:exportError.startsWith('shipment_pack_')||exportError.startsWith('production_')||['shipment_item_export_mismatch','shipment_price_allocation_missing'].includes(exportError)?shipmentMutationError(exportError):exportError==='order cancellation in progress'?'재고 부족 부분 취소나 취소 요청이 진행 중인 주문이 들어 있어 출고지시를 만들지 못했습니다. 취소 처리가 끝난 뒤 다시 내려받아 주세요.':exportError==='order fulfillment hold'?'출고 보류 주문(결제 확인 필요)이 들어 있어 출고지시를 만들지 못했습니다. 그 주문을 빼거나 주문 상세에서 보류를 확인한 뒤 다시 내려받아 주세요.':'출고지시를 만들지 못했습니다. 발송 대기가 아니거나 취소 요청이 열린 배송 건이 섞였을 수 있습니다. 목록을 새로고침해 상태를 확인한 뒤 다시 내려받아 주세요.'};
@@ -65,12 +62,7 @@ async function exportShipments(actorId:string,client:Client,keys:string[],format
  if(layout==='smartstore'&&readsOrderAmounts){try{data=await withSmartStoreLegacyAllocations(data,client);}catch{return {error:'주문 당시 금액 배분을 확인하지 못했습니다. 잠시 후 다시 내려받아 주세요.'};}}
  if(recipientOnly)data=recipientOnlyShipmentExport(data) as unknown as ShipmentExportData;
  try{
-  let file=recipientOnly?await buildShipmentExport(data,format,layout,undefined,{recipientOnly}):await buildShipmentExport(data,format,layout);let sha256:string|undefined;
-  if(layout==='smartstore'&&format==='xlsx'){
-   const plain=file.bytes;
-   try{const protectedFile=encryptAdminWorkbook(plain,credentials!.password);file={...file,bytes:protectedFile.bytes};sha256=protectedFile.sha256;}
-   finally{plain.fill(0);}
-  }
+  const file=recipientOnly?await buildShipmentExport(data,format,layout,undefined,{recipientOnly}):await buildShipmentExport(data,format,layout);
   // 개인정보 접속기록(내려받기): 수령인·연락처·배송지가 담긴 출고지시 파일이다. 창고 전달 표시 전에 남겨, 기록이 없으면
   // 배송 상태를 바꾸지 않고 파일도 내보내지 않는다(전달 표시 뒤에 실패하면 파일 없이 '전달됨'만 남는다). 배송 건 ID·양식만 남긴다.
   try{await recordPiiAccess({actorId,action:'export',surface:'export.shipment',path:'/admin/sales/dispatch',subjectKind:'shipment',subjectIds:keys,subjectCount:keys.length,detail:{layout,format}});}
@@ -90,21 +82,21 @@ async function exportShipments(actorId:string,client:Client,keys:string[],format
   // 실제로 내보낸 배송 건으로 누른 시점에 그 양식 기준으로 다시 세어 상태 문구에 싣는다(ICONS 표준 양식은 출고지와 관계없이
   // 모든 행에 바코드 칸이 있다, 1027T-046). 경고라 조회 실패는 생략한다.
   const missing=await barcodeGaps(client,keys,layout);
-  return {file:{base64:file.bytes.toString('base64'),mime:file.mime,name:file.name,...(sha256?{encryption:'ECMA-376-Agile' as const,sha256}:{})},
+  return {file:{base64:file.bytes.toString('base64'),mime:file.mime,name:file.name},
    message:`${`${keys.length}건의 출고지시를 내려받았습니다.${multipleOrigins?' 출고지별 파일을 ZIP으로 묶었습니다. 각 파일을 그 창고에 보내주세요.':''}${extra}${note}`.trim()}${missing?` ${shipmentBarcodeGapWarning(missing)}`:''}`};
  }catch(error){return {error:error instanceof Error?error.message:'출고지시 파일을 만들지 못했습니다.'};}
 }
-export async function exportShipmentsAction(ids:unknown,format:'xlsx'|'csv',layout:ShipmentExportLayout='smartstore',credentials?:ExportCredentials):Promise<ExportResult>{
+export async function exportShipmentsAction(ids:unknown,format:'xlsx'|'csv',layout:ShipmentExportLayout='smartstore'):Promise<ExportResult>{
  const auth=await staff();if(!auth)return {error:NO_PERMISSION};const keys=selection(ids);
  if(!keys)return {error:'출고지시를 내려받을 배송 건을 1~1,000개 골라주세요.'};
- const invalid=exportInputError(format,layout,credentials);if(invalid)return {error:invalid};
- return exportShipments(auth.user.id,await createClient(),keys,format,layout,credentials,'',hasAdminCapability(auth,'sales.read'));
+ const invalid=exportInputError(format,layout);if(invalid)return {error:invalid};
+ return exportShipments(auth.user.id,await createClient(),keys,format,layout,'',hasAdminCapability(auth,'sales.read'));
 }
-/** The origin batch has the same selected layout and password contract as a selected-row export. */
-export async function exportPendingOriginShipmentsAction(originId:unknown,format:'xlsx'|'csv',layout:ShipmentExportLayout='smartstore',credentials?:ExportCredentials):Promise<ExportResult>{
+/** The origin batch has the same selected layout contract as a selected-row export. */
+export async function exportPendingOriginShipmentsAction(originId:unknown,format:'xlsx'|'csv',layout:ShipmentExportLayout='smartstore'):Promise<ExportResult>{
  const auth=await staff();if(!auth)return {error:NO_PERMISSION};
  if(typeof originId!=='string'||!isUuid(originId))return {error:'출고지를 선택해주세요.'};
- const invalid=exportInputError(format,layout,credentials);if(invalid)return {error:invalid};
+ const invalid=exportInputError(format,layout);if(invalid)return {error:invalid};
  const client=await createClient();
  const pending=await client.rpc('admin_origin_pending_export_ids',{target_origin_id:originId.toLowerCase()});
  const value=pending.data as {ids?:unknown;total?:unknown}|null;
@@ -113,7 +105,7 @@ export async function exportPendingOriginShipmentsAction(originId:unknown,format
  if(!keys)return {error:'발송 대기 배송 건을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.'};
  if(!keys.length)return {error:'이 출고지에 아직 창고로 보내지 않은 발송 대기 배송 건이 없습니다. 신규주문은 먼저 발주확인해야 하고, 예약 입고 확인이나 주문제작 완료 전인 건, 취소 요청이 열린 건은 대상에 들어가지 않습니다.'};
  const rest=Number(value.total)-keys.length;
- return exportShipments(auth.user.id,client,keys,format,layout,credentials,rest>0?` 남은 ${rest.toLocaleString('ko-KR')}건은 다시 눌러 이어서 받아주세요.`:'',hasAdminCapability(auth,'sales.read'));
+ return exportShipments(auth.user.id,client,keys,format,layout,rest>0?` 남은 ${rest.toLocaleString('ko-KR')}건은 다시 눌러 이어서 받아주세요.`:'',hasAdminCapability(auth,'sales.read'));
 }
 /**
  * 내보내기 전 경고(10/27 회의 D10): 선택한 배송 건에서 고른 양식의 출고 파일 바코드 칸이 비는 옵션 수.

@@ -186,6 +186,7 @@ select pg_temp.rt_error(format('select public.service_export_bank_transfer_refun
 select pg_temp.rt_assert(public.service_record_encrypted_list_export(pg_temp.rt_id('user',1),'refund-transfers',
  jsonb_build_object('accountExportId',pg_temp.rt_id('export',1)),3,3,repeat('a',64)) is not null,'refund transfer file audit');
 select pg_temp.rt_assert((select diff->'filters'->>'accountExportId'=pg_temp.rt_id('export',1)::text and target='admin_screen:refund-transfers'
+ and diff->>'encryption'='ECMA-376-Agile'
  from public.audit_log where actor_id=pg_temp.rt_id('user',1) and action='admin.list_export.file_issued' order by created_at desc limit 1),'file audit links reveal');
 -- 계좌 열을 끈 파일(열람 없음)도 화면은 받는다.
 select pg_temp.rt_assert(public.service_record_encrypted_list_export(pg_temp.rt_id('user',1),'refund-transfers','{}',3,3,repeat('b',64)) is not null,'no-account file audit');

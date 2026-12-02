@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { ConsoleCountChips, ConsoleFilterField, ConsoleFilterPanel, ConsoleGrid, ConsoleListCard, ConsolePagination, type ConsoleGridColumn } from '@/components/admin/console';
 import { AdminNotice, AdminStatusBadge } from '@/components/admin/console/AdminKit';
 import { AdminSelect } from '@/components/admin/console/AdminSelect';
-import { EncryptedWorkbookDownloadButton } from '@/components/admin/EncryptedWorkbookDownloadButton';
+import { WorkbookDownloadButton } from '@/components/admin/WorkbookDownloadButton';
 import { Input } from '@/components/admin/kit/ui/input';
 import { kstDateTimeText } from '@/lib/admin/list-export';
 import {
@@ -113,9 +113,9 @@ export function PiiAccessLogScreen({ data, filters }: { data: PiiAccessLogData; 
     <ConsoleListCard title="접속기록" total={data.total}
       description={`${data.from} ~ ${data.to}(KST) · 최신순 · 한 쪽 ${data.pageSize}건`}
       actions={<div className="flex flex-col items-start gap-1 sm:items-end" data-export-href={piiAccessLogExportHref(filters)} data-pii-access-export="">
-        <EncryptedWorkbookDownloadButton describedBy="pii-access-log-export-hint" disabled={exportBlocked} href={piiAccessLogExportHref(filters)} label="엑셀 다운로드" />
+        <WorkbookDownloadButton describedBy="pii-access-log-export-hint" disabled={exportBlocked} href={piiAccessLogExportHref(filters)} label="엑셀 다운로드" />
         <span className="max-w-md text-left text-xs leading-snug text-muted-foreground sm:text-right" id="pii-access-log-export-hint">
-          {data.total > EXPORT_LIMIT ? `한 번에 ${EXPORT_LIMIT.toLocaleString('ko-KR')}건까지 받습니다. 기간이나 조건을 좁혀주세요.` : `현재 조건 전체 ${data.total.toLocaleString('ko-KR')}건 · 운영자 IP가 담긴 파일이라 비밀번호를 걸고, 내려받은 기록도 남습니다.`}
+          {data.total > EXPORT_LIMIT ? `한 번에 ${EXPORT_LIMIT.toLocaleString('ko-KR')}건까지 받습니다. 기간이나 조건을 좁혀주세요.` : `현재 조건 전체 ${data.total.toLocaleString('ko-KR')}건 · 운영자 IP가 담긴 파일이라 내려받은 기록도 남습니다.`}
         </span>
       </div>}>
       <ConsoleGrid caption="개인정보 접속기록" columns={COLUMNS} emptyLabel="이 조건의 접속기록이 없습니다." preferencesKey="pii-access-log"

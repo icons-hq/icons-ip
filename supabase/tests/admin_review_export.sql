@@ -186,7 +186,7 @@ select public.service_record_review_export(pg_temp.rx_id(1),pg_temp.rx_id(101),p
  (select (snapshot->>'capturedAt')::timestamptz from rx_saved),repeat('b',64)) as audit_id \gset
 reset role;
 select pg_temp.rx_assert((select count(*)=1 and bool_and(action='admin.review_export.file_issued' and target='admin_screen:reviews'
- and diff->>'fileSha256'=repeat('b',64) and diff->>'encryption'='ECMA-376-Agile' and diff->>'queryPresent'='true'
+ and diff->>'fileSha256'=repeat('b',64) and diff->>'encryption'='none' and diff->>'queryPresent'='true'
  and not ((diff->'filters')?'query') and not (diff?'rows') and not (diff?'password') and not (diff?'passwordHash'))
  from public.audit_log where id=:'audit_id'::uuid),'minimal successful issuance audit');
 update rx_saved set issued_before=issued_before+1;

@@ -3,6 +3,10 @@ import { createServiceClient } from '@/lib/supabase/service';
 import type { AdminListExportSheet } from './list-export';
 import { AdminListExportAuditError } from './list-export-data.server';
 
+/*
+ * 파일 발급 감사. 함수 이름은 DB RPC 이름을 따르지만 파일이 늘 암호화되는 것은 아니다(2026-12-02 "계좌 파일만 유지").
+ * 기록의 `encryption`은 DB가 정한다 — 목록은 환불 송금 대기만 'ECMA-376-Agile', 그 밖의 목록과 거래확정은 'none'.
+ */
 export async function recordEncryptedListExport(actorId: string, sheet: AdminListExportSheet, sha256: string): Promise<string> {
   const supabase = createServiceClient();
   const { data, error } = await supabase.rpc('service_record_encrypted_list_export', {

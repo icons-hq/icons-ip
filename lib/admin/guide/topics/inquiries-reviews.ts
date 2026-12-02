@@ -1,6 +1,5 @@
 import { INQUIRY_AUTO_CLOSE_DAYS } from '@/lib/inquiries';
 import { LOW_REVIEW_RATING_MAX } from '@/lib/reviews';
-import { EXPORT_PASSWORD_HINT } from '@/lib/admin/export-password';
 import { REPLY_TEMPLATE_REPLACE_CONFIRM, REPLY_TEMPLATE_REPLACE_HINT } from '@/lib/admin/inquiry-reply-templates';
 import { REVIEW_EVENT_TEMPLATE_REPLACE_CONFIRM } from '@/lib/review-events';
 import type { AdminGuideTopic } from '../types';
@@ -127,7 +126,7 @@ export const INQUIRIES_REVIEWS_TOPIC: AdminGuideTopic = {
           ],
         },
         {
-          text: `엑셀 다운로드에서 파일 암호를 두 번 입력하고 지금 조회 결과를 내려받습니다. ${EXPORT_PASSWORD_HINT}`,
+          text: '[엑셀 다운로드]를 누르면 지금 조회 결과를 비밀번호 없이 바로 내려받습니다.',
           detail: ['지금 적용한 검색 조건과 정렬 순서의 전체 결과를 최대 10,000건까지 담습니다. 현재 페이지나 선택한 리뷰만 내보내는 기능은 아닙니다. 조건을 고쳤다면 먼저 검색을 눌러 적용하세요.', '리뷰 본문·별점·사진 수·리뷰도움수·노출 상태·BEST·신고 수·답글 여부와 일반/한달사용·재구매 구분을 18열에 담습니다. 고객 연락처·회원번호·주문번호·사진 주소·답글 원문은 파일에 넣지 않습니다.', '파일을 만드는 동안 로그인·권한이나 조회 결과가 바뀌면 다운로드를 멈춥니다. 최신 결과를 조회한 뒤 다시 내려받으세요.'],
         },
         {
