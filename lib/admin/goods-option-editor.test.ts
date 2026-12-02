@@ -5,8 +5,9 @@ import {
   inheritRandomOptionLimits, predictGoodsOptionCodes, selectErpItemForGoodsOption, type GoodsOptionRow,
   emptyNewGoodsOptionStock, goodsOptionRowsForImport, goodsOptionStockMissing, shouldAutoFillErpSalePrice, GOODS_OPTION_STOCK_REQUIRED,
   goodsOptionGenerationLabel, goodsOptionGenerationNotice, goodsOptionGenerationSummary, goodsOptionPreviousSingleStock, goodsOptionRemovalNotice,
-  previewGoodsOptionGeneration, GOODS_OPTION_REMOVAL_NOTE, GOODS_OPTION_STOP_PANEL_TITLE,
+  previewGoodsOptionGeneration, GOODS_OPTION_REMOVAL_NOTE, GOODS_OPTION_SINGLE_ROW_NAME, GOODS_OPTION_STOP_PANEL_TITLE,
 } from './goods-option-editor';
+import { optionLabel } from '../goods-options';
 import { planGoodsOptionImport } from './goods-option-import';
 describe('goods option editing', () => {
   it('세 축을 조합하면서 같은 조합의 옵션 식별자·가격·재고를 보존한다', () => {
@@ -168,14 +169,26 @@ describe('옵션목록 선택·일괄수정·재고 합계', () => {
     /* 모두 빼려는 운영자에게는 옵션 없이 파는 방법을 화면에 적힌 이름('옵션 없음')으로 알린다. */
     expect(removeGoodsOptionRows(rows, new Set(rows.map(goodsOptionRowKey)))).toEqual({ ok: false, error: "옵션은 1개 이상 남아야 합니다. 옵션 없이 팔려면 위에서 '옵션 없음'을 골라주세요." });
     expect(removeGoodsOptionRows(rows, new Set())).toMatchObject({ ok: false });
-    expect(collapseGoodsOptionRows(rows)).toEqual([{ ...saved, attributes: {} }]);
+    expect(collapseGoodsOptionRows(rows)).toEqual([{ ...saved, name: GOODS_OPTION_SINGLE_ROW_NAME, attributes: {} }]);
+  });
+
+  /* 2026-12-02: 옵션을 만들었다가 '옵션 없음'으로 되돌린 상품에 첫 옵션 이름('이연')이 남아, 어드민은 옵션 없음인데
+     고객 상품 화면·장바구니·주문 내역에는 '이연'이 보였다. 옵션 없음 화면에는 이름 칸이 없어 운영자가 고칠 수도 없었다. */
+  it('옵션 없음으로 바꾸면 첫 옵션 이름도 지워 고객 화면에 옵션이 보이지 않는다', () => {
+    const [collapsed] = collapseGoodsOptionRows([saved, fresh]);
+    expect(collapsed).toMatchObject({ id: saved.id, code: saved.code, stockQty: saved.stockQty, name: GOODS_OPTION_SINGLE_ROW_NAME, attributes: {} });
+    expect(isSingleGoodsOption([collapsed])).toBe(true);
+    /* 고객 화면은 하나뿐인 '기본 옵션'의 옵션 줄을 숨긴다. 남은 이름이 그대로였다면 옵션 줄이 보였다. */
+    const asCustomerOption = (row: GoodsOptionRow) => ({ id: row.id ?? 'new', name: row.name, code: row.code, attributes: row.attributes, price: 0, stockQty: row.stockQty, isDefault: true });
+    expect(optionLabel(asCustomerOption(collapsed) as Parameters<typeof optionLabel>[0], 1)).toBeNull();
+    expect(optionLabel(asCustomerOption({ ...saved, attributes: {} }) as Parameters<typeof optionLabel>[0], 1)).toBe(saved.name);
   });
 
   /* 2026-10-07 리뷰: 옵션 미사용 화면에는 옵션목록의 사용여부 칸이 없어, 중지된 첫 옵션을 남기면 되돌릴 수 없었다. */
   it('옵션 없음으로 바꾸면 남는 첫 옵션을 사용으로 바꾸고, 확인 문구에 그 사실과 빠지는 옵션의 수·이름을 적는다', () => {
-    expect(collapseGoodsOptionRows([stopped, saved])).toEqual([{ ...stopped, attributes: {}, isActive: true }]);
+    expect(collapseGoodsOptionRows([stopped, saved])).toEqual([{ ...stopped, name: GOODS_OPTION_SINGLE_ROW_NAME, attributes: {}, isActive: true }]);
     const stoppedNotice = goodsOptionCollapseNotice([stopped, saved, fresh]);
-    expect(stoppedNotice).toContain("'옵션 없음'으로 바꾸면 첫 옵션(노랑)만 옵션값 없이 남습니다.");
+    expect(stoppedNotice).toContain("'옵션 없음'으로 바꾸면 첫 옵션(노랑)의 재고수량·옵션 자동코드·ERP 정보만 남습니다. 옵션 이름과 옵션값은 지워져 고객 화면에 옵션이 보이지 않습니다.");
     expect(stoppedNotice).toContain('첫 옵션은 사용 중지 상태라 사용으로 바꿉니다. 판매를 멈추려면 추가 설정의 판매상태를 판매중지로 바꿔주세요.');
     expect(stoppedNotice).toContain('나머지 옵션 2개(빨강, 파랑)는 목록에서 빠지고 재고 입력도 사라집니다.');
     /* 저장된 옵션이 빠지면 상품을 저장할 때 일어나는 일(사용 중지로 남거나 지워짐)까지 말한다. */
