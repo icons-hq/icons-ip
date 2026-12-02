@@ -57,6 +57,7 @@ export const PG_CRON_JOB_LABELS: Readonly<Record<string, string>> = {
   'monthly-grade-coupons': '등급 쿠폰 월 발급',
   'member-email-change-retention': '이메일 변경 인증 기록 정리',
   'goods-provider-cancellation-sweep': '결제사 취소 판정 대기 처리',
+  'reconcile-expired-prepared-cancellations': '결제 전 주문 취소 자동 마무리',
   'purge-virtual-account-refund-accounts': '가상계좌 환불 계좌 보관 기간 정리',
   'system-job-records-maintenance': '자동 작업 기록 정리',
   'auth-mail-abuse-retention': '가입·재설정 요청 기록 정리',

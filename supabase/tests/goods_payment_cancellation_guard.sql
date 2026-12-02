@@ -1028,4 +1028,81 @@ select 1 / case when (
   where id = 'goods-prepared-reconcile-good'
 ) then 1 else 0 end as assert_expired_prepared_recovery_audits_and_restores_once;
 
+-- 20261202130000: 운영자가 결제창 유효시간 안에 승인해 processing에 멈춘 고객 취소를 1분 작업이 마무리한다.
+-- 2091 만료 → 완료, 2092 아직 유효 → 그대로, 2093 운영자가 낸 요청 → 대상 아님, 2094 스냅숏 불일치 → 실패로 세고 다음 건 계속.
+select 1 / case when not has_function_privilege('anon','private.reconcile_expired_prepared_cancellations(integer)','execute')
+  and not has_function_privilege('authenticated','private.reconcile_expired_prepared_cancellations(integer)','execute')
+  and not has_function_privilege('service_role','private.reconcile_expired_prepared_cancellations(integer)','execute')
+  and (select count(*)=1 from cron.job where jobname='reconcile-expired-prepared-cancellations' and schedule='* * * * *')
+  then 1 else 0 end as assert_prepared_cancellation_sweep_sealed_and_scheduled;
+
+insert into public.orders (id, user_id, status, total, shipping_fee, expires_at, checkout_key)
+select ('20000000-0000-4000-8000-00000000' || n)::uuid, '00000000-0000-4000-8000-000000002071', 'pending', 31000, 3000,
+  pg_catalog.now() + interval '15 minutes', ('10000000-0000-4000-8000-00000000' || n)::uuid
+from unnest(array['2091','2092','2093','2094']) n;
+
+insert into public.order_items (order_id, good_id, qty, unit_price, good_name_snapshot, good_ip_id_snapshot, variant_id)
+select ('20000000-0000-4000-8000-00000000' || n)::uuid, 'goods-prepared-reconcile-good', 1, 28000,
+  'prepared 만료 취소 정합화 상품', 'goods-payment-cancel-guard-ip',
+  (select id from public.goods_variants where good_id='goods-prepared-reconcile-good' and is_default)
+from unnest(array['2091','2092','2093','2094']) n;
+
+insert into public.payment_attempts (id, provider, user_id, purpose, ref_id, amount, currency, state,
+  idempotency_key, provider_order_id, provider_product_code, expires_at, claim_token, claim_expires_at)
+select ('30000000-0000-4000-8000-00000000' || n)::uuid, 'toss', '00000000-0000-4000-8000-000000002071', 'order',
+  ('20000000-0000-4000-8000-00000000' || n)::uuid, 31000, 'KRW', 'prepared',
+  'prepared-sweep:' || n, 'O-PREPARED-SWEEP-' || n, 'P-PREPARED-SWEEP-' || n,
+  case when n = '2092' then pg_catalog.now() + interval '5 minutes' else pg_catalog.now() - interval '5 minutes' end, null, null
+from unnest(array['2091','2092','2093','2094']) n;
+
+insert into public.order_cancellation_requests (id, order_id, requested_by, reason, reason_type, status, decided_by, decided_at, provider_started_at)
+select ('60000000-0000-4000-8000-00000000' || n)::uuid, ('20000000-0000-4000-8000-00000000' || n)::uuid,
+  case when n = '2093' then '00000000-0000-4000-8000-000000002072'::uuid else '00000000-0000-4000-8000-000000002071'::uuid end,
+  '결제창 유효시간 안에 승인된 취소', 'change_of_mind', 'processing',
+  '00000000-0000-4000-8000-000000002072', pg_catalog.now(), pg_catalog.now()
+from unnest(array['2091','2092','2093','2094']) n;
+
+insert into public.order_cancellation_claims (order_id, requested_by, previous_status)
+select ('20000000-0000-4000-8000-00000000' || n)::uuid, '00000000-0000-4000-8000-000000002071', 'pending'
+from unnest(array['2091','2092','2093','2094']) n;
+
+update public.order_items set unit_price = 27000 where order_id = '20000000-0000-4000-8000-000000002094';
+
+create temporary table prepared_sweep_result on commit drop as
+select private.reconcile_expired_prepared_cancellations(50) as result;
+
+select 1 / case when (
+  select request.status = 'completed' and order_record.status = 'canceled' and attempt.state = 'canceled'
+  from public.order_cancellation_requests request
+  join public.orders order_record on order_record.id = request.order_id
+  join public.payment_attempts attempt on attempt.purpose = 'order' and attempt.ref_id = order_record.id
+  where request.id = '60000000-0000-4000-8000-000000002091'
+) then 1 else 0 end as assert_sweep_completes_expired_prepared_cancel;
+
+select 1 / case when (
+  select bool_and(request.status = 'processing' and order_record.status = 'pending' and attempt.state = 'prepared')
+  from public.order_cancellation_requests request
+  join public.orders order_record on order_record.id = request.order_id
+  join public.payment_attempts attempt on attempt.purpose = 'order' and attempt.ref_id = order_record.id
+  where request.id in ('60000000-0000-4000-8000-000000002092','60000000-0000-4000-8000-000000002093','60000000-0000-4000-8000-000000002094')
+) then 1 else 0 end as assert_sweep_leaves_unexpired_staff_and_mismatched;
+
+select 1 / case when (select (result->'failedRefs') ? '60000000-0000-4000-8000-000000002094'
+    and not ((result->'failedRefs') ? '60000000-0000-4000-8000-000000002093')
+    and (result->>'completed')::integer >= 1
+  from prepared_sweep_result) then 1 else 0 end as assert_sweep_counts_failures_and_skips_staff_requests;
+
+select 1 / case when exists (
+  select 1 from public.audit_log
+  where action = 'system.order.prepared_goods_cancellation_completed'
+    and target = 'order:20000000-0000-4000-8000-000000002091'
+    and diff->>'actor' = 'system'
+) then 1 else 0 end as assert_sweep_audits_as_system;
+
+-- 다시 돌려도 이미 닫은 건은 대상이 아니다.
+select 1 / case when not ((private.reconcile_expired_prepared_cancellations(50)->'failedRefs') ? '60000000-0000-4000-8000-000000002091')
+  and (select count(*)=1 from public.audit_log where action='system.order.prepared_goods_cancellation_completed'
+         and target='order:20000000-0000-4000-8000-000000002091')
+  then 1 else 0 end as assert_sweep_is_idempotent;
+
 rollback;
