@@ -4,6 +4,8 @@ begin;
 -- 본인 행 RLS와 열 권한(update residence_country_code, 2026-11-27)은 이미 있어 쓰기 권한은 넓히지 않는다.
 --
 -- 1. 가입을 마친 회원의 거주 국가가 바뀌면 같은 트랜잭션에서 감사 기록을 남긴다(누가·이전 값·새 값).
+--    audit_log.actor_id는 profiles에 NO ACTION FK라 회원 행위를 실으면 계정 행 정리를 막는다 — 회원은 diff의 actorId에 싣는다
+--    (inquiry.satisfaction.changed와 같은 방식). 담당자가 SQL로 바꾸면 actorId가 비어 있다.
 --    해외 신분증 경로의 국내 회원 판정(private.overseas_domestic_member)이 이 값을 읽기 때문이다.
 --    가입 중 처음 고르는 값과 탈퇴 익명화가 값을 비우는 쓰기는 남기지 않는다.
 -- 2. 국내 회원 판정 중 인증 번호(+82) 몫을 따로 둔다. my_overseas_adult_request가 이를 domesticByPhone으로 돌려주어,
@@ -14,8 +16,8 @@ create function private.record_member_residence_country_change() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
   insert into public.audit_log(actor_id, action, target, diff)
-  values ((select auth.uid()), 'member.residence_country_changed', 'profile:' || new.id::text,
-    jsonb_build_object('from', old.residence_country_code, 'to', new.residence_country_code));
+  values (null, 'member.residence_country_changed', 'profile:' || new.id::text,
+    jsonb_build_object('actorId', (select auth.uid()), 'from', old.residence_country_code, 'to', new.residence_country_code));
   return null;
 end $$;
 revoke all on function private.record_member_residence_country_change() from public, anon, authenticated, service_role;

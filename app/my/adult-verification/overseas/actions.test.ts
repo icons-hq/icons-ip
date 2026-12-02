@@ -44,6 +44,7 @@ describe('readOwnOverseasRequest', () => {
     ['+82 번호를 인증한 회원', { domesticMember: true, domesticByPhone: true }],
     ['DB가 번호 몫을 주지 않은 응답', { domesticMember: true }],
     ['국내 인증이 이미 유효한 회원', { domesticVerified: true, domesticMember: true, domesticByPhone: false }],
+    ['해외 승인을 이미 받은 회원', { domesticMember: true, domesticByPhone: false, request: { id: 'r', number: 1, state: 'closed', outcome: 'approved', expiresAt: '2026-12-01T00:00:00.000Z', validUntil: '2027-12-01T00:00:00.000Z' } }],
     ['해외 회원', { domesticMember: false, domesticByPhone: false }],
   ])('%s에게는 거주 국가 변경을 권하지 않는다', async (_label, fields) => {
     mocks.rpc.mockResolvedValue({ data: { ...base, ...fields }, error: null });

@@ -268,11 +268,13 @@ function KakaoChannelSection({ isConfigured, view }: { isConfigured: boolean; vi
 }
 
 /* 거주 국가·지역(2026-12-02). 해외 신분증 성인 인증의 국내 회원 판정이 이 값을 읽는다 — 성인 인증 화면이
-   거주 국가만으로 막힌 회원을 이 칸(#residence-country)으로 보낸다. 고른 값은 저장해야 반영된다. */
+   거주 국가만으로 막힌 회원을 이 칸(#residence-country)으로 보낸다. 고른 값은 저장해야 반영된다. 저장하면 서버가 화면을
+   다시 그려 initialCountry가 새 값이 되므로, 저장된 값과 같으면 버튼을 잠그고 다른 값을 고르면 지난 결과 문구를 내린다. */
 function ResidenceCountryForm({ initialCountry, isConfigured }: { initialCountry: string; isConfigured: boolean }) {
   const [state, action, pending] = useActionState(updateResidenceCountryAction, emptyState);
   const [country, setCountry] = useState(initialCountry);
   const fieldError = state.errors?.residenceCountry;
+  const unchanged = country === initialCountry;
 
   return (
     <form action={action} aria-labelledby="settings-residence-heading" className="wc-mypage__form" id={RESIDENCE_COUNTRY_SECTION_ID}>
@@ -290,9 +292,9 @@ function ResidenceCountryForm({ initialCountry, isConfigured }: { initialCountry
           <p className="wc-auth__error" id="settings-residence-country-error" role="alert">{fieldError}</p>
         ) : null}
         {state.errors?.form ? <div className="wc-auth__alert" role="alert">{state.errors.form}</div> : null}
-        {!pending && state.message ? <div className="wc-auth__status" role="status">{state.message}</div> : null}
+        {!pending && unchanged && state.message ? <div className="wc-auth__status" role="status">{state.message}</div> : null}
       </div>
-      <WcButton className="settings-residence-submit" disabled={!isConfigured || pending || !country} type="submit" variant="primary">
+      <WcButton className="settings-residence-submit" disabled={!isConfigured || pending || !country || unchanged} type="submit" variant="primary">
         {pending ? '저장 중' : '거주 국가 저장'}
       </WcButton>
     </form>

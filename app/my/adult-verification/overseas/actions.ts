@@ -11,8 +11,9 @@ export async function readOwnOverseasRequest(): Promise<OverseasRequestStatus | 
   return {
     // 국내 인증이 이미 유효하면 'domestic', 거주 국가가 한국이거나 인증한 번호가 +82면 'domestic_member'(휴대폰 본인확인으로 안내)다.
     intakeStatus: data.domesticVerified ? 'domestic' : data.domesticMember ? 'domestic_member' : data.intakeStatus,
-    // 번호(+82)가 아니라 거주 국가만으로 국내 회원이면 거주 국가를 바꿔 해외 신분증으로 신청할 수 있다. DB가 이 값을 주지 않으면 안내하지 않는다.
-    residenceChangeOpens: !data.domesticVerified && data.domesticMember === true && data.domesticByPhone === false,
+    // 번호(+82)가 아니라 거주 국가만으로 국내 회원이면 거주 국가를 바꿔 해외 신분증으로 신청할 수 있다. 이미 받은 해외 승인이
+    // 있으면 새로 신청할 일이 없다. DB가 이 값을 주지 않으면 안내하지 않는다.
+    residenceChangeOpens: !data.domesticVerified && data.domesticMember === true && data.domesticByPhone === false && !data.request?.validUntil,
     request: data.request ?? null,
     checkedAt: new Date().toISOString(),
   };

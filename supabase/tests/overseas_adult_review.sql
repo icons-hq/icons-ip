@@ -307,7 +307,7 @@ select pg_temp.assert(not (public.my_overseas_adult_request()->>'domesticMember'
 update public.profiles set residence_country_code='CN' where id=pg_temp.uid(4);
 reset role;
 select pg_temp.assert((select count(*)=1 from public.audit_log where action='member.residence_country_changed' and target='profile:'||pg_temp.uid(4)
-  and actor_id=pg_temp.uid(4) and diff=jsonb_build_object('from','KR','to','CN')),'the change is recorded once with the member and both values');
+  and actor_id is null and diff=jsonb_build_object('actorId',pg_temp.uid(4),'from','KR','to','CN')),'the change is recorded once with the member and both values, without an account foreign key');
 select pg_temp.actor(5);
 set local role authenticated;
 select pg_temp.assert((public.my_overseas_adult_request()->>'domesticByPhone')::boolean,'a +82 number is domestic by phone');

@@ -394,7 +394,8 @@ describe('Settings residence country', () => {
     expect(form).toContain('대한민국');
     expect(form).toContain('id="settings-residence-country"');
     expect(html).toContain('거주 국가 저장');
-    expect(html).not.toContain('settings-residence-submit" disabled=""');
+    /* 저장된 값 그대로면 저장할 것이 없다 — 다른 국가를 고르면 열린다(브라우저 QA). */
+    expect(html).toContain('settings-residence-submit" disabled=""');
   });
 
   it('asks for a choice when nothing was recorded at signup', () => {
