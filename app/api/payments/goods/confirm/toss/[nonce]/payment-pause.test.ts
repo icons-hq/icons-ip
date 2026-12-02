@@ -71,7 +71,8 @@ describe('결제 일시정지 중의 토스 승인 콜백', () => {
     expect(rpc.mock.calls.map(([name]) => name)).toEqual(['claim_goods_payment_attempt']);
     expect(onApproved).not.toHaveBeenCalled();
     expect(response.status).toBe(303);
-    expect(response.headers.get('location')).toBe('/orders?payment=failed');
+    /* 승인하지 않은 결제는 결제사가 만료시켜 자동 취소된다 — 실패가 아니라 그 사실을 안내한다(20261202140000). */
+    expect(response.headers.get('location')).toBe('/orders?payment=closed');
   });
 
   it('같은 콜백이 다시 와도 결제사를 부르지 않는다', async () => {
@@ -79,7 +80,7 @@ describe('결제 일시정지 중의 토스 승인 콜백', () => {
     await call();
     const again = await call();
     expect(gateway.confirm).not.toHaveBeenCalled();
-    expect(again.headers.get('location')).toBe('/orders?payment=failed');
+    expect(again.headers.get('location')).toBe('/orders?payment=closed');
   });
 
   /* 대조군: 정지가 아니면 같은 조립이 결제사 승인을 부르고 DB 확정까지 간다 — 위 0회가 조립 문제로 생긴 것이 아님을 보인다. */

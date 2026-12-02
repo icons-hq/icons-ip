@@ -50,6 +50,8 @@ const operators = [
   sql('admin_operator_directory'),
   sql('readable_order_numbers'),
   sql('order_number_time'),
+  // 닫힌 주문 시도의 결제 마무리(닫힌 결제창 결제·닫힌 뒤 승인 자동 환불, 20261202140000).
+  sql('closed_attempt_payments'),
   // 결제 전 주문 내용 확인·구매 조건 동의 기록(PAY-015): service_role 멱등 기록·제한 굿즈 스냅샷·운영자 읽기.
   sql('order_purchase_acknowledgement'),
   // 자동 거래확정을 켜기 전 미리 읽기(migration 20261127100000): 조회는 아무것도 쓰지 않고, 말한 건수·적립금이 실제 자동 확정 결과와 같다. 정책 저장은 근거·확인 체크 없이 된다.

@@ -11,6 +11,11 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   availabilityProvider: undefined as string | undefined,
   checkoutProvider: undefined as string | undefined,
+  note: vi.fn(),
+}));
+vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }));
+vi.mock('@/lib/payments/goods-closed-attempt-payments.server', () => ({
+  createClosedAttemptPaymentRepository: () => ({ note: mocks.note }),
 }));
 
 vi.mock('@/lib/payments/goods-checkout-availability', () => ({
@@ -67,6 +72,34 @@ describe('GET /api/payments/goods/confirm/toss/[nonce]', () => {
     mocks.checkoutProvider = undefined;
     mocks.confirm.mockReset();
     mocks.confirm.mockResolvedValue(outcome('approved'));
+    mocks.note.mockReset();
+    mocks.note.mockResolvedValue('detected');
+  });
+
+  it('이미 닫힌 시도의 결제창에서 돌아오면 승인하지 않은 채 닫힌 결제창 안내로 보내고 관측을 남긴다(20261202140000)', async () => {
+    mocks.confirm.mockResolvedValue({ ...outcome('canceled'), orderId: '40000000-0000-4000-8000-000000000388', closedBeforeReturn: true });
+    const result = await callGet();
+    expect(result.status).toBe(303);
+    expect(result.headers.get('location')).toBe('/orders?payment=closed');
+    expect(mocks.note).toHaveBeenCalledWith({ attemptId: '30000000-0000-4000-8000-000000000388', paymentKey: PAYMENT_KEY, detectedVia: 'callback' });
+  });
+
+  it('관측 기록이 실패해도 고객 안내는 같다', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.confirm.mockResolvedValue({ ...outcome('canceled'), closedBeforeReturn: true });
+    mocks.note.mockRejectedValue(new Error('db'));
+    const result = await callGet();
+    expect(result.headers.get('location')).toBe('/orders?payment=closed');
+    error.mockRestore();
+  });
+
+  it('이번 콜백에서 거절·취소된 결제(닫힌 시도가 아님)는 관측을 남기지 않고 실패 안내다', async () => {
+    for (const value of ['declined', 'canceled'] as const) {
+      mocks.confirm.mockResolvedValue(outcome(value));
+      const result = await callGet();
+      expect(result.headers.get('location')).toBe('/orders?payment=failed');
+    }
+    expect(mocks.note).not.toHaveBeenCalled();
   });
 
   it('라우트 실행 예산을 maxDuration 60초로 명시한다(시한 도달 25s + 조회 8s ≤ 33s, 또는 즉시 409 + 대기 1s + 재요청 25s + 조회 8s ≈ 34s, + DB)', () => {

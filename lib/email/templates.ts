@@ -651,6 +651,44 @@ export function renderDepositReversalCanceledEmail(input: DepositReversalCancele
   return { subject, text, html };
 }
 
+export interface ClosedAttemptRefundEmailInput {
+  orderId: string;
+  orderNumber?: string | null;
+  amount: number;
+  orderUrl: string;
+}
+
+/**
+ * 이미 닫힌 주문(재주문으로 닫힘·결제 가능 시간 만료 등)에 결제가 승인돼 시스템이 전액 취소했다는 안내(20261202140000). 주문은 다시
+ * 열지 않는다 — 상품이 필요하면 새로 주문한다. 결제수단 정보는 싣지 않는다(메일은 다른 사람이 볼 수 있다).
+ */
+export function renderClosedAttemptRefundEmail(input: ClosedAttemptRefundEmailInput): RenderedEmail {
+  const reference = orderReferenceLabel(input.orderId, input.orderNumber);
+  const subject = `[엑스스퀘어] 이미 닫힌 주문의 결제를 자동으로 취소했어요 (주문번호 ${reference})`;
+  const notices = [
+    `이 주문은 결제 전에 이미 닫혀 있었는데 ${krw(input.amount)} 결제가 승인돼, 결제를 전액 취소했어요.`,
+    '카드·페이 결제는 결제사에서 바로 취소되고, 결제수단에 따라 돌려받기까지 며칠 걸릴 수 있어요.',
+    '주문은 다시 열리지 않아요. 상품이 필요하면 새로 주문해 주세요.',
+  ];
+  const text = textBlock([
+    '엑스스퀘어에서 이미 닫힌 주문의 결제를 자동으로 취소했어요.',
+    '',
+    `주문번호: ${reference}`,
+    '',
+    '[안내]',
+    ...notices.map((line) => `- ${line}`),
+    '',
+    `주문 상세: ${input.orderUrl}`,
+  ]);
+  const html = htmlDocument(reference, [
+    htmlHeading('이미 닫힌 주문의 결제를 자동으로 취소했어요'),
+    htmlSectionTitle('안내'),
+    ...notices.map((line) => htmlParagraph(line)),
+    htmlButton(input.orderUrl, '주문 상세 보기'),
+  ].join(''));
+  return { subject, text, html };
+}
+
 export interface RefundAccountRequestEmailInput {
   orderId: string;
   orderNumber?: string | null;

@@ -5,7 +5,9 @@ import {
 } from '@/lib/payments/goods-checkout';
 import { goodsPaymentConfirmationAvailable } from '@/lib/payments/goods-checkout-availability';
 import { createRuntimeGoodsPaymentCheckout } from '@/lib/payments/goods-checkout.runtime.server';
+import { createClosedAttemptPaymentRepository } from '@/lib/payments/goods-closed-attempt-payments.server';
 import { orderCompleteHref } from '@/lib/routes';
+import { createServiceClient } from '@/lib/supabase/service';
 import {
   TossCallbackInvalidError,
   parseTossSuccessCallback,
@@ -30,10 +32,17 @@ export const maxDuration = 60;
 interface TossGoodsPaymentConfirmHandlerDependencies {
   readonly confirmationAvailable: () => boolean;
   readonly createCheckout: () => GoodsPaymentCheckout;
+  /**
+   * 닫힌 결제창 결제의 관측을 남긴다(20261202140000). 승인하지 않은 결제는 토스가 10분 뒤 만료시키고, 만료 웹훅·10분 주기 재확인이
+   * '청구 없음'(혹은 뜻밖의 승인이면 자동 전액 취소)으로 닫는다. 실패해도 고객 안내는 바뀌지 않는다(재확인 경로가 없을 뿐이다).
+   */
+  readonly noteClosedAttemptReturn?: (input: { readonly attemptId: string; readonly paymentKey: string | null }) => Promise<unknown>;
 }
 
 /* 승인되면 그 주문의 완료 화면으로 보낸다(D12). 주문은 쿼리가 아니라 결제 시도 원장에서 나온다. */
-function redirectForOutcome(outcome: string, orderId?: string) {
+function redirectForOutcome(outcome: string, orderId?: string, closedBeforeReturn?: boolean) {
+  /* 이미 닫힌 주문의 결제창에서 결제하고 돌아왔다 — 승인하지 않았고 결제사가 자동으로 취소한다. 실패와 다른 안내를 보인다. */
+  if (closedBeforeReturn) return '/orders?payment=closed';
   /* 입금 대기는 실패가 아니다 — 같은 완료 화면이 입금 안내를 보인다(ADR-0049). */
   if (outcome === 'approved' || outcome === 'awaiting_deposit') return orderId ? orderCompleteHref(orderId) : '/orders?payment=approved';
   if (outcome === 'unknown' || outcome === 'needs_review') return '/orders?payment=checking';
@@ -48,6 +57,7 @@ function redirectForOutcome(outcome: string, orderId?: string) {
 export function createTossGoodsPaymentConfirmHandler({
   confirmationAvailable,
   createCheckout,
+  noteClosedAttemptReturn,
 }: TossGoodsPaymentConfirmHandlerDependencies) {
   return async function handleTossGoodsPaymentConfirm(
     request: Request,
@@ -72,7 +82,15 @@ export function createTossGoodsPaymentConfirmHandler({
 
     try {
       const outcome = await createCheckout().confirm(callback);
-      return tossCallbackRedirect(redirectForOutcome(outcome.outcome, outcome.orderId));
+      if (outcome.closedBeforeReturn && noteClosedAttemptReturn) {
+        const paymentKey = typeof callback.providerPayload.paymentKey === 'string' ? callback.providerPayload.paymentKey : null;
+        try {
+          await noteClosedAttemptReturn({ attemptId: outcome.attemptId, paymentKey });
+        } catch {
+          console.error(`[payments/goods] closed attempt return note failed (attempt:${outcome.attemptId})`);
+        }
+      }
+      return tossCallbackRedirect(redirectForOutcome(outcome.outcome, outcome.orderId, outcome.closedBeforeReturn));
     } catch (error) {
       if (error instanceof GoodsPaymentConfirmationInProgressError) {
         return tossCallbackRedirect('/orders?payment=checking');
@@ -88,4 +106,6 @@ export function createTossGoodsPaymentConfirmHandler({
 export const GET = createTossGoodsPaymentConfirmHandler({
   confirmationAvailable: () => goodsPaymentConfirmationAvailable('toss'),
   createCheckout: () => createRuntimeGoodsPaymentCheckout('toss'),
+  noteClosedAttemptReturn: ({ attemptId, paymentKey }) => createClosedAttemptPaymentRepository(createServiceClient())
+    .note({ attemptId, paymentKey, detectedVia: 'callback' }),
 });

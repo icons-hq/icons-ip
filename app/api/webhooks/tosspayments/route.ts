@@ -15,6 +15,8 @@ import type {
   OpenDepositReversal,
 } from '@/lib/payments/goods-deposit-reversal.server';
 import { createRuntimeDepositReversal, loadOpenDepositReversal } from '@/lib/payments/goods-deposit-reversal.runtime.server';
+import { createClosedAttemptPaymentRepository } from '@/lib/payments/goods-closed-attempt-payments.server';
+import { resolveClosedAttemptPaymentAfterResponse } from '@/lib/payments/goods-closed-attempt-payments.runtime.server';
 import { loadGoodsPaymentKeyHint } from '@/lib/payments/goods-payment-key-hint.server';
 import { getPaymentGateway, paymentProviderConfigured } from '@/lib/payments/runtime-gateway';
 import { createRuntimeAttemptPaymentGateway } from '@/lib/subscriptions/payment-dispatch.server';
@@ -103,6 +105,15 @@ interface TossWebhookHandlerDependencies {
    * 본문에 결제 키가 없을 때(가상계좌 입금 통보 DEPOSIT_CALLBACK 등) 재정합 조회 힌트로 쓸 저장된 결제 키. 없으면 orderId 조회다.
    */
   readonly loadPaymentKeyHint?: (attemptId: string) => Promise<string | undefined>;
+  /**
+   * 결제 없이 닫힌(declined·canceled) 굿즈 시도의 결제 마무리(20261202140000). DONE 웹훅은 관측을 남기고(note), 그 밖의 상태
+   * 웹훅은 이미 남은 관측(닫힌 결제창 결제)이 있을 때만 처리한다. 처리(resolveAfterResponse — 조회·전액 취소·재조회)는 응답 뒤에
+   * 돈다. 관측 기록 실패는 throw(5xx로 재전송을 받는다).
+   */
+  readonly closedAttemptPayments?: {
+    readonly note: (input: { readonly attemptId: string; readonly paymentKey: string | null; readonly detectedVia: 'webhook' }) => Promise<string>;
+    readonly resolveAfterResponse: (attemptId: string) => void;
+  };
   readonly createCaseRefFallback?: () => string;
 }
 
@@ -132,6 +143,7 @@ export function createTossWebhookHandler({
   checkProviderCancellation,
   depositReversal,
   loadPaymentKeyHint,
+  closedAttemptPayments,
   createCaseRefFallback = randomUUID,
 }: TossWebhookHandlerDependencies) {
   return async function handleTossWebhook(request: Request) {
@@ -226,14 +238,37 @@ export function createTossWebhookHandler({
       }
       return acknowledged();
     }
-    if (
-      attempt.purpose === 'order'
-      && (attempt.state === 'declined' || attempt.state === 'canceled')
-      && parsed.providerStatusHint === 'DONE'
-    ) {
-      // 결제 없이 닫힌 시도에 입금·승인 웹훅이 왔다. 가상계좌는 반납(CANCELED)·기한 만료가 확인될 때만 닫으므로 일어나지 않아야
-      // 하지만, 일어났다면 돈이 들어왔는데 주문이 없는 것이다 — 관측되게 남긴다(본문은 판정 근거가 아니라 원장은 그대로).
-      console.error(`[webhooks/tosspayments] DONE webhook for a closed goods attempt (attempt:${attempt.id}, state:${attempt.state})`);
+    if (attempt.purpose === 'order' && (attempt.state === 'declined' || attempt.state === 'canceled')) {
+      /*
+       * 결제 없이 닫힌 시도의 웹훅. 원장(시도·주문)은 그대로 두고 결제만 마무리한다 — 본문은 판정 근거가 아니다.
+       *  - DONE: 돈이 들어왔는데 주문이 없을 수 있다. 관측을 남기고 응답 뒤에 조회 → 우리 상점·주문·금액이 맞는 승인이면 전액 취소 →
+       *    재조회로 확인한다. 위조된 DONE은 조회 한 번을 부를 뿐이다. 관측 기록이 실패하면 5xx로 재전송을 받는다.
+       *  - 그 밖(EXPIRED·ABORTED·CANCELED): 닫힌 결제창 결제로 남은 관측이 있으면 응답 뒤에 마무리한다('청구 없음' 확인). 없으면
+       *    처리할 것이 없다(버려진 결제창의 만료 웹훅).
+       * 응답 뒤 처리가 끝나지 못해도 관측은 남아 10분 주기 결제 재확인이 다시 처리한다.
+       */
+      if (closedAttemptPayments) {
+        if (parsed.providerStatusHint === 'DONE') {
+          try {
+            await closedAttemptPayments.note({
+              attemptId: attempt.id,
+              paymentKey: parsed.providerPaymentKeyHint ?? null,
+              detectedVia: 'webhook',
+            });
+          } catch {
+            return Response.json({ error: 'closed_attempt_payment_note_failed' }, { status: 500 });
+          }
+          console.warn(`[webhooks/tosspayments] DONE webhook for a closed goods attempt (attempt:${attempt.id}, state:${attempt.state})`);
+        }
+        try {
+          closedAttemptPayments.resolveAfterResponse(attempt.id);
+        } catch {
+          console.error(`[webhooks/tosspayments] closed attempt payment scheduling failed (attempt:${attempt.id})`);
+        }
+      } else if (parsed.providerStatusHint === 'DONE') {
+        console.error(`[webhooks/tosspayments] DONE webhook for a closed goods attempt (attempt:${attempt.id}, state:${attempt.state})`);
+      }
+      return acknowledged();
     }
     // prepared는 TTL 스윕 소관이고, 종결 상태는 웹훅이 건드릴 수 없다(멱등).
     if (!RECONCILABLE_STATES.has(attempt.state)) return acknowledged();
@@ -364,4 +399,8 @@ export const POST = createTossWebhookHandler({
       .settleDepositReversal({ attemptId, caseRef, reversal, mode: 'webhook' }),
   },
   loadPaymentKeyHint: loadGoodsPaymentKeyHint,
+  closedAttemptPayments: {
+    note: (input) => createClosedAttemptPaymentRepository(createServiceClient()).note(input),
+    resolveAfterResponse: resolveClosedAttemptPaymentAfterResponse,
+  },
 });
