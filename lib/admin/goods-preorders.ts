@@ -368,10 +368,14 @@ export function parseAdminGoodsPreorders(value: unknown): AdminGoodsPreorder[] |
       || !['active', 'stopped'].includes(String(row.state)) || !integer(row.revision, 1) || typeof row.selected !== 'boolean'
       || !integer(row.reservedQty) || !integer(row.allocatedQty) || !timestamp(row.createdAt)
       || (row.activatedAt !== null && !timestamp(row.activatedAt)) || (row.stoppedAt !== null && !timestamp(row.stoppedAt))) return null;
-    const input = parseGoodsPreorderInput({ state: 'active', capacityQty: row.capacityQty,
+    /* 저장한 예약 물량은 재고수량을 따라 0까지, 받은 예약보다 작게도 내려간다(20261202200000). 새로 저장하는 값만 1 이상이라
+       입력 검사(parseGoodsPreorderInput)는 0을 1로 바꿔 지나고 0을 되돌린다. 남은 수량은 DB처럼 0 아래로 내려가지 않는다. */
+    const zeroCapacity = row.capacityQty === 0;
+    const parsed = parseGoodsPreorderInput({ state: 'active', capacityQty: zeroCapacity ? 1 : row.capacityQty,
       startsAt: row.startsAt, endsAt: row.endsAt, expectedShipDate: row.expectedShipDate, approvalReference: row.approvalReference });
+    const input = parsed && zeroCapacity ? { ...parsed, capacityQty: 0 } : parsed;
     if (!input || (input.capacityQty === null ? row.remainingQty !== null : !integer(row.remainingQty)
-      || row.remainingQty !== input.capacityQty - row.reservedQty - row.allocatedQty)
+      || row.remainingQty !== Math.max(0, input.capacityQty - row.reservedQty - row.allocatedQty))
       || row.activatedAt === null || (row.state === 'stopped' && row.stoppedAt === null)) return null;
     result.push({ ...input, state: row.state as GoodsPreorderState, id: row.id, variantId: row.variantId, goodId: row.goodId,
       revision: row.revision, selected: row.selected, remainingQty: row.remainingQty as number | null,

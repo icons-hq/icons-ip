@@ -1,9 +1,9 @@
 \set ON_ERROR_STOP on
 -- Prepend supabase/tests/helpers/goods_kc_fixture.sql in the same psql session.
 -- 예약판매 중인 옵션의 재고수량을 운영자가 고치면 재고수량을 따라가던 예약 물량도 함께 바뀐다(20261202200000, 2026-12-02 MD 문의).
--- 상품 목록·옵션별 재고 창(admin_adjust_stock)과 상품 편집 옵션 저장(save_goods_options) 두 경로, 이미 받은 예약 아래로는
--- 줄지 않음과 다시 늘리기, 예약 물량 0, 같은 조정 재요청, 재고 0으로 두고 물량만 넣은 예약(입고 때 재고를 더해도 물량 그대로)·
--- 중지한 예약·일반 재고 옵션은 그대로, 불변 트리거는 그 경로 밖에서 여전히 막음, 결제 중인 주문 스냅숏(정책 revision)이 그대로인지를 본다.
+-- 상품 목록·옵션별 재고 창(admin_adjust_stock)과 상품 편집 옵션 저장(save_goods_options) 두 경로, 받은 예약보다 작게 줄여도
+-- 결제 대기가 풀릴 때 다시 팔리지 않음과 다시 늘리기, 예약 물량 0, 같은 조정 재요청, 재고 0으로 두고 물량만 넣은 예약(입고 때
+-- 재고를 더해도 물량 그대로)·중지한 예약·일반 재고 옵션은 그대로, 불변 트리거는 그 경로 밖에서 여전히 막음, 결제 중인 주문 스냅숏(정책 revision)이 그대로인지를 본다.
 begin;
 select set_config('request.jwt.claim.sub','',true);
 create function pg_temp.expect_error(statement text,expected_message text,expected_code text default null)
@@ -111,7 +111,7 @@ select pg_temp.assert(pg_temp.stock(:'sold_variant')=6 and pg_temp.policy_capaci
   and (select revision from private.goods_preorder_policies where id=:'sold_policy')=1
   and pg_temp.followed('cf-sold')=1
   and (select diff @> jsonb_build_object('policyId',:'sold_policy','variantId',:'sold_variant','from',10,'to',6,'stockFrom',10,'stockTo',6,
-         'allocatedQty',0,'soldQty',4,'heldAtSold',false,'source','stock_adjustment')
+         'allocatedQty',0,'soldQty',4,'belowSold',false,'source','stock_adjustment')
        and actor_id='00000000-0000-4000-8000-000000121201'
        from public.audit_log where target='goods:cf-sold' and action='admin.good.preorder_capacity_followed'),
   'stock adjustment moves an active preorder capacity by the same delta');
@@ -125,23 +125,33 @@ reset role;
 select pg_temp.assert(pg_temp.stock(:'sold_variant')=6 and pg_temp.policy_capacity(:'sold_policy')=6 and pg_temp.followed('cf-sold')=1,
   'replay does not move capacity twice');
 
--- 3. 받은 예약(4개)보다 적게 줄이면 재고는 입력대로(6→2), 예약 물량은 받은 수량 4에 멈춘다 — 더 팔지 않는다.
+-- 3. 받은 예약(4개)보다 적게 줄이면(6→2) 예약 물량도 2 — 받은 예약보다 작아도 그대로 두고, 남은 수량은 0에서 멈춘다(더 팔지 않는다).
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000121201',true);
 select public.admin_adjust_stock('00000000-0000-4000-8000-000000121241','cf-sold',:'sold_variant',6,-4,'상품 목록에서 재고수량 수정 (6 → 2)');
 reset role;
-select pg_temp.assert(pg_temp.stock(:'sold_variant')=2 and pg_temp.policy_capacity(:'sold_policy')=4
-  and private.goods_preorder_remaining(:'sold_policy')=0 and pg_temp.followed('cf-sold')=2
+select pg_temp.assert(pg_temp.stock(:'sold_variant')=2 and pg_temp.policy_capacity(:'sold_policy')=2
+  and private.goods_preorder_remaining(:'sold_policy')=0
+  and (select available_qty from private.resolve_goods_variant_supply(:'sold_variant',now()))=0 and pg_temp.followed('cf-sold')=2
   and exists(select 1 from public.audit_log where target='goods:cf-sold' and action='admin.good.preorder_capacity_followed'
-       and diff @> '{"from":6,"to":4,"stockFrom":6,"stockTo":2,"soldQty":4,"heldAtSold":true}'::jsonb),
-  'capacity never drops below reserved quantity');
--- 멈춘 뒤 재고를 다시 늘리면(2→9) 다시 따라 올라간다: 예약 물량 9, 남은 수량 5.
+       and diff @> '{"from":6,"to":2,"stockFrom":6,"stockTo":2,"soldQty":4,"belowSold":true}'::jsonb),
+  'capacity follows stock below the reserved quantity and sells nothing more');
+-- 결제 대기 주문의 예약은 재고·물량을 옮겨도 그대로다.
+select pg_temp.assert((select count(*) from private.goods_preorder_reservations where order_id=:'sold_order' and state='reserved' and qty=4)=1,
+  'pending order reservation is untouched');
+-- 그 결제 대기 주문이 취소돼 예약 4개가 풀려도 고친 재고수량(2)까지만 판다(물량을 받은 수량에 멈춰 두면 4개가 다시 팔렸다).
+select public.finalize_order_cancellation_with_provider_evidence(:'sold_order'::uuid,'합성 결제 대기 취소','{}'::text[]);
+select pg_temp.assert(exists(select 1 from private.goods_preorder_reservations where order_id=:'sold_order' and state='released')
+  and pg_temp.policy_capacity(:'sold_policy')=2 and private.goods_preorder_remaining(:'sold_policy')=2
+  and (select available_qty from private.resolve_goods_variant_supply(:'sold_variant',now()))=2,
+  'released reservations do not reopen more than the corrected stock');
+-- 그 뒤에도 재고를 늘리면(2→9) 따라 올라간다: 예약 물량 9, 남은 수량 9.
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000121201',true);
 select public.admin_adjust_stock('00000000-0000-4000-8000-000000121246','cf-sold',:'sold_variant',2,7,'상품 목록에서 재고수량 수정 (2 → 9)');
 reset role;
 select pg_temp.assert(pg_temp.stock(:'sold_variant')=9 and pg_temp.policy_capacity(:'sold_policy')=9
-  and private.goods_preorder_remaining(:'sold_policy')=5 and pg_temp.followed('cf-sold')=3,'held capacity follows stock back up');
+  and private.goods_preorder_remaining(:'sold_policy')=9 and pg_temp.followed('cf-sold')=3,'capacity keeps following stock after releases');
 
 -- 4. 상품 편집 옵션 저장(공개 전 상품)으로 5→8: 예약 물량도 5→8.
 set local role authenticated;
@@ -215,11 +225,7 @@ reset role;
 select pg_temp.assert(pg_temp.stock(:'sold_variant')=10 and pg_temp.policy_capacity(:'sold_policy')=9 and pg_temp.followed('cf-sold')=3,
   'stopped preorder keeps its capacity');
 
--- 9. 결제 대기 주문의 예약은 그대로다(물량을 옮겨도 이미 받은 주문은 풀리지 않는다).
-select pg_temp.assert((select count(*) from private.goods_preorder_reservations where order_id=:'sold_order' and state='reserved' and qty=4)=1,
-  'pending order reservation is untouched');
-
--- 10. 실행 권한: 따라가기 함수는 운영자 RPC 안에서만 부른다.
+-- 9. 실행 권한: 따라가기 함수는 운영자 RPC 안에서만 부른다.
 select pg_temp.assert(not has_function_privilege('anon','private.follow_goods_preorder_capacity(text,uuid,bigint,uuid,text)','execute')
   and not has_function_privilege('authenticated','private.follow_goods_preorder_capacity(text,uuid,bigint,uuid,text)','execute')
   and not has_function_privilege('service_role','private.follow_goods_preorder_capacity(text,uuid,bigint,uuid,text)','execute'),

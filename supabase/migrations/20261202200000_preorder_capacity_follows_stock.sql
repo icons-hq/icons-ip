@@ -10,14 +10,15 @@
 -- 무엇을 바꾸나
 --   1. 운영자가 재고수량을 바꾸는 두 경로(admin_adjust_stock, private.save_goods_options)에서, 그 옵션에 걸린 예약이 접수 중(또는
 --      접수 예정, state='active')이고 예약 물량이 재고수량을 따라가던 예약이면 예약 물량을 새 재고수량에 맞춘다.
---      따라가던 예약 = 예약 물량이 max(재고수량 + 입고 확인 수량, 받은 예약)과 같다(11/19 '예약 물량 = 재고수량'. 입고 확인은 재고만
---      빼고 물량은 그대로라 그만큼 더한다). 새 예약 물량 = max(새 재고수량 + 입고 확인 수량, 받은 예약).
+--      따라가던 예약 = 예약 물량이 재고수량 + 입고 확인 수량과 같다(11/19 '예약 물량 = 재고수량'. 입고 확인은 재고만 빼고 물량은
+--      그대로라 그만큼 더한다). 새 예약 물량 = 새 재고수량 + 입고 확인 수량.
 --   2. 재고를 0으로 두고 예약 물량을 직접 넣은 예약처럼 따라가지 않던 예약은 그대로 둔다 — 입고 때 실물을 재고 조정으로 더해도
 --      예약 물량이 늘어 더 팔리면 안 된다(supabase/tests/goods_preorders.sql의 실입고 흐름).
---   3. 이미 받은 예약 주문(풀리지 않은 예약, 결제 대기 포함) 아래로는 줄이지 않는다. 그보다 적게 줄이면 예약 물량은 받은 수량에
---      멈추고(더 팔지 않음) 재고수량은 입력한 대로 바뀐다 — 실제로 들어올 수량이 모자란 것은 입고 확인 때 그대로 드러난다.
---      멈춘 뒤 재고를 다시 늘리면 그 정의(max)대로 다시 따라 올라간다.
---   4. 그래서 예약 물량 0을 허용한다(받은 예약 0개에서 재고를 0으로 줄인 경우). 새 예약 저장은 지금처럼 1 이상만 받는다.
+--   3. 이미 받은 예약 주문(풀리지 않은 예약, 결제 대기 포함)보다 적게 줄여도 예약 물량은 새 재고수량 그대로다(받은 예약보다
+--      작을 수 있다). 남은 수량은 goods_preorder_remaining이 0 아래로 내리지 않으므로 더 팔지 않고, 결제 대기 예약이 풀려도
+--      새 재고수량까지만 판다 — 받은 수량에 멈춰 두면 예약이 풀릴 때 그만큼 다시 팔렸다(PR #805 리뷰). 모자란 실물은 입고 확인 때
+--      그대로 드러난다(admin_allocate_goods_preorders의 preorder_physical_stock_shortfall).
+--   4. 그래서 예약 물량 0을 허용한다(재고를 0으로 줄인 경우). 새 예약 저장은 지금처럼 1 이상만 받는다.
 --   5. 불변 트리거는 이 경로(트랜잭션 로컬 설정 private.preorder_capacity_follow = 그 정책 id)에서 접수 중 정책의 예약 물량만 바꾸게
 --      허용한다. 일정·상태·승인 기록은 지금처럼 바꿀 수 없다. revision은 올리지 않는다 — 결제 중인 고객의 주문 스냅숏(정책 revision)이
 --      깨지지 않게 하고, 남은 수량은 예약을 잡을 때 다시 센다(reserve_goods_preorder_item).
@@ -89,7 +90,7 @@ begin
   if not found or policy.state <> 'active' then return; end if;
   select stock_qty into stock_after from public.goods_variants where id = p_variant_id;
   stock_before := stock_after - p_stock_delta;
-  -- 받은 예약: 결제 대기·결제 완료·입고 확인 모두 물량을 쓴다(풀린 예약만 뺀다) — goods_preorder_remaining과 같은 기준.
+  -- 받은 예약: 결제 대기·결제 완료·입고 확인 모두 물량을 쓴다(풀린 예약만 뺀다) — goods_preorder_remaining과 같은 기준. 감사 기록용.
   -- 입고 확인 수량: 재고에서 빠졌지만 물량은 그대로인 수량(환불로 재고가 돌아온 'returned'는 뺀다).
   select coalesce(sum(reservation.qty::bigint) filter (where reservation.state <> 'released'), 0),
          coalesce(sum(reservation.qty::bigint) filter (where reservation.state = 'allocated'), 0)
@@ -97,8 +98,9 @@ begin
   from private.goods_preorder_reservations as reservation
   where reservation.policy_id = policy.id;
   -- 예약 물량이 재고수량을 따라가던 예약만 옮긴다. 재고 0으로 두고 물량만 넣은 예약은 입고 때 재고를 더해도 물량이 그대로다.
-  if policy.capacity_qty <> greatest(stock_before + allocated_qty, sold_qty) then return; end if;
-  next_capacity := greatest(stock_after + allocated_qty, sold_qty);
+  if policy.capacity_qty <> stock_before + allocated_qty then return; end if;
+  -- 받은 예약보다 작아도 그대로 둔다: 남은 수량은 0에서 멈추고, 결제 대기 예약이 풀려도 새 재고수량까지만 판다.
+  next_capacity := stock_after + allocated_qty;
   if next_capacity > 2147483647 then raise numeric_value_out_of_range using message = 'stock_out_of_range'; end if;
   if next_capacity = policy.capacity_qty then return; end if;
   perform pg_catalog.set_config('private.preorder_capacity_follow', policy.id::text, true);
@@ -109,7 +111,7 @@ begin
   values (p_actor, 'admin.good.preorder_capacity_followed', 'goods:' || p_good_id,
     jsonb_build_object('policyId', policy.id, 'variantId', p_variant_id, 'from', policy.capacity_qty, 'to', next_capacity,
       'stockFrom', stock_before, 'stockTo', stock_after, 'allocatedQty', allocated_qty, 'soldQty', sold_qty,
-      'heldAtSold', stock_after + allocated_qty < sold_qty, 'source', p_source));
+      'belowSold', next_capacity < sold_qty, 'source', p_source));
 end $function$;
 revoke all on function private.follow_goods_preorder_capacity(text, uuid, bigint, uuid, text) from public, anon, authenticated, service_role;
 

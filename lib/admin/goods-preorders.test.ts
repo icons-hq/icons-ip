@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  emptyPreorderPlan, expandPreorderPlan, preorderPlanUsesOwnSchedules, preorderSellableStock, fillPreorderPlanCapacity, firstPreorderPlanProblemField, parseAdminPreorderReservations, parseGoodsPreorderBulkRequest, parseGoodsPreorderInput,
+  emptyPreorderPlan, expandPreorderPlan, preorderPlanUsesOwnSchedules, preorderSellableStock, fillPreorderPlanCapacity, firstPreorderPlanProblemField, parseAdminGoodsPreorders, parseAdminPreorderReservations, parseGoodsPreorderBulkRequest, parseGoodsPreorderInput,
   parseRandomPreorderRequest, pendingPreorderReservationsByVariant, preorderApplyProblemLabels, preorderApplyProblems, preorderBulkSavedMessage,
   preorderCapacityFromStock, preorderCapacityProblem, preorderCapacityStockNote, preorderEditorTargets, preorderMutationError, preorderOptionNames, preorderPlanHasInput,
   preorderPlanManualCapacities, preorderPlanOwnSchedules, preorderPlanProblemMessage, preorderPlanProblems, preorderPlanReadback, preparePreorderAllocation, setPreorderPlanPerOption,
@@ -333,5 +333,25 @@ describe('옵션 표가 없는 화면의 예약 일정', () => {
     expect(preorderPlanUsesOwnSchedules(plan, { table: true })).toBe(true);
     expect(expandPreorderPlan(plan, targets)).toMatchObject([{ key: 'only', startsAt: '2027-01-05T10:00', endsAt: '2027-01-10T23:59', expectedShipDate: '2027-02-01' }]);
     expect(preorderPlanUsesOwnSchedules(plan, { all: true })).toBe(false);
+  });
+});
+
+/* 20261202200000: 저장한 예약 물량은 재고수량을 따라 0까지, 받은 예약보다 작게도 내려간다. 목록은 그 행을 그대로 읽고
+   남은 수량은 DB(goods_preorder_remaining)처럼 0에서 멈춘다. */
+describe('저장한 예약 목록 읽기', () => {
+  const row = (capacityQty: number, reservedQty: number, allocatedQty: number, remainingQty: number) => ({
+    id: '00000000-0000-4000-8000-000000000001', variantId: '00000000-0000-4000-8000-000000000002', goodId: 'g1', state: 'active', revision: 1,
+    selected: true, capacityQty, startsAt: '2026-12-02T02:00:00+00:00', endsAt: '2026-12-14T14:59:00+00:00', expectedShipDate: '2026-12-14',
+    approvalReference: null, remainingQty, reservedQty, allocatedQty, createdAt: '2026-12-01T05:21:22+00:00', activatedAt: '2026-12-01T05:21:22+00:00', stoppedAt: null,
+  });
+  it('reads a capacity that followed stock below the reserved quantity or down to zero', () => {
+    expect(parseAdminGoodsPreorders([row(956, 145, 0, 811)])?.[0]).toMatchObject({ capacityQty: 956, remainingQty: 811 });
+    expect(parseAdminGoodsPreorders([row(2, 4, 0, 0)])?.[0]).toMatchObject({ capacityQty: 2, remainingQty: 0, reservedQty: 4 });
+    expect(parseAdminGoodsPreorders([row(0, 0, 0, 0)])?.[0]).toMatchObject({ capacityQty: 0, remainingQty: 0 });
+  });
+  it('still refuses a remaining quantity that does not match the capacity', () => {
+    expect(parseAdminGoodsPreorders([row(2, 4, 0, -2)])).toBeNull();
+    expect(parseAdminGoodsPreorders([row(10, 4, 0, 5)])).toBeNull();
+    expect(parseAdminGoodsPreorders([row(-1, 0, 0, 0)])).toBeNull();
   });
 });
