@@ -395,6 +395,9 @@ export function TossWidgetCheckout({ payload }: TossWidgetCheckoutProps) {
             disabled={requesting}
             onChange={(event) => {
               setRequestError(null);
+              // 이전 결제 UI의 '준비됨'을 버린다. 켰다 바로 끄면 mountKey가 처음 값으로 돌아와 옛 준비 상태가
+              // 그대로 맞아 버튼이 열리는데, 그 컨트롤러는 이미 지워져 클릭이 무시됐다(새로 그려질 때까지).
+              setMounted(null);
               setOverseasCard(event.target.checked);
             }}
             type="checkbox"

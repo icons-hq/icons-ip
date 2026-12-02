@@ -39,6 +39,7 @@ export interface AdminInquiryActionState {
 
 const ANSWER_FAILED = '답변을 등록하지 못했습니다. 화면을 새로고침해 최신 상태(종결·다른 운영자 답변 등)를 확인한 뒤 다시 시도해주세요.';
 const CLOSE_FAILED = '문의를 종결하지 못했습니다. 화면을 새로고침해 최신 상태를 확인한 뒤 다시 시도해주세요.';
+const REOPEN_FAILED = '상담을 다시 열지 못했습니다. 화면을 새로고침해 최신 상태를 확인한 뒤 다시 눌러주세요.';
 const UPLOAD_FAILED = '첨부 이미지를 업로드하지 못했습니다. 다시 시도해주세요.';
 
 interface AnswerRow {
@@ -58,7 +59,7 @@ async function requireStaffAction(): Promise<{ error?: AdminInquiryActionState; 
 function rpcErrorMessage(message: string | null | undefined, fallback: string) {
   const value = (message ?? '').toLowerCase();
   if (value.includes('inquiry_closed')) {
-    return '종결된 문의에는 답변할 수 없습니다. 구매자가 새 문의를 접수하면 이어서 답변할 수 있습니다.';
+    return '종결된 문의에는 답변할 수 없습니다. [상담 다시 열기]를 누른 뒤 답변해주세요.';
   }
   if (value.includes('inquiry_not_found')) return '문의를 찾을 수 없습니다.';
   return fallback;
@@ -176,6 +177,29 @@ export async function closeInquiryAction(
   revalidatePath('/admin/cs/chat');
   revalidatePath(`/admin/cs/inquiries/${inquiryId}`);
   return { message: '문의를 종결했습니다.' };
+}
+
+/** 닫힌 상담을 다시 열어(고객 차례) 운영자가 같은 대화에 메시지를 보낼 수 있게 한다. 열려 있으면 그대로 둔다. */
+export async function reopenInquiryAction(
+  _state: AdminInquiryActionState,
+  formData: FormData,
+): Promise<AdminInquiryActionState> {
+  const access = await requireStaffAction();
+  if (access.error) return access.error;
+
+  const inquiryId = readString(formData, 'inquiryId');
+  if (!isUuid(inquiryId)) return { errors: { form: REOPEN_FAILED } };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc('admin_reopen_inquiry', {
+    target_inquiry_id: inquiryId,
+  });
+  if (error) return { errors: { form: rpcErrorMessage(error.message, REOPEN_FAILED) } };
+
+  revalidatePath('/admin/cs/inquiries');
+  revalidatePath('/admin/cs/chat');
+  revalidatePath(`/admin/cs/inquiries/${inquiryId}`);
+  return { message: '상담을 다시 열었습니다. 이 대화에 메시지를 보낼 수 있습니다.' };
 }
 
 

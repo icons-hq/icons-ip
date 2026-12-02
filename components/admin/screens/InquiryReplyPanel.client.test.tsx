@@ -18,7 +18,7 @@ vi.mock('react', async () => {
     useState: (initial: unknown) => [initial, vi.fn()],
   };
 });
-vi.mock('@/app/admin/inquiry-actions', () => ({ answerInquiryAction: vi.fn(), closeInquiryAction: vi.fn() }));
+vi.mock('@/app/admin/inquiry-actions', () => ({ answerInquiryAction: vi.fn(), closeInquiryAction: vi.fn(), reopenInquiryAction: vi.fn() }));
 vi.mock('@/components/admin/useInquiryDraft', () => ({
   useInquiryDraft: () => ({ body: mocks.body, change: vi.fn(), ready: true, blocked: false, recovery: null }),
 }));
