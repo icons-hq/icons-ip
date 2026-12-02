@@ -21,6 +21,7 @@ import {
   virtualAccountEmailDedupeKey,
   depositReversalEmailDedupeKey,
   refundAccountEmailDedupeKey,
+  closedAttemptRefundEmailDedupeKey,
   type EmailTemplateName,
   type OrderEmailTemplateName,
   type OrderEmailAudience,
@@ -36,6 +37,7 @@ import {
   renderDepositReversalEmail,
   renderDepositReversalCanceledEmail,
   renderRefundAccountRequestEmail,
+  renderClosedAttemptRefundEmail,
   type OrderEmailItem,
   type RenderedEmail,
 } from './templates';
@@ -517,6 +519,41 @@ export function sendDepositReversalCanceledEmail(orderId: string): Promise<Trans
       recipient: email,
       rendered: renderDepositReversalCanceledEmail({
         orderId: order.id, orderNumber: order.order_number ?? null, amount: account.amount,
+        orderUrl: `${siteUrl()}/orders/${order.id}`,
+      }),
+    });
+  });
+}
+
+/**
+ * 닫힌 주문에 승인된 결제의 자동 환불 안내(20261202130000). 시도가 시스템의 전액 취소로 '환불됨'으로 닫혔을 때만 보낸다 — 금액은 그
+ * 시도의 결제 금액이고, 받는 사람은 주문한 회원이다.
+ */
+export function sendClosedAttemptRefundEmail(orderId: string, attemptId: string): Promise<TransactionalEmailResult> {
+  return safely('closed attempt refund', `order:${orderId}`, async () => {
+    const blocked = guardedEnvironment();
+    if (blocked) return blocked;
+    const service = createServiceClient();
+    const { data: orderData, error: orderError } = await service
+      .from('orders').select('id,order_number,user_id').eq('id', orderId).maybeSingle();
+    if (orderError) throw new Error('closed_attempt_refund_email_order_load_failed');
+    const order = orderData as { id: string; order_number?: string | null; user_id: string } | null;
+    if (!order) return { status: 'skipped', reason: 'order_missing' };
+    const { data: attemptData, error: attemptError } = await service
+      .from('payment_attempts').select('id,ref_id,amount,purpose').eq('id', attemptId).maybeSingle();
+    if (attemptError) throw new Error('closed_attempt_refund_email_attempt_load_failed');
+    const attempt = attemptData as { id: string; ref_id: string | null; amount: number; purpose: string } | null;
+    if (!attempt || attempt.ref_id !== order.id || attempt.purpose !== 'order' || !Number.isSafeInteger(attempt.amount)) {
+      return { status: 'skipped', reason: 'attempt_mismatch' };
+    }
+    const email = await loadOrderRecipient(service, order.user_id);
+    if (!email) return { status: 'skipped', reason: 'recipient_missing' };
+    return deliver(service, {
+      dedupeKey: closedAttemptRefundEmailDedupeKey(attemptId),
+      template: 'order_closed_payment_refund',
+      recipient: email,
+      rendered: renderClosedAttemptRefundEmail({
+        orderId: order.id, orderNumber: order.order_number ?? null, amount: attempt.amount,
         orderUrl: `${siteUrl()}/orders/${order.id}`,
       }),
     });

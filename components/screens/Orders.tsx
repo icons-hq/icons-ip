@@ -24,7 +24,7 @@ import '@/app/styles/wc-order-history.css';
 import type { PublicReviewEvent } from '@/lib/review-events';
 
 /** 결제 confirm 콜백(/api/payments/goods/confirm…)이 /orders?payment=…로 붙이는 결과값. */
-export type OrdersPaymentResult = 'approved' | 'checking' | 'failed';
+export type OrdersPaymentResult = 'approved' | 'checking' | 'failed' | 'closed';
 
 /** `neutral`은 강조 없는 기본 배너다 — 승인 확인도 실패도 아닌 진행 안내에 쓴다. */
 type BannerTone = OrdersPaymentResult | 'neutral';
@@ -64,6 +64,14 @@ const QUERY_BANNERS: Record<OrdersPaymentResult, BannerCopy> = {
     tone: 'failed',
     title: '결제가 완료되지 않았어요',
     body: '결제가 승인되지 않았습니다. 결제 대기 주문이 있다면 아래 목록에서 결제를 이어가거나 주문을 정리할 수 있어요.',
+    link: 'listing-return',
+  },
+  /* 이미 닫힌 주문의 결제창(재주문 전에 열어 둔 창·결제 일시정지 중 결제 등)에서 결제하고 돌아왔다. 승인하지 않았으니 결제사가 자동으로 취소한다
+     (20261202130000 — 뜻밖에 승인됐으면 시스템이 전액 취소한다). 원장 포커스는 다른(새) 주문을 짚으므로 쓰지 않는다. */
+  closed: {
+    tone: 'neutral',
+    title: '결제를 승인하지 않았고, 자동으로 취소돼요',
+    body: '이 주문은 결제가 승인되기 전에 이미 닫혀서 결제를 승인하지 않았어요. 빠져나간 돈이 있다면 결제사가 자동으로 돌려드려요(결제수단에 따라 며칠 걸릴 수 있어요). 상품이 필요하면 결제 대기 주문에서 결제를 이어가거나 새로 주문해 주세요.',
     link: 'listing-return',
   },
 };
@@ -243,11 +251,13 @@ export function Orders({
     && hasPaidPhaseOrder;
   const banner: BannerCopy | undefined = !paymentResult
     ? undefined
-    : paymentFocus && !focusContradictsApproval
-      ? focusBanner(paymentFocus)
-      : paymentResult === 'approved' && !hasPaidPhaseOrder
-        ? undefined
-        : QUERY_BANNERS[paymentResult];
+    : paymentResult === 'closed'
+      ? QUERY_BANNERS.closed
+      : paymentFocus && !focusContradictsApproval
+        ? focusBanner(paymentFocus)
+        : paymentResult === 'approved' && !hasPaidPhaseOrder
+          ? undefined
+          : QUERY_BANNERS[paymentResult];
 
   /* 마이페이지 셸 안의 영수증 지면(MY-01) — 데스크톱은 좌 메뉴로 다른 계정 화면을 오가고, 목록·결제 안내는
      영수증 어휘(.wc-receipt) 그대로다. 머리는 셸 하위 화면과 같은 17/700 + 2px 선. */

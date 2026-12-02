@@ -187,6 +187,69 @@ describe('POST /api/webhooks/tosspayments', () => {
     });
   });
 
+  describe('결제 없이 닫힌 상품 시도의 결제 마무리(20261202130000)', () => {
+    const closedOrder = (state: 'declined' | 'canceled') => vi.fn(async () => ({ id: ATTEMPT_ID, purpose: 'order' as const, refId: ORDER_ID, state }));
+    const closedDeps = () => ({
+      note: vi.fn(async () => 'detected'),
+      resolveAfterResponse: vi.fn(),
+    });
+
+    it.each(['declined', 'canceled'] as const)('%s 시도에 DONE이 오면 관측을 남기고 응답 뒤 마무리(조회·자동 전액 취소)를 예약한다 — 재정합은 태우지 않는다', async (state) => {
+      const closedAttemptPayments = closedDeps();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { deps, post } = handler({ loadAttempt: closedOrder(state), closedAttemptPayments });
+      const result = await post(webhookRequest(statusChangedBody()));
+      expect(result.status).toBe(200);
+      expect(closedAttemptPayments.note).toHaveBeenCalledWith({ attemptId: ATTEMPT_ID, paymentKey: PAYMENT_KEY, detectedVia: 'webhook' });
+      expect(closedAttemptPayments.resolveAfterResponse).toHaveBeenCalledWith(ATTEMPT_ID);
+      expect(deps.reconcileGoods).not.toHaveBeenCalled();
+      expect(deps.checkProviderCancellation).not.toHaveBeenCalled();
+      expect(await result.text()).not.toContain(PAYMENT_KEY);
+      warn.mockRestore();
+    });
+
+    it.each(['EXPIRED', 'ABORTED', 'CANCELED'])('본문 status %s는 관측을 새로 남기지 않고, 남은 관측이 있을 때만 마무리하도록 예약한다', async (status) => {
+      const closedAttemptPayments = closedDeps();
+      const { post } = handler({ loadAttempt: closedOrder('canceled'), closedAttemptPayments });
+      const result = await post(webhookRequest(statusChangedBody({ status })));
+      expect(result.status).toBe(200);
+      expect(closedAttemptPayments.note).not.toHaveBeenCalled();
+      expect(closedAttemptPayments.resolveAfterResponse).toHaveBeenCalledWith(ATTEMPT_ID);
+    });
+
+    it('DONE 관측 기록이 실패하면 500으로 남겨 재전송을 받는다(마무리 예약 없음)', async () => {
+      const closedAttemptPayments = { note: vi.fn(async () => { throw new Error('db'); }), resolveAfterResponse: vi.fn() };
+      const { post } = handler({ loadAttempt: closedOrder('declined'), closedAttemptPayments });
+      const result = await post(webhookRequest(statusChangedBody()));
+      expect(result.status).toBe(500);
+      expect(await result.json()).toEqual({ error: 'closed_attempt_payment_note_failed' });
+      expect(closedAttemptPayments.resolveAfterResponse).not.toHaveBeenCalled();
+    });
+
+    it('마무리 예약이 실패해도 200이다 — 관측이 남아 10분 주기 재확인이 처리한다', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const closedAttemptPayments = { note: vi.fn(async () => 'detected'), resolveAfterResponse: vi.fn(() => { throw new Error('after'); }) };
+      const { post } = handler({ loadAttempt: closedOrder('canceled'), closedAttemptPayments });
+      expect((await post(webhookRequest(statusChangedBody()))).status).toBe(200);
+      error.mockRestore();
+      warn.mockRestore();
+    });
+
+    it('승인·티켓 시도는 이 경로를 타지 않는다', async () => {
+      for (const attempt of [
+        { id: ATTEMPT_ID, purpose: 'order' as const, refId: ORDER_ID, state: 'approved' },
+        { id: ATTEMPT_ID, purpose: 'ticket' as const, refId: RESERVATION_ID, state: 'canceled' },
+      ]) {
+        const closedAttemptPayments = closedDeps();
+        const { post } = handler({ loadAttempt: vi.fn(async () => attempt), closedAttemptPayments });
+        expect((await post(webhookRequest(statusChangedBody()))).status).toBe(200);
+        expect(closedAttemptPayments.note).not.toHaveBeenCalled();
+        expect(closedAttemptPayments.resolveAfterResponse).not.toHaveBeenCalled();
+      }
+    });
+  });
+
   it('prepared attempt는 TTL 스윕 소관이라 재정합을 태우지 않는다', async () => {
     const { deps, post } = handler({
       loadAttempt: vi.fn(async () => ({

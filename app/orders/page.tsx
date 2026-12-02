@@ -17,7 +17,7 @@ function paymentResultFromQuery(
   value: string | string[] | undefined,
 ): OrdersPaymentResult | undefined {
   const first = Array.isArray(value) ? value[0] : value;
-  return first === 'approved' || first === 'checking' || first === 'failed' ? first : undefined;
+  return first === 'approved' || first === 'checking' || first === 'failed' || first === 'closed' ? first : undefined;
 }
 
 export default async function Page({
@@ -40,7 +40,7 @@ export default async function Page({
   /* 결제가 확정되지 않고 돌아온 화면에서는 결제 대기 주문을 목록에 함께 보여야 고객이 자기
      주문을 찾는다 — 콜백 리다이렉트에는 주문 식별자가 없다. 배너 문구는 쿼리가 아니라
      최근 결제 시도의 원장 상태로 고른다. */
-  const unresolvedResult = paymentResult === 'checking' || paymentResult === 'failed';
+  const unresolvedResult = paymentResult === 'checking' || paymentResult === 'failed' || paymentResult === 'closed';
   const [orders, paymentFocus] = await Promise.all([
     /* 주문내역 카드는 주문마다 품목 줄(썸네일·IP명·구매가/정가)을 그린다(MD-0036) — 이 화면만 줄을 읽는다. */
     includePending || unresolvedResult

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/system-health/cron-run-recorder.server', () => ({ recordCronJobRun: async () => ({ incident: false }) }));
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), reconcile: vi.fn(), providers: vi.fn(), secretKey: vi.fn(), escrowKey: vi.fn(), inspect: vi.fn(), inspectorOptions: vi.fn(), settle: vi.fn() }));
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), reconcile: vi.fn(), providers: vi.fn(), secretKey: vi.fn(), escrowKey: vi.fn(), inspect: vi.fn(), inspectorOptions: vi.fn(), settle: vi.fn(), closedClaimDue: vi.fn(), closedFinish: vi.fn() }));
 vi.mock('@/lib/payments/runtime-gateway', () => ({ tossBoundPaymentSecretKey: mocks.secretKey, tossEscrowSecretKey: mocks.escrowKey }));
 vi.mock('@/lib/payments/toss-virtual-account-refund-watch.server', () => ({
   createTossVirtualAccountRefundInspector: (options: unknown) => { mocks.inspectorOptions(options); return { inspect: mocks.inspect }; },
@@ -15,6 +15,9 @@ vi.mock('@/lib/orders/cancellation-auto.server', () => ({ scheduleApprovedOrderC
 vi.mock('@/lib/payments/goods-deposit-reversal.runtime.server', async () => ({
   ...await vi.importActual<object>('@/lib/payments/goods-deposit-reversal.runtime.server'),
   createRuntimeDepositReversal: () => ({ settleDepositReversal: mocks.settle }),
+}));
+vi.mock('@/lib/payments/goods-closed-attempt-payments.runtime.server', () => ({
+  createRuntimeClosedAttemptPayments: () => ({ claimDue: mocks.closedClaimDue, finish: mocks.closedFinish }),
 }));
 import { GET, maxDuration } from './route';
 
@@ -31,7 +34,9 @@ beforeEach(() => {
   mocks.reconcile.mockResolvedValue({ kind: 'reconciled', outcome: 'approved' });
   mocks.secretKey.mockReturnValue(null);
   mocks.escrowKey.mockReturnValue(null);
+  mocks.closedClaimDue.mockResolvedValue([]);
 });
+const noClosedAttempts = { checked: 0, refunded: 0, notCharged: 0, pending: 0, review: 0, failed: 0, deferred: 0, errored: false };
 const noRefunds = { watches: 0, completed: 0, pending: 0, failed: 0, unavailable: 0, escrowSettled: 0, escrowLookupFailed: 0, recordFailed: 0, deferred: 0, errored: false };
 const noReversals = { checked: 0, redeposited: 0, waiting: 0, closed: 0, cancellation: 0, review: 0, unavailable: 0, failed: 0, deferred: 0, errored: false };
 afterEach(() => vi.unstubAllEnvs());
@@ -56,7 +61,7 @@ describe('미종결 결제 자동 재확인', () => {
     expect(mocks.reconcile.mock.calls[0][0]).toEqual(goods);
     expect(mocks.reconcile.mock.calls[0][1]).toMatch(/^auto-\d{12}-a700000000004003800000000000000[1]$/);
     const body = await response.json();
-    expect(body).toEqual({ ok: true, providers: 1, candidates: 2, approved: 1, closed: 0, awaitingDeposit: 0, unresolved: 1, inProgress: 0, unavailable: 0, failed: 0, deferred: 0, reversals: noReversals, refunds: noRefunds });
+    expect(body).toEqual({ ok: true, providers: 1, candidates: 2, approved: 1, closed: 0, awaitingDeposit: 0, unresolved: 1, inProgress: 0, unavailable: 0, failed: 0, deferred: 0, closedAttempts: noClosedAttempts, reversals: noReversals, refunds: noRefunds });
     expect(JSON.stringify(body)).not.toContain(goods.attemptId);
   });
 
@@ -133,6 +138,48 @@ describe('미종결 결제 자동 재확인', () => {
     const response = await GET(request());
     expect(response.status).toBe(200);
     expect(mocks.reconcile).not.toHaveBeenCalled();
+  });
+
+  describe('닫힌 시도의 결제 마무리(20261202130000)', () => {
+    const claim = (n: number) => ({ attempt: { id: `a7000000-0000-4003-8000-00000000010${n}` }, paymentKey: `closed-key-${n}` });
+
+    it('DB가 고른 건(최대 5건)을 마무리하고 결과 건수만 응답한다(결제 키·시도 식별자 없음)', async () => {
+      mocks.closedClaimDue.mockResolvedValueOnce([claim(1), claim(2), claim(3), claim(4)]);
+      mocks.closedFinish
+        .mockResolvedValueOnce({ resolution: 'refunded' })
+        .mockResolvedValueOnce({ resolution: 'not_charged' })
+        .mockResolvedValueOnce({ resolution: 'pending' })
+        .mockResolvedValueOnce({ resolution: 'needs_review' });
+      const response = await GET(request());
+      expect(response.status).toBe(200);
+      expect(mocks.closedClaimDue).toHaveBeenCalledWith(5);
+      expect(mocks.closedFinish).toHaveBeenCalledTimes(4);
+      const body = await response.json();
+      expect(body.closedAttempts).toEqual({ ...noClosedAttempts, checked: 4, refunded: 1, notCharged: 1, pending: 1, review: 1 });
+      expect(JSON.stringify(body)).not.toContain('closed-key');
+      expect(JSON.stringify(body)).not.toContain('a7000000-0000-4003-8000-0000000001');
+    });
+
+    it('처리 예외·목록 실패는 503으로 남긴다(앞 단계 건수는 그대로)', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mocks.closedClaimDue.mockResolvedValueOnce([claim(1)]);
+      mocks.closedFinish.mockRejectedValueOnce(new Error('db'));
+      const failed = await GET(request());
+      expect(failed.status).toBe(503);
+      expect((await failed.json()).closedAttempts).toMatchObject({ checked: 1, failed: 1 });
+      mocks.closedClaimDue.mockRejectedValueOnce(new Error('rpc'));
+      const errored = await GET(request());
+      expect(errored.status).toBe(503);
+      expect((await errored.json()).closedAttempts).toMatchObject({ errored: true });
+      error.mockRestore();
+    });
+
+    it('토스가 설정되지 않은 배포는 이 단계를 건너뛴다', async () => {
+      mocks.providers.mockReturnValue(['nicepay']);
+      mocks.rpc.mockResolvedValue({ data: [], error: null });
+      await GET(request());
+      expect(mocks.closedClaimDue).not.toHaveBeenCalled();
+    });
   });
 
   describe('가상계좌 입금 오류 되돌림(ADR-0049 결정 4)', () => {

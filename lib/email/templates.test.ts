@@ -9,6 +9,7 @@ import {
   renderVirtualAccountIssuedEmail,
   renderDepositReversalEmail,
   renderDepositReversalCanceledEmail,
+  renderClosedAttemptRefundEmail,
   restockAlertSentence,
 } from './templates';
 
@@ -456,6 +457,18 @@ describe('입금 오류 되돌림 메일(ADR-0049 결정 4)', () => {
       dueAt: '2026-11-25T14:59:00.000Z', orderUrl: `https://iconsip.com/orders/${ORDER_ID}`, autoCancel: false,
     });
     expect(shipped.text).not.toContain('자동으로 취소');
+  });
+
+  it('닫힌 주문 결제 자동 환불 안내는 전액 취소와 새 주문을 말하고 결제수단은 싣지 않는다', () => {
+    const rendered = renderClosedAttemptRefundEmail({
+      orderId: ORDER_ID, orderNumber: '20261202110310000095', amount: 104_000, orderUrl: `https://xsquare.kr/orders/${ORDER_ID}`,
+    });
+    expect(rendered.subject).toContain('자동으로 취소했어요');
+    expect(rendered.subject).toContain('20261202110310000095');
+    expect(rendered.text).toContain('₩104,000');
+    expect(rendered.text).toContain('전액 취소');
+    expect(rendered.text).toContain('새로 주문해 주세요');
+    expect(rendered.html).toContain('주문 상세 보기');
   });
 
   it('자동 취소 안내는 환불할 금액이 없다고 말한다', () => {

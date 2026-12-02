@@ -81,7 +81,14 @@ export interface GoodsPaymentAttemptRepository {
  * 결제 콜백 확정 결과. `orderId`는 이 결과가 가리키는 굿즈 주문이다(시도 원장의 ref_id). 콜백
  * 라우트가 승인 뒤 그 주문의 완료 화면으로 보낼 때 쓴다(D12). 쿼리가 아니라 원장에서 나온다.
  */
-export type GoodsConfirmOutcome = ConfirmOutcome & { readonly orderId?: string };
+export type GoodsConfirmOutcome = ConfirmOutcome & {
+  readonly orderId?: string;
+  /**
+   * 이 콜백이 오기 전에 시도가 이미 결제 없이 닫혀 있었다(재주문으로 닫힘·만료·결제 일시정지 등 — 종결 canceled 재생). 승인 API를
+   * 부르지 않았으니 결제사는 이 결제를 승인하지 않고 만료시킨다. 라우트가 '닫힌 결제창 결제'로 안내하고 관측을 남긴다.
+   */
+  readonly closedBeforeReturn?: true;
+};
 
 export interface GoodsPaymentCheckout {
   prepare(input: { readonly userId: string; readonly orderId: string }): Promise<PreparedCheckout>;
@@ -268,7 +275,11 @@ export function createGoodsPaymentCheckout({
 
       if (claim.status === 'terminal') {
         if (claim.outcome.outcome === 'approved') await notifyApproved(claim.attempt);
-        return { ...claim.outcome, orderId: claim.attempt.refId };
+        return {
+          ...claim.outcome,
+          orderId: claim.attempt.refId,
+          ...(claim.outcome.outcome === 'canceled' ? { closedBeforeReturn: true as const } : {}),
+        };
       }
       if (claim.status === 'in_progress') {
         throw new GoodsPaymentConfirmationInProgressError();

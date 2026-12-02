@@ -5,6 +5,7 @@ import {
   reconcilePaymentAttempt,
   type PaymentAttemptReconciliation,
 } from '@/lib/payments/attempt-reconciliation.server';
+import { createRuntimeClosedAttemptPayments } from '@/lib/payments/goods-closed-attempt-payments.runtime.server';
 import { createRuntimeDepositReversal, parseDepositReversalClaims } from '@/lib/payments/goods-deposit-reversal.runtime.server';
 import { tossBoundPaymentSecretKey, tossEscrowSecretKey } from '@/lib/payments/runtime-gateway';
 import { createTossVirtualAccountRefundInspector, type VirtualAccountRefundWatch } from '@/lib/payments/toss-virtual-account-refund-watch.server';
@@ -43,6 +44,10 @@ import { isUuid } from '@/lib/uuid';
  * 함께 넘기고, DB가 그 감시를 7일 뒤 완료로 닫는다(escrowSettled, 2026-11-24 보강 — 토스가 그 환불의 송금 상태를 알리는지 문서에 없다).
  * 거래를 확인하지 못하면(에스크로 키 없음·조회 실패) 확인 없음으로 넘겨 지금 판정을 따르고 escrowLookupFailed로 센다 — 회차를 실패로
  * 만들지 않는다(지연으로 오른 감시도 다시 보므로 뒤 회차에 확인되면 닫힌다).
+ *
+ * 닫힌 시도의 결제 마무리(20261202130000): 결제 없이 닫힌 굿즈 시도에 관측된 결제(닫힌 결제창 결제·닫힌 뒤 승인)를 회차당 최대
+ * CLOSED_ATTEMPT_LIMIT건 조회해, 승인이면 전액 취소·재조회로 확인하고(자동 환불·고객 안내 메일), 만료·실패면 '청구 없음'으로 닫는다.
+ * 결론을 못 내면 DB가 10분 × 횟수(최대 1시간) 뒤로 미룬다. 웹훅이 응답 뒤 처리하다 끝나지 못한 건(임대 5분)도 여기서 다시 본다.
  */
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -67,6 +72,12 @@ const REFUND_WATCH_LIMIT = 3;
 /** 환불 감시는 결제 재확인 뒤에 돈다 — 이 시간(라우트 시작부터)이 지나면 남은 감시는 다음 회차로 미룬다(조회 8초 × 3). */
 const REFUND_WATCH_BUDGET_MS = 60_000;
 const DEPOSIT_REVERSAL_LIMIT = 3;
+/*
+ * 닫힌 시도의 결제 마무리 — 맨 마지막 단계다. 건당 최악 약 50초(조회 두 번 + 취소 전 조회 + 에스크로 조회 + 취소 + 취소 뒤 조회)라
+ * 라우트 시작부터 35초가 지나면 새 건을 시작하지 않는다(35 + 50 < maxDuration 90).
+ */
+const CLOSED_ATTEMPT_LIMIT = 5;
+const CLOSED_ATTEMPT_BUDGET_MS = 35_000;
 /** 되돌림 처리는 결제 재확인 뒤에 돈다 — 이 시간(라우트 시작부터)이 지나면 남은 건은 리스(10분) 뒤 다음 회차로 미룬다. */
 const DEPOSIT_REVERSAL_BUDGET_MS = 50_000;
 
@@ -225,9 +236,37 @@ export async function GET(request: Request) {
       }
     }
 
+    const closedAttempts = { checked: 0, refunded: 0, notCharged: 0, pending: 0, review: 0, failed: 0, deferred: 0, errored: false };
+    // 마지막 단계다 — 앞 단계가 시간을 다 쓰면 이번 회차는 건너뛴다(처리 차례·조회 횟수를 소모하지 않게 고르기 전에 본다).
+    if (providers.includes('toss') && Date.now() - started <= CLOSED_ATTEMPT_BUDGET_MS) {
+      try {
+        const processor = createRuntimeClosedAttemptPayments(service);
+        const claims = await processor.claimDue(CLOSED_ATTEMPT_LIMIT);
+        closedAttempts.checked = claims.length;
+        for (const claim of claims) {
+          // 미룬 건은 DB가 건 5분 임대 뒤에 다시 뽑힌다.
+          if (Date.now() - started > CLOSED_ATTEMPT_BUDGET_MS) { closedAttempts.deferred += 1; continue; }
+          try {
+            const result = await processor.finish(claim);
+            if (result.resolution === 'refunded') closedAttempts.refunded += 1;
+            else if (result.resolution === 'not_charged') closedAttempts.notCharged += 1;
+            else if (result.resolution === 'pending') closedAttempts.pending += 1;
+            else closedAttempts.review += 1;
+          } catch (error) {
+            closedAttempts.failed += 1;
+            console.error('[cron/payment-reconciliation] closed attempt payment failed', { code: cronErrorCode(error) });
+          }
+        }
+      } catch (error) {
+        closedAttempts.errored = true;
+        console.error('[cron/payment-reconciliation] closed attempt phase failed', { code: cronErrorCode(error) });
+      }
+    }
+
     const ok = counts.failed === 0 && counts.unavailable === 0 && refunds.unavailable === 0 && refunds.recordFailed === 0 && !refunds.errored
-      && reversals.unavailable === 0 && reversals.failed === 0 && !reversals.errored;
-    return run.finish(Response.json({ ok, ...counts, reversals, refunds }, { status: ok ? 200 : 503, headers }));
+      && reversals.unavailable === 0 && reversals.failed === 0 && !reversals.errored
+      && closedAttempts.failed === 0 && !closedAttempts.errored;
+    return run.finish(Response.json({ ok, ...counts, closedAttempts, reversals, refunds }, { status: ok ? 200 : 503, headers }));
   } catch (error) {
     return run.fail(error, Response.json({ ok: false }, { status: 503, headers }));
   }

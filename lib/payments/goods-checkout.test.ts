@@ -397,6 +397,26 @@ describe('GoodsPaymentCheckout', () => {
     expect(onApproved).toHaveBeenCalledTimes(2);
   });
 
+  it('이미 결제 없이 닫힌(canceled) 시도의 콜백은 승인 API 없이 닫힌 시도로 표시한다(20261202130000)', async () => {
+    const { checkout } = checkoutFixture([outcome('canceled')]);
+    await checkout.prepare({ userId: USER_ID, orderId: ORDER_ID });
+    // 첫 콜백은 이번 콜백에서 취소로 닫힌 것이다 — 닫힌 시도 표시가 없다.
+    const first = await checkout.confirm(CALLBACK);
+    expect(first).toMatchObject({ outcome: 'canceled' });
+    expect(first).not.toHaveProperty('closedBeforeReturn');
+    // 그 뒤 같은 시도로 돌아온 콜백(재생)은 이미 닫힌 시도다.
+    await expect(checkout.confirm(CALLBACK)).resolves.toMatchObject({ outcome: 'canceled', closedBeforeReturn: true });
+  });
+
+  it('거절(declined) 종결 재생은 닫힌 시도 표시를 하지 않는다', async () => {
+    const { checkout } = checkoutFixture([outcome('declined')]);
+    await checkout.prepare({ userId: USER_ID, orderId: ORDER_ID });
+    await checkout.confirm(CALLBACK);
+    const replay = await checkout.confirm(CALLBACK);
+    expect(replay).toMatchObject({ outcome: 'declined' });
+    expect(replay).not.toHaveProperty('closedBeforeReturn');
+  });
+
   it('DB finalization guard가 approved를 뒤집으면 onApproved를 부르지 않는다', async () => {
     const onApproved = vi.fn().mockResolvedValue(undefined);
     const { checkout, repository } = checkoutFixture([outcome('approved')], onApproved);

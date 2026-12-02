@@ -65,6 +65,7 @@ const TEMPLATE_LABELS: Record<EmailTemplateName, string> = {
   order_virtual_account: '가상계좌 입금 안내',
   order_deposit_reversal: '가상계좌 재입금·자동 취소 안내',
   order_refund_account: '가상계좌 환불 계좌 입력 요청',
+  order_closed_payment_refund: '닫힌 주문 결제 자동 환불 안내',
 };
 
 export function emailTemplateLabel(template: EmailTemplateName): string {

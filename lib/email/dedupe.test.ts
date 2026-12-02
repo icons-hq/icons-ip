@@ -9,6 +9,7 @@ import {
   restockAlertEmailDedupeKey,
   virtualAccountEmailDedupeKey,
   depositReversalEmailDedupeKey,
+  closedAttemptRefundEmailDedupeKey,
   refundAccountEmailDedupeKey,
 } from './dedupe';
 
@@ -166,6 +167,14 @@ describe('virtualAccountEmailDedupeKey', () => {
   it('주문 메일 재발송 파서의 대상이 아니다', () => {
     expect(parseOrderEmailDedupeKey(virtualAccountEmailDedupeKey(ORDER_ID))).toBeNull();
     expect(isOrderEmailTemplateName('order_virtual_account')).toBe(false);
+  });
+});
+
+describe('closedAttemptRefundEmailDedupeKey', () => {
+  it('결제 시도마다 한 통이고 운영자 재발송 대상이 아니다', () => {
+    expect(EMAIL_TEMPLATE_NAMES).toContain('order_closed_payment_refund');
+    expect(closedAttemptRefundEmailDedupeKey(ORDER_ID)).toBe(`order_closed_payment_refund:${ORDER_ID}`);
+    expect(parseOrderEmailDedupeKey(closedAttemptRefundEmailDedupeKey(ORDER_ID))).toBeNull();
   });
 });
 
