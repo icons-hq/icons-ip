@@ -147,6 +147,81 @@ describe('MyGradeBenefits', () => {
     expect(html).toContain('지난달에 받지 못한 몫을 나중에 몰아서 드리지는 않아요');
   });
 
+  /* 2026-12-02 등급 혜택 쿠폰 0개로 운영 중 "쿠폰함에서 확인" 안내가 나가 문의가 왔다 — 운영하는 지급 방식만 말한다. */
+  describe('promises only the payout methods in use', () => {
+    const UPGRADE_LINE = '승급 지급 쿠폰은 등급이 오를 때';
+    const MONTHLY_LINE = '매월 지급 쿠폰은 등급에 오른 뒤';
+    const MONTHLY_GUIDE = '매월 지급 쿠폰은 매월 1일 0시';
+    const UPGRADE_GUIDE = '쿠폰마다 한 번만 지급';
+    const CTA = '등급 혜택 쿠폰 확인';
+    const COUPON_BOX = '받은 쿠폰은 쿠폰함에서 바로 확인할 수 있어요.';
+
+    it('makes no coupon promise when no grade benefit coupon is paid out', () => {
+      const none: LoyaltyGradeBenefits = {
+        creditRatesEnabled: false,
+        grades: benefits.grades.map((row) => ({ ...row, creditRateBps: null, couponCounts: { goods: 0, shipping: 0, monthly: 0 }, coupons: [] })),
+      };
+      const html = render({ benefits: none });
+
+      for (const promise of [UPGRADE_LINE, MONTHLY_LINE, MONTHLY_GUIDE, UPGRADE_GUIDE, CTA, COUPON_BOX, '혜택 지급</p>']) {
+        expect(html).not.toContain(promise);
+      }
+      expect(html).toContain('지금은 이 등급에 지급 중인 혜택이 없어요.');
+      expect(html).toContain('등급은 최근 90일 동안 결제가 완료된 주문을 기준으로 결제 완료·취소 때 다시 계산돼요.');
+      expect(html).toContain('등급 산정 기준');
+    });
+
+    it('describes only upgrade payouts when every coupon is paid on upgrade', () => {
+      const html = render();
+
+      expect(html).toContain(UPGRADE_LINE);
+      expect(html).toContain(UPGRADE_GUIDE);
+      expect(html).toContain(CTA);
+      expect(html).toContain(COUPON_BOX);
+      expect(html).not.toContain(MONTHLY_LINE);
+      expect(html).not.toContain(MONTHLY_GUIDE);
+    });
+
+    it('describes only monthly payouts when every coupon is paid monthly', () => {
+      const monthlyOnly: LoyaltyGradeBenefits = {
+        ...ratesOff,
+        grades: [
+          { ...ratesOff.grades[0] },
+          { ...ratesOff.grades[1], couponCounts: { goods: 1, shipping: 0, monthly: 1 }, coupons: [{ ...SILVER_COUPON, cadence: 'monthly' }] },
+          { ...ratesOff.grades[2], couponCounts: { goods: 1, shipping: 0, monthly: 1 } },
+          { ...ratesOff.grades[3] },
+        ],
+      };
+      const html = render({ benefits: monthlyOnly });
+
+      expect(html).toContain(MONTHLY_LINE);
+      expect(html).toContain(MONTHLY_GUIDE);
+      expect(html).toContain(CTA);
+      expect(html).not.toContain(UPGRADE_LINE);
+      expect(html).not.toContain(UPGRADE_GUIDE);
+    });
+
+    it('keeps the payout section for grade credit rates alone', () => {
+      const ratesOnly: LoyaltyGradeBenefits = {
+        ...benefits,
+        grades: benefits.grades.map((row) => ({ ...row, couponCounts: { goods: 0, shipping: 0, monthly: 0 }, coupons: [] })),
+      };
+      const html = render({ benefits: ratesOnly });
+
+      expect(html).toContain('혜택 지급</p>');
+      expect(html).toContain('등급 적립금은 기본 적립금 정책의 주문당·보유 한도 안에서 쌓여요.');
+      expect(html).not.toContain(UPGRADE_GUIDE);
+      expect(html).not.toContain(CTA);
+    });
+
+    it('does not promise coupons it could not read', () => {
+      const html = render({ benefits: null });
+
+      expect(html).not.toContain(UPGRADE_LINE);
+      expect(html).not.toContain(CTA);
+    });
+  });
+
   it('keeps a manually held grade row even without automatic promotion', () => {
     const html = render({ benefits: platinumBenefits, standing: { ...standing, grade: 'platinum', nextNote: null } });
 

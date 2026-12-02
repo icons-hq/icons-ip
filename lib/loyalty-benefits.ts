@@ -183,6 +183,25 @@ export function gradeBenefitMonthlyNote(counts: GradeBenefitCouponCounts): strin
   return counts.monthly > 0 ? `그중 ${counts.monthly.toLocaleString('ko-KR')}장은 이 등급에 오른 뒤 돌아오는 매월 1일부터 한 장씩 지급돼요` : null;
 }
 
+/**
+ * 지금 지급 중인 등급 혜택 쿠폰의 지급 방식 — 안내 문구는 운영하는 방식만 말한다(없는 쿠폰을 약속하지 않는다).
+ * 오른 등급은 쿠폰 내용으로, 오르지 않은 등급은 종류별 장수로 판단한다. 혜택을 읽지 못했으면 둘 다 false 다.
+ */
+export function gradeBenefitCadencesInUse(benefits: LoyaltyGradeBenefits | null): { upgrade: boolean; monthly: boolean } {
+  let upgrade = false;
+  let monthly = false;
+  for (const row of benefits?.grades ?? []) {
+    for (const coupon of row.coupons) {
+      if (coupon.cadence === 'monthly') monthly = true;
+      else upgrade = true;
+    }
+    const { goods, shipping, monthly: monthlyCount } = row.couponCounts;
+    if (monthlyCount > 0) monthly = true;
+    if (goods + shipping > monthlyCount) upgrade = true;
+  }
+  return { upgrade, monthly };
+}
+
 /** 등급표 아래 '등급 적립금은 … 한도 안에서 쌓여요' 안내를 쓸지 — 표가 적립률 줄을 하나라도 그릴 때만. */
 export function hasGradeCreditRates(benefits: LoyaltyGradeBenefits | null): boolean {
   return Boolean(benefits?.creditRatesEnabled && benefits.grades.some((row) => (row.creditRateBps ?? 0) > 0));
