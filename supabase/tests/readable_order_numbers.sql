@@ -47,6 +47,8 @@ select pg_temp.number_assert(not exists(select 1 from private.commerce_number_co
 select pg_temp.number_error($sql$update public.orders set order_number='2030010119999999' where id='c6010000-0000-4000-8000-000000000002'$sql$,'commerce_number_immutable');
 select pg_temp.number_error($sql$insert into public.orders(user_id,status,total,address,order_number) values('c6010000-0000-4000-8000-000000000001','pending',1000,'{}','2030010119999999')$sql$,'commerce_number_is_generated');
 update private.commerce_number_day_bases set base=base-9999999 where business_date='2030-01-02' and kind=1;
+-- 옛 카운터는 새로 쓰기를 재시도 오류로 거절한다(적용 순간 옛 본문이 올린 번호와 새 번호가 겹치지 않게).
+select pg_temp.number_error($sql$insert into private.commerce_number_counters(business_date,kind,last_value) values('2030-01-03',1,1)$sql$,'commerce_number_counter_retired');
 select pg_temp.number_error($sql$select private.next_commerce_number('2030-01-01T15:00:00Z',1::smallint)$sql$,'commerce_number_counters_last_value_check');
 
 set local role authenticated;

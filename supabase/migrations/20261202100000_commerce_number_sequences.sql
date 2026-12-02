@@ -14,8 +14,27 @@
 --   · 실패하거나 되돌린 주문도 시퀀스 값을 쓰므로 그날 일련번호에 빈 번호가 생긴다(종전에는 되돌리면 번호도 되돌아갔다).
 --     형식(16·20자리), 종류 자리, 무통장 입금코드(10일 주기 자리 + 일련번호 끝 5자리) 규칙과 그 고유성 보장은 그대로다.
 --   · 하루 최대 건수(날짜·종류별 9,999,999)를 넘으면 종전처럼 잘린 번호를 만들지 않고 실패한다(같은 오류 이름).
---   · 종전 카운터 테이블은 지우지 않는다(이미 나간 번호의 기준값을 정할 때 읽는다). 새 번호는 카운터를 올리지 않는다.
+--   · 종전 카운터 테이블은 지우지 않는다(이미 나간 번호의 기준값을 정할 때 읽는다). 새 번호는 카운터를 올리지 않고,
+--     카운터에 새로 쓰는 것은 재시도 오류(40001)로 거절한다 — 이 migration이 커밋되는 순간 옛 본문으로 번호를 받던 주문이
+--     카운터를 더 올려 새 번호와 겹치는 일을 막는다(그 주문은 실패하고, 앱의 주문 자동 재시도가 새 본문으로 다시 만든다).
+--   · 되돌릴 때: 옛 본문으로 돌리기 전에 카운터를 날짜·종류별로 이미 나간 최대 일련번호까지 올리고 거절 트리거를 지운다
+--     (docs/runbooks/order-reference-numbers.md).
 begin;
+set local lock_timeout = '5s';
+
+-- 옛 본문이 카운터를 올리지 못하게 먼저 잠그고 거절 트리거를 단다. 이미 번호를 받은 옛 트랜잭션은 이 잠금이 기다려 주므로
+-- 아래 기준값 계산에 그 번호가 들어간다.
+lock table private.commerce_number_counters in exclusive mode;
+create function private.reject_retired_commerce_number_counter()
+returns trigger language plpgsql security definer set search_path='' as $$
+begin
+  raise exception using errcode = '40001',
+    message = 'commerce_number_counter_retired: daily serials now come from sequences (20261202100000); retry the transaction';
+end $$;
+revoke all on function private.reject_retired_commerce_number_counter() from public, anon, authenticated, service_role;
+create trigger commerce_number_counters_retired
+  before insert or update on private.commerce_number_counters
+  for each row execute function private.reject_retired_commerce_number_counter();
 
 create table private.commerce_number_day_bases (
   business_date date not null,
@@ -70,6 +89,7 @@ begin
   select d.day, p_kind, private.commerce_number_seq_current(p_kind, (d.day - date '2000-01-01') % 10) - coalesce(c.last_value, 0)
     from (select (p_from + i) as day from generate_series(0, least(9, date '9999-12-31' - p_from)) i) d
     left join private.commerce_number_counters c on c.business_date = d.day and c.kind = p_kind
+   order by d.day  -- 범위가 겹치는 두 준비가 같은 순서로 넣어 서로 기다리다 교착하지 않게
   on conflict (business_date, kind) do nothing;
 end $$;
 revoke all on function private.prepare_commerce_number_days(date, smallint) from public, anon, authenticated, service_role;
@@ -106,9 +126,8 @@ begin
 end $$;
 revoke all on function private.next_commerce_sequence(date, smallint) from public, anon, authenticated, service_role;
 
--- 오늘(KST)부터 10일치 기준값을 지금 정해 둔다. 오늘 이미 카운터로 나간 번호가 있으면 그 뒤를 잇는다.
--- 이 migration 도중에 옛 함수로 번호를 받던 주문이 카운터를 더 올리지 않도록, 카운터를 잠근 뒤 읽는다.
-lock table private.commerce_number_counters in exclusive mode;
+-- 오늘(KST)부터 10일치 기준값을 지금 정해 둔다. 오늘 이미 카운터로 나간 번호가 있으면 그 뒤를 잇는다
+-- (카운터는 위에서 잠갔고 이제 더 오르지 않는다).
 select private.prepare_commerce_number_days((now() at time zone 'Asia/Seoul')::date, k::smallint) from generate_series(1,3) k;
 
 -- private 스키마만 바꾸므로 Data API 스키마를 다시 읽힐 필요가 없다(notify pgrst 없음).
