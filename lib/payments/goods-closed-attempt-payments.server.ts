@@ -57,17 +57,18 @@ function reason(code: string | undefined, fallback: string): string {
   return code && REASON_CODE.test(code) ? code : fallback;
 }
 
-function fromReconcile(outcome: ReconcileOutcome): { readonly resolution: ClosedAttemptPaymentResolution | 'approved'; readonly reasonCode: string } {
+function fromReconcile(outcome: ReconcileOutcome): { readonly resolution: ClosedAttemptPaymentResolution | 'approved' | 'already_canceled'; readonly reasonCode: string } {
   switch (outcome.outcome) {
     case 'approved':
       return { resolution: 'approved', reasonCode: reason(outcome.reasonCode, 'provider_approved') };
     // 승인 불성립(EXPIRED·ABORTED·부재·가상계좌 반납) — 이 주문으로 잡힌 돈이 없다.
     case 'declined':
       return { resolution: 'not_charged', reasonCode: reason(outcome.reasonCode, 'provider_not_charged') };
-    // 승인됐던 결제가 이미 전액 취소돼 있다 — 우리 취소가 결과를 남기기 전에 끊겼거나 결제사에서 취소됐다. 돈은 돌아갔으니 환불로 닫고
-    // 고객 안내·운영 알림을 보낸다('청구 없음'으로 닫으면 청구 뒤 환불된 사실이 원장에서 사라진다).
+    // 승인됐던 결제가 이미 전액 취소돼 있다 — 우리 취소가 결과를 남기기 전에 끊겼거나 결제사에서 취소됐다. '청구 없음'으로 닫으면 청구 뒤
+    // 환불된 사실이 원장에서 사라지므로 환불로 닫는다. 다만 가상계좌는 취소 뒤 은행 송금이 실패할 수 있어, 환불 경로의 확인(취소 전 조회의
+    // 송금 실패 판정 — 이미 전액 취소면 결제사를 다시 부르지 않는다)을 거친다.
     case 'canceled':
-      return { resolution: 'refunded', reasonCode: reason(outcome.reasonCode, 'provider_payment_canceled') };
+      return { resolution: 'already_canceled', reasonCode: reason(outcome.reasonCode, 'provider_payment_canceled') };
     case 'needs_review':
       return { resolution: 'needs_review', reasonCode: reason(outcome.reasonCode, 'provider_needs_review') };
     // 인증 뒤 승인 대기·조회 일시 실패, 반납하지 못한 입금 대기 — 다음 재확인이 다시 본다.
@@ -105,7 +106,7 @@ export function createClosedAttemptPaymentResolver(dependencies: ClosedAttemptPa
     if (inquiredKey) paymentKey = inquiredKey;
 
     const mappedResolution = mapped.resolution;
-    if (mappedResolution === 'approved') {
+    if (mappedResolution === 'approved' || mappedResolution === 'already_canceled') {
       if (!inquiredKey) {
         verdict = { resolution: 'needs_review', reasonCode: 'provider_payment_key_missing' };
       } else {
@@ -218,6 +219,21 @@ export function createClosedAttemptPaymentRepository(client: RpcClient) {
       const { data, error } = await client.rpc('service_claim_due_closed_attempt_payments', { p_limit: limit });
       if (error || !Array.isArray(data)) throw new Error('closed_attempt_payment_claim_failed');
       return data.map(parseClosedAttemptPaymentClaim).filter((claim): claim is ClosedAttemptPaymentClaim => claim !== null);
+    },
+    /** 보내지 못한 자동 환불 안내 메일(환불 뒤 3일 안). 고르는 순간 시도 시각이 남아 10분 안에 다시 뽑히지 않는다. */
+    async claimRefundNotices(limit: number): Promise<Array<{ readonly attemptId: string; readonly orderId: string }>> {
+      const { data, error } = await client.rpc('service_claim_closed_attempt_refund_notices', { p_limit: limit });
+      if (error || !Array.isArray(data)) throw new Error('closed_attempt_refund_notice_claim_failed');
+      return data.flatMap((row: unknown) => {
+        const record = row as Record<string, unknown> | null;
+        return record && typeof record.attemptId === 'string' && UUID.test(record.attemptId)
+          && typeof record.orderId === 'string' && UUID.test(record.orderId)
+          ? [{ attemptId: record.attemptId, orderId: record.orderId }] : [];
+      });
+    },
+    async markRefundNotified(attemptId: string): Promise<void> {
+      const { error } = await client.rpc('service_mark_closed_attempt_refund_notified', { p_attempt_id: attemptId });
+      if (error) throw new Error('closed_attempt_refund_notice_mark_failed');
     },
     async settle(input: {
       readonly attemptId: string;

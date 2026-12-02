@@ -21,12 +21,28 @@ export function createRuntimeClosedAttemptPayments(service: ServiceClient = crea
     gateway: createRuntimeAttemptPaymentGateway(service, 'toss', getPaymentGateway('toss')),
     settle: repository.settle,
   });
+  /**
+   * 자동 환불 안내 메일을 보낸다. 보냈거나 보낼 수 없음이 확정되면(받는 사람 없음 등) 끝으로 남기고, 실패면 남기지 않아 10분 주기 재확인이
+   * 다시 보낸다(dedupe 키가 시도 id라 이미 보낸 메일은 다시 나가지 않는다).
+   */
+  async function notifyRefund(attemptId: string, orderId: string): Promise<'sent' | 'skipped' | 'failed'> {
+    const sent = await sendClosedAttemptRefundEmail(orderId, attemptId);
+    if (sent.status === 'failed') {
+      console.error(`[payments/goods] closed attempt refund email failed (attempt:${attemptId})`);
+      return 'failed';
+    }
+    await repository.markRefundNotified(attemptId);
+    return sent.status;
+  }
   async function finish(claim: ClosedAttemptPaymentClaim): Promise<ClosedAttemptPaymentResult> {
     const result = await resolve(claim);
-    // 처음 환불로 닫힌 때만 보낸다. 메일은 dedupe 키(시도 id)로 한 통이라 다시 불려도 같다.
+    // 처음 환불로 닫힌 때만 여기서 보낸다. 실패하면 재확인이 다시 보낸다.
     if (result.resolution === 'refunded' && result.settlement?.transitioned) {
-      const sent = await sendClosedAttemptRefundEmail(result.settlement.orderId, claim.attempt.id);
-      if (sent.status === 'failed') console.error(`[payments/goods] closed attempt refund email failed (attempt:${claim.attempt.id})`);
+      try {
+        await notifyRefund(claim.attempt.id, result.settlement.orderId);
+      } catch {
+        console.error(`[payments/goods] closed attempt refund notice failed (attempt:${claim.attempt.id})`);
+      }
     }
     return result;
   }
@@ -40,6 +56,9 @@ export function createRuntimeClosedAttemptPayments(service: ServiceClient = crea
     /** 재확인 때가 된 건들(10분 주기 크론). */
     claimDue: repository.claimDue,
     finish,
+    /** 보내지 못한 자동 환불 안내 메일을 다시 보낸다(10분 주기 크론). */
+    claimRefundNotices: repository.claimRefundNotices,
+    notifyRefund,
   };
 }
 

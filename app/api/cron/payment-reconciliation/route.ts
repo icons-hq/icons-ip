@@ -77,6 +77,7 @@ const DEPOSIT_REVERSAL_LIMIT = 3;
  * 라우트 시작부터 35초가 지나면 새 건을 시작하지 않는다(35 + 50 < maxDuration 90).
  */
 const CLOSED_ATTEMPT_LIMIT = 5;
+const CLOSED_ATTEMPT_NOTICE_LIMIT = 10;
 const CLOSED_ATTEMPT_BUDGET_MS = 35_000;
 /** 되돌림 처리는 결제 재확인 뒤에 돈다 — 이 시간(라우트 시작부터)이 지나면 남은 건은 리스(10분) 뒤 다음 회차로 미룬다. */
 const DEPOSIT_REVERSAL_BUDGET_MS = 50_000;
@@ -236,7 +237,7 @@ export async function GET(request: Request) {
       }
     }
 
-    const closedAttempts = { checked: 0, refunded: 0, notCharged: 0, pending: 0, review: 0, failed: 0, deferred: 0, errored: false };
+    const closedAttempts = { checked: 0, refunded: 0, notCharged: 0, pending: 0, review: 0, failed: 0, deferred: 0, notices: 0, noticeFailed: 0, errored: false };
     // 마지막 단계다 — 앞 단계가 시간을 다 쓰면 이번 회차는 건너뛴다(처리 차례·조회 횟수를 소모하지 않게 고르기 전에 본다).
     if (providers.includes('toss') && Date.now() - started <= CLOSED_ATTEMPT_BUDGET_MS) {
       try {
@@ -255,6 +256,15 @@ export async function GET(request: Request) {
           } catch (error) {
             closedAttempts.failed += 1;
             console.error('[cron/payment-reconciliation] closed attempt payment failed', { code: cronErrorCode(error) });
+          }
+        }
+        // 보내지 못한 자동 환불 안내 메일을 다시 보낸다(메일 실패는 다음 회차가 다시 집는다 — 회차를 실패로 만들지 않는다).
+        if (Date.now() - started <= CLOSED_ATTEMPT_BUDGET_MS) {
+          const notices = await processor.claimRefundNotices(CLOSED_ATTEMPT_NOTICE_LIMIT);
+          for (const notice of notices) {
+            const sent = await processor.notifyRefund(notice.attemptId, notice.orderId).catch(() => 'failed' as const);
+            if (sent === 'failed') closedAttempts.noticeFailed += 1;
+            else closedAttempts.notices += 1;
           }
         }
       } catch (error) {

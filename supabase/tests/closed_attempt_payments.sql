@@ -13,7 +13,8 @@ end $$;
 select pg_temp.ok(not exists(
   select 1 from unnest(array[
     'public.service_note_closed_attempt_payment(uuid,text,text)', 'public.service_claim_closed_attempt_payment(uuid)',
-    'public.service_claim_due_closed_attempt_payments(integer)', 'public.service_settle_closed_attempt_payment(uuid,text,text,text)']) f,
+    'public.service_claim_due_closed_attempt_payments(integer)', 'public.service_settle_closed_attempt_payment(uuid,text,text,text)',
+    'public.service_claim_closed_attempt_refund_notices(integer)', 'public.service_mark_closed_attempt_refund_notified(uuid)']) f,
     unnest(array['anon', 'authenticated']) r where has_function_privilege(r, f, 'execute'))
   and has_function_privilege('service_role', 'public.service_note_closed_attempt_payment(uuid,text,text)', 'execute')
   and has_function_privilege('service_role', 'public.service_settle_closed_attempt_payment(uuid,text,text,text)', 'execute')
@@ -101,6 +102,20 @@ select pg_temp.ok((select count(*) = 1 from private.admin_operation_alerts a
   'refund raises one system alert');
 select pg_temp.expect_error($q$select public.service_settle_closed_attempt_payment('c7030000-0000-4000-8000-000000000002', 'approved', null, null)$q$,
   'closed_attempt_payment_invalid_status');
+
+-- 5a) 자동 환불 안내 메일: 환불로 닫은 처리자가 바로 보내므로 10분 안에는 재시도 대상이 아니다. 10분이 지나도 안 보냈으면 다시 고르고,
+--     보냄을 남기면 더는 고르지 않는다.
+select pg_temp.ok((select notice_attempted_at is not null and customer_notified_at is null
+  from private.goods_closed_attempt_payments where attempt_id = 'c7030000-0000-4000-8000-000000000002')
+  and public.service_claim_closed_attempt_refund_notices(10) = '[]'::jsonb, 'fresh refund is not retried within 10 minutes');
+update private.goods_closed_attempt_payments set notice_attempted_at = now() - interval '11 minutes' where attempt_id = 'c7030000-0000-4000-8000-000000000002';
+select pg_temp.ok(public.service_claim_closed_attempt_refund_notices(10)
+  = jsonb_build_array(jsonb_build_object('attemptId', 'c7030000-0000-4000-8000-000000000002', 'orderId', 'c7020000-0000-4000-8000-000000000002')),
+  'unsent refund notice is picked again');
+select pg_temp.ok(public.service_mark_closed_attempt_refund_notified('c7030000-0000-4000-8000-000000000002')
+  and not public.service_mark_closed_attempt_refund_notified('c7030000-0000-4000-8000-000000000002'), 'notified is recorded once');
+update private.goods_closed_attempt_payments set notice_attempted_at = now() - interval '11 minutes' where attempt_id = 'c7030000-0000-4000-8000-000000000002';
+select pg_temp.ok(public.service_claim_closed_attempt_refund_notices(10) = '[]'::jsonb, 'notified refunds are not picked');
 
 -- 5b) '청구 없음'으로 닫힌 뒤 승인(DONE) 웹훅 관측이 오면 다시 열어 바로 조회한다. 결제창 복귀 관측은 다시 열지 않는다.
 select pg_temp.ok(public.service_note_closed_attempt_payment('c7030000-0000-4000-8000-000000000001', 'pk-1', 'callback') = 'not_charged',

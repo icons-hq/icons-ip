@@ -51,13 +51,27 @@ describe('닫힌 시도의 결제 마무리', () => {
     warn.mockRestore();
   });
 
-  it('승인됐던 결제가 이미 전액 취소돼 있으면(우리 취소 뒤 끊김 등) 다시 취소하지 않고 환불로 닫는다', async () => {
+  it('승인됐던 결제가 이미 전액 취소돼 있으면(우리 취소 뒤 끊김 등) 환불 경로로 확인해 환불로 닫는다', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { gateway, settle, resolve } = harness(async () => reconciled('canceled', { reasonCode: 'provider_payment_canceled', evidence: { providerPaymentKey: 'pk-c' } }));
+    const { gateway, settle, resolve } = harness(
+      async () => reconciled('canceled', { reasonCode: 'provider_payment_canceled', evidence: { providerPaymentKey: 'pk-c' } }),
+      async () => refunded('approved', { reasonCode: 'provider_already_fully_canceled' }),
+    );
     expect((await resolve({ attempt, paymentKey: null })).resolution).toBe('refunded');
-    expect(gateway.refund).not.toHaveBeenCalled();
-    expect(settle).toHaveBeenCalledWith(expect.objectContaining({ status: 'refunded', reasonCode: 'provider_payment_canceled', paymentKey: 'pk-c' }));
+    // 환불 경로는 취소 전 조회에서 이미 전액 취소면 결제사를 다시 부르지 않고 성공으로 수렴한다(가상계좌 송금 실패는 거른다).
+    expect(gateway.refund).toHaveBeenCalledWith(expect.objectContaining({ providerPaymentKey: 'pk-c', idempotencyKey: closedAttemptRefundIdempotencyKey(attempt.id) }));
+    expect(settle).toHaveBeenCalledWith(expect.objectContaining({ status: 'refunded', reasonCode: 'provider_already_fully_canceled', paymentKey: 'pk-c' }));
     warn.mockRestore();
+  });
+
+  it('이미 취소된 가상계좌의 은행 송금이 실패했으면 환불로 닫지 않고 needs_review다', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { resolve } = harness(
+      async () => reconciled('canceled', { evidence: { providerPaymentKey: 'pk-va' } }),
+      async () => refunded('needs_review', { reasonCode: 'provider_refund_failed' }),
+    );
+    expect((await resolve({ attempt, paymentKey: null })).resolution).toBe('needs_review');
+    error.mockRestore();
   });
 
   it.each([
@@ -165,6 +179,20 @@ describe('저장소 RPC', () => {
     expect(await repository.settle({ attemptId: attempt.id, status: 'refunded', reasonCode: 'provider_refunded', paymentKey: 'pk' }))
       .toEqual({ status: 'refunded', orderId: attempt.refId, transitioned: true });
     expect(rpc).toHaveBeenLastCalledWith('service_settle_closed_attempt_payment', { p_attempt_id: attempt.id, p_status: 'refunded', p_reason: 'provider_refunded', p_payment_key: 'pk' });
+  });
+
+  it('자동 환불 안내 메일 재시도 대상을 좁혀 읽고 보냄을 남긴다', async () => {
+    const rpc = vi.fn(async (name: string) => ({
+      data: name === 'service_claim_closed_attempt_refund_notices'
+        ? [{ attemptId: attempt.id, orderId: attempt.refId }, { attemptId: 'bad', orderId: attempt.refId }]
+        : true,
+      error: null,
+    }));
+    const repository = createClosedAttemptPaymentRepository({ rpc });
+    expect(await repository.claimRefundNotices(10)).toEqual([{ attemptId: attempt.id, orderId: attempt.refId }]);
+    expect(rpc).toHaveBeenLastCalledWith('service_claim_closed_attempt_refund_notices', { p_limit: 10 });
+    await repository.markRefundNotified(attempt.id);
+    expect(rpc).toHaveBeenLastCalledWith('service_mark_closed_attempt_refund_notified', { p_attempt_id: attempt.id });
   });
 
   it('RPC 오류는 throw한다(호출자가 재전송·다음 회차로 남긴다)', async () => {

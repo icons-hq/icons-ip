@@ -21,6 +21,9 @@ create table private.goods_closed_attempt_payments (
   lease_until timestamptz,
   detected_at timestamptz not null default pg_catalog.now(),
   resolved_at timestamptz,
+  -- 자동 환불 고객 안내 메일: 보낸(또는 보낼 수 없음이 확정된) 시각과 마지막 시도 시각. 보내지 못했으면 10분 주기 재확인이 다시 보낸다.
+  customer_notified_at timestamptz,
+  notice_attempted_at timestamptz,
   updated_at timestamptz not null default pg_catalog.now(),
   check ((status = 'detected') = (resolved_at is null))
 );
@@ -160,7 +163,9 @@ begin
   end if;
   update private.goods_closed_attempt_payments c
      set status = p_status, reason_code = coalesce(v_reason, c.reason_code), provider_payment_key = coalesce(c.provider_payment_key, v_key),
-         lease_until = null, resolved_at = pg_catalog.now(), updated_at = pg_catalog.now()
+         lease_until = null, resolved_at = pg_catalog.now(), updated_at = pg_catalog.now(),
+         -- 환불로 닫는 처리자가 바로 안내 메일을 보낸다. 그 사이 재확인이 같은 메일을 다시 집지 않게 시도 시각을 남긴다.
+         notice_attempted_at = case when p_status = 'refunded' then pg_catalog.now() else c.notice_attempted_at end
    where c.attempt_id = p_attempt_id;
   if p_status in ('refunded', 'needs_review') then
     select o.order_number into v_order_number from public.orders o where o.id = v_row.order_id;
@@ -176,6 +181,46 @@ begin
 end $$;
 revoke all on function public.service_settle_closed_attempt_payment(uuid, text, text, text) from public, anon, authenticated, service_role;
 grant execute on function public.service_settle_closed_attempt_payment(uuid, text, text, text) to service_role;
+
+-- 보내지 못한 자동 환불 안내 메일(환불 뒤 3일 안, 마지막 시도 10분 뒤)을 고른다. 고르는 순간 시도 시각을 남긴다.
+create function public.service_claim_closed_attempt_refund_notices(p_limit integer)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+declare v_result jsonb;
+begin
+  if p_limit is null or p_limit < 1 or p_limit > 50 then
+    raise invalid_parameter_value using message = 'closed_attempt_payment_invalid_limit';
+  end if;
+  with due as (
+    select c.attempt_id from private.goods_closed_attempt_payments c
+     where c.status = 'refunded' and c.customer_notified_at is null and c.resolved_at > pg_catalog.now() - interval '3 days'
+       and (c.notice_attempted_at is null or c.notice_attempted_at < pg_catalog.now() - interval '10 minutes')
+     order by c.resolved_at
+     limit p_limit
+     for update skip locked
+  ), claimed as (
+    update private.goods_closed_attempt_payments c set notice_attempted_at = pg_catalog.now(), updated_at = pg_catalog.now()
+      from due where c.attempt_id = due.attempt_id
+    returning c.attempt_id, c.order_id, c.resolved_at
+  )
+  select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('attemptId', claimed.attempt_id, 'orderId', claimed.order_id)
+      order by claimed.resolved_at), '[]'::jsonb)
+    into v_result from claimed;
+  return v_result;
+end $$;
+revoke all on function public.service_claim_closed_attempt_refund_notices(integer) from public, anon, authenticated, service_role;
+grant execute on function public.service_claim_closed_attempt_refund_notices(integer) to service_role;
+
+-- 자동 환불 안내 메일을 보냈다(또는 보낼 수 없음이 확정됐다 — 받는 사람 없음 등). 다시 보내지 않는다.
+create function public.service_mark_closed_attempt_refund_notified(p_attempt_id uuid)
+returns boolean language sql volatile security definer set search_path = '' as $$
+  with marked as (
+    update private.goods_closed_attempt_payments c set customer_notified_at = pg_catalog.now(), updated_at = pg_catalog.now()
+     where c.attempt_id = p_attempt_id and c.status = 'refunded' and c.customer_notified_at is null
+    returning 1)
+  select exists(select 1 from marked);
+$$;
+revoke all on function public.service_mark_closed_attempt_refund_notified(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.service_mark_closed_attempt_refund_notified(uuid) to service_role;
 
 -- 고객 안내 메일 템플릿(dedupe 'order_closed_payment_refund:<시도 uuid>'). 운영자 재발송 대상은 아니다.
 create function pg_temp.closed_attempt_patch(p_function regprocedure, p_anchor text, p_replacement text)
