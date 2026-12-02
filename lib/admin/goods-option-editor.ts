@@ -44,6 +44,11 @@ type Result = { ok: true; rows: GoodsOptionRow[] } | { ok: false; error: string 
 export const GOODS_OPTION_STOP_PANEL_TITLE = '옵션 사용 중지·다시 사용';
 /** 옵션 없이 파는 상품을 부르는 이름. */
 export const GOODS_OPTION_NONE_LABEL = '옵션 없음';
+/**
+ * 옵션 없이 파는 상품의 한 줄이 저장하는 이름. 고객 화면은 이 이름일 때만 옵션 줄을 숨긴다(lib/goods-options.ts optionLabel).
+ * 화면에는 '옵션 없음'으로 부르고, 이 값은 주문·엑셀에 남는 저장값이다.
+ */
+export const GOODS_OPTION_SINGLE_ROW_NAME = '기본 옵션';
 /** 저장된 옵션을 목록에서 뺐을 때 상품 저장이 하는 일(private.save_goods_options): 주문·장바구니·재출고에 쓰였으면 사용 중지, 아니면 삭제. */
 export const GOODS_OPTION_REMOVAL_NOTE = '주문이나 장바구니에 쓰인 옵션은 지워지지 않고 사용 중지로 남습니다. 쓰인 적 없는 옵션은 재고와 함께 지워집니다. 상품을 저장해야 반영됩니다.';
 const INVALID = '저장할 수 없는 옵션 값이 있습니다. 옵션 이름·옵션 자동코드·ERP 코드·바코드·ERP 품명·옵션가·재고수량·안전재고·사용여부·옵션별 구매 제한을 확인해주세요. 옵션 자동코드와 옵션값 조합은 옵션끼리 겹칠 수 없습니다. 옵션가·재고수량·안전재고는 0 이상, 옵션별 구매 제한은 1 이상의 정수로 넣습니다. 옵션은 1~100개까지 저장할 수 있습니다.';
@@ -221,7 +226,7 @@ export function initialGoodsOptionRows(variants: (AdminGoodsVariant & GoodsVaria
     ...Object.fromEntries(GOODS_OPTION_LIMIT_KEYS.filter((key) => variant[key] !== undefined).map((key) => [key, variant[key]])),
   }));
   /* 새 상품의 기본 옵션 재고 칸은 빈 값으로 시작한다(0901-015). */
-  return rows.length ? rows : [{ name: '기본 옵션', code: '', attributes: {}, extraPrice: 0, stockQty: Number.NaN,
+  return rows.length ? rows : [{ name: GOODS_OPTION_SINGLE_ROW_NAME, code: '', attributes: {}, extraPrice: 0, stockQty: Number.NaN,
     erpCode: null, erpName: null, barcode: null, externalUpdatedAt: null }];
 }
 export function parseGoodsOptionRows(raw: string, basePrice: number): Result {
@@ -412,13 +417,15 @@ export function removeGoodsOptionRows(rows: readonly GoodsOptionRow[], keys: Rea
 }
 
 /**
- * 옵션 있음 → 옵션 없음. 첫 행(id·옵션 자동코드·재고·ERP 정보)을 남기고 옵션값을 지운다.
+ * 옵션 있음 → 옵션 없음. 첫 행(id·옵션 자동코드·재고·ERP 정보)을 남기고 옵션 이름과 옵션값을 지운다.
+ * 이름을 남기면 화면은 '옵션 없음'인데 고객 상품 화면·장바구니·주문 내역에는 그 이름이 옵션으로 보인다
+ * (2026-12-02 홍기훈 응원 슬로건에 첫 옵션 '이연'이 남은 사고). 옵션 없음 화면에는 이름 칸이 없어 운영자가 고칠 수도 없다.
  * 옵션 없이 파는 상품 화면에는 옵션별 사용여부 칸이 없으므로, 사용 중지된 첫 옵션은 사용으로 되돌린다.
  */
 export function collapseGoodsOptionRows(rows: readonly GoodsOptionRow[]): GoodsOptionRow[] {
   const [first] = rows;
   if (!first) return [];
-  return [first.isActive === false ? { ...first, attributes: {}, isActive: true } : { ...first, attributes: {} }];
+  return [{ ...first, name: GOODS_OPTION_SINGLE_ROW_NAME, attributes: {}, ...(first.isActive === false ? { isActive: true } : {}) }];
 }
 
 /**
@@ -427,7 +434,7 @@ export function collapseGoodsOptionRows(rows: readonly GoodsOptionRow[]): GoodsO
  */
 export function goodsOptionCollapseNotice(rows: readonly GoodsOptionRow[]): string {
   const [first, ...rest] = rows;
-  return `'${GOODS_OPTION_NONE_LABEL}'으로 바꾸면 첫 옵션(${first?.name ?? ''})만 옵션값 없이 남습니다. 첫 옵션의 재고수량·옵션 자동코드·ERP 정보는 그대로입니다.`
+  return `'${GOODS_OPTION_NONE_LABEL}'으로 바꾸면 첫 옵션(${first?.name ?? ''})의 재고수량·옵션 자동코드·ERP 정보만 남습니다. 옵션 이름과 옵션값은 지워져 고객 화면에 옵션이 보이지 않습니다.`
     + (first?.isActive === false ? ' 첫 옵션은 사용 중지 상태라 사용으로 바꿉니다. 판매를 멈추려면 추가 설정의 판매상태를 판매중지로 바꿔주세요.' : '')
     + (rest.length ? ` 나머지 옵션 ${rest.length}개(${optionNameList(rest)})는 목록에서 빠지고 재고 입력도 사라집니다.` : '')
     + (rest.some((row) => row.id) ? ` ${GOODS_OPTION_REMOVAL_NOTE}` : '');
