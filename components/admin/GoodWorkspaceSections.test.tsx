@@ -112,7 +112,7 @@ describe('등록 화면 예약판매 입력 — 한 번에 입력하고 저장�
     for (const gone of ['예약 대상 옵션', '<select', '<table', '예약 조건 추가', '임시저장', '승인', '적용 필수', '초안', 'type="radio"', 'type="checkbox"', '<textarea']) expect(html).not.toContain(gone);
     for (const label of ['>예약 물량</label>', '>접수 시작 (KST)</label>', '>접수 종료 (KST)</label>', '>발송 예정일</label>']) expect(html).toContain(label);
     expect(html).toContain('상품을 저장하면 바로 적용됩니다.');
-    expect(html).toContain('저장한 뒤에는 예약 물량과 일정을 고칠 수 없고');
+    expect(html).toContain('예약 물량을 재고수량과 같게 저장하면 그 뒤 재고수량을 고칠 때 예약 물량도 같이 바뀝니다.');
     expect(html).not.toContain('data-preorder-field-problem');
     /* 소속 폼을 떼어 상품 저장의 FormData·검증에 섞이지 않는다. */
     expect(html.match(/<(input|button)\b[^>]*>/g)?.every((control) => control.includes('form="good-detached-controls"'))).toBe(true);
