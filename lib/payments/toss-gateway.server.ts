@@ -233,11 +233,14 @@ interface TossGatewayOptions {
 export interface TossMerchantBindingOption {
   readonly variantKey: string;
   readonly additionalMerchantIds?: readonly string[];
+  /** 해외 발급 카드 전용 결제 UI(해외카드 MID만 연결). 있으면 주문서가 선택지로 그 결제 UI를 그린다. */
+  readonly overseasCardVariantKey?: string;
 }
 
 interface TossMerchantBinding {
   readonly variantKey: string;
   readonly additionalMerchantIds: readonly string[];
+  readonly overseasCardVariantKey: string | null;
 }
 
 /**
@@ -255,6 +258,7 @@ function resolveMerchantBinding(
     return {
       variantKey: fromEnvironment.variantKey,
       additionalMerchantIds: Object.freeze([...fromEnvironment.additionalMerchantIds]),
+      overseasCardVariantKey: fromEnvironment.overseasCardVariantKey ?? null,
     };
   }
   const variantKey = parseTossWidgetVariantKey(option.variantKey);
@@ -264,7 +268,15 @@ function resolveMerchantBinding(
   if (typeof variantKey !== 'string' || variantKey !== option.variantKey || additionalMerchantIds === null) {
     return configurationError();
   }
-  return { variantKey, additionalMerchantIds: Object.freeze(additionalMerchantIds) };
+  const overseasCardVariantKey = option.overseasCardVariantKey === undefined
+    ? null
+    : parseTossWidgetVariantKey(option.overseasCardVariantKey);
+  if (overseasCardVariantKey === false || overseasCardVariantKey === variantKey) return configurationError();
+  return {
+    variantKey,
+    additionalMerchantIds: Object.freeze(additionalMerchantIds),
+    overseasCardVariantKey: typeof overseasCardVariantKey === 'string' ? overseasCardVariantKey : null,
+  };
 }
 
 function resolveVirtualAccountEnabled(option: boolean | undefined): boolean {
@@ -1750,6 +1762,8 @@ export function createTossPaymentGateway(options: TossGatewayOptions): PaymentGa
             // MID라, 바인딩이 켜지면 MID iconsi0xvd에 연결한 ICONS 전용 결제 UI를 명시한다
             // (TOSS_WIDGET_VARIANT_KEY). 꺼져 있으면 키를 싣지 않는다 — 지금 payload 그대로다.
             ...(binding !== null ? { variantKey: binding.variantKey } : {}),
+            // 해외 발급 카드 전용 결제 UI(해외카드 MID). 국내 결제 UI와 한 결제 UI에 둘 수 없어 주문서가 선택지로 바꿔 그린다.
+            ...(binding?.overseasCardVariantKey ? { overseasVariantKey: binding.overseasCardVariantKey } : {}),
             orderId: attempt.providerOrderId,
             orderName: attempt.purpose === 'order' ? '엑스스퀘어 상품 주문' : '엑스스퀘어 티켓 주문',
             amount: attempt.amount,

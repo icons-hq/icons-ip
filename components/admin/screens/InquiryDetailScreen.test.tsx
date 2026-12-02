@@ -19,6 +19,7 @@ vi.mock('react', async () => {
   };
 });
 vi.mock('@/app/admin/inquiry-actions', () => ({
+  reopenInquiryAction: () => undefined,
   answerInquiryAction: vi.fn(),
   reassignInquiryAction: vi.fn(),
   addInquiryInternalNoteAction: vi.fn(),
