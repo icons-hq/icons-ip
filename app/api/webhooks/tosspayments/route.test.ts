@@ -41,7 +41,41 @@ function statusChangedBody(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function depositCallbackBody(status: string) {
+  // 가상계좌 입금 통보(DEPOSIT_CALLBACK) — eventType·paymentKey 없이 온다(웹훅 이벤트 문서 132).
+  return {
+    createdAt: '2026-12-02T12:11:46.000000',
+    secret: 'ps_deposit_callback_secret_not_used',
+    status,
+    transactionKey: '9FF15E1A29D0E77C218F57262BFA4986',
+    orderId: PROVIDER_ORDER_ID,
+  };
+}
+
+/** 시험 시계 — sleep이 시간을 실제로 기다리지 않고 앞으로 감는다. */
+function fakeClock() {
+  let elapsed = 0;
+  return {
+    now: () => elapsed,
+    sleep: vi.fn(async (ms: number) => {
+      elapsed += ms;
+    }),
+    elapsed: () => elapsed,
+  };
+}
+
+/** 부를 때마다 다음 상태의 시도를 돌려주고, 끝나면 마지막 상태를 계속 돌려준다. */
+function attemptStates(...states: string[]) {
+  let index = 0;
+  return vi.fn(async () => {
+    const state = states[Math.min(index, states.length - 1)]!;
+    index += 1;
+    return { id: ATTEMPT_ID, purpose: 'order' as const, refId: ORDER_ID, state };
+  });
+}
+
 function handler(overrides: Partial<Parameters<typeof createTossWebhookHandler>[0]> = {}) {
+  const clock = fakeClock();
   const deps = {
     available: () => true,
     loadAttempt: vi.fn(async () => ({
@@ -55,9 +89,11 @@ function handler(overrides: Partial<Parameters<typeof createTossWebhookHandler>[
     scheduleOrderCancellation: vi.fn(),
     checkProviderCancellation: vi.fn(async () => 'consistent' as const),
     createCaseRefFallback: () => '11111111-2222-4333-8444-555555555555',
+    now: clock.now,
+    sleep: clock.sleep,
     ...overrides,
   };
-  return { deps, post: createTossWebhookHandler(deps) };
+  return { deps, clock, post: createTossWebhookHandler(deps) };
 }
 
 describe('POST /api/webhooks/tosspayments', () => {
@@ -486,8 +522,9 @@ describe('POST /api/webhooks/tosspayments', () => {
     expect(deps.loadAttempt).not.toHaveBeenCalled();
   });
 
-  it('다른 재정합이 진행 중이면 503으로 남겨 리스 만료 뒤 재전송이 회수하게 한다', async () => {
-    const { post } = handler({
+  it('기다려도 다른 재정합이 리스를 쥐고 있으면 503으로 남겨 리스 만료 뒤 재전송이 회수하게 한다', async () => {
+    const { deps, clock, post } = handler({
+      loadAttempt: attemptStates('unknown', 'confirming'),
       reconcileGoods: vi.fn(async () => {
         throw new GoodsPaymentReconciliationInProgressError();
       }),
@@ -502,6 +539,143 @@ describe('POST /api/webhooks/tosspayments', () => {
     const body = await result.text();
     expect(JSON.parse(body)).toEqual({ error: 'reconciliation_in_progress' });
     expect(body).not.toContain(PAYMENT_KEY);
+    // 리스가 그대로면 재정합을 다시 부르지 않는다(claim 감사 기록을 쌓지 않는다). 대기는 2초 예산 안이다.
+    expect(deps.reconcileGoods).toHaveBeenCalledTimes(1);
+    expect(clock.elapsed()).toBeGreaterThan(0);
+    expect(clock.elapsed()).toBeLessThanOrEqual(2_000);
+  });
+
+  /*
+   * 2026-12-02 운영 실측: 가상계좌 입금 때 PAYMENT_STATUS_CHANGED와 DEPOSIT_CALLBACK이 몇 ms 차이로 함께 와서 늦은 쪽이 503을
+   * 받았고, 토스가 '입금완료 통보 실패' 메일을 보냈다(결제는 앞 처리가 0.4초 안에 승인). 늦은 쪽은 앞 처리가 끝나기를 기다렸다가
+   * 새 시도 상태로 다시 판정한다.
+   */
+  describe('같은 결제의 웹훅이 겹칠 때', () => {
+    it('입금 DONE이 앞 처리의 리스에 걸리면 승인을 기다렸다가 200으로 닫는다', async () => {
+      const loadOpen = vi.fn(async () => null);
+      const { deps, post } = handler({
+        loadAttempt: attemptStates('awaiting_deposit', 'confirming', 'approved'),
+        reconcileGoods: vi.fn(async () => {
+          throw new GoodsPaymentReconciliationInProgressError();
+        }),
+        depositReversal: {
+          check: vi.fn(async () => 'not_applicable' as const),
+          loadOpen,
+          settle: vi.fn(async () => 'closed' as const),
+        },
+      });
+
+      const result = await post(webhookRequest(
+        depositCallbackBody('DONE'),
+        { 'tosspayments-webhook-transmission-id': TRANSMISSION_ID },
+      ));
+
+      expect(result.status).toBe(200);
+      expect(deps.reconcileGoods).toHaveBeenCalledTimes(1);
+      expect(deps.loadAttempt).toHaveBeenCalledTimes(3);
+      // 승인된 시도로 다시 판정한다 — 열린 입금 되돌림만 보고, 정상 승인 알림(DONE)이라 결제사 취소 조회는 하지 않는다.
+      expect(loadOpen).toHaveBeenCalledWith(ATTEMPT_ID);
+      expect(deps.checkProviderCancellation).not.toHaveBeenCalled();
+      expect(deps.scheduleOrderCancellation).not.toHaveBeenCalled();
+    });
+
+    it('리스가 풀렸는데 아직 재정합 대상이면 같은 웹훅으로 다시 재정합한다', async () => {
+      const reconcileGoods = vi.fn()
+        .mockRejectedValueOnce(new GoodsPaymentReconciliationInProgressError())
+        .mockResolvedValueOnce({ outcome: 'approved' as const });
+      const { deps, post } = handler({
+        loadAttempt: attemptStates('unknown', 'confirming', 'unknown'),
+        reconcileGoods,
+      });
+
+      const result = await post(webhookRequest(
+        statusChangedBody(),
+        { 'tosspayments-webhook-transmission-id': TRANSMISSION_ID },
+      ));
+
+      expect(result.status).toBe(200);
+      expect(reconcileGoods).toHaveBeenCalledTimes(2);
+      expect(reconcileGoods).toHaveBeenNthCalledWith(2, {
+        attemptId: ATTEMPT_ID,
+        caseRef: TRANSMISSION_ID,
+        providerPaymentKeyHint: PAYMENT_KEY,
+      });
+      expect(deps.scheduleOrderCancellation).toHaveBeenCalledWith(ORDER_ID);
+    });
+
+    it('거절·반납된 가상계좌의 CANCELED는 닫힌 시도로 다시 판정해 200이다', async () => {
+      const note = vi.fn(async () => 'noted');
+      const resolveAfterResponse = vi.fn();
+      const { deps, post } = handler({
+        loadAttempt: attemptStates('needs_review', 'canceled'),
+        reconcileGoods: vi.fn(async () => {
+          throw new GoodsPaymentReconciliationInProgressError();
+        }),
+        closedAttemptPayments: { note, resolveAfterResponse },
+      });
+
+      const result = await post(webhookRequest(depositCallbackBody('CANCELED')));
+
+      expect(result.status).toBe(200);
+      expect(deps.reconcileGoods).toHaveBeenCalledTimes(1);
+      expect(note).not.toHaveBeenCalled();
+      expect(resolveAfterResponse).toHaveBeenCalledWith(ATTEMPT_ID);
+    });
+
+    it('승인으로 끝난 뒤의 취소 상태 웹훅은 결제사 직접 취소 감지까지 그대로 탄다', async () => {
+      const { deps, post } = handler({
+        loadAttempt: attemptStates('unknown', 'approved'),
+        reconcileGoods: vi.fn(async () => {
+          throw new GoodsPaymentReconciliationInProgressError();
+        }),
+      });
+
+      const result = await post(webhookRequest(
+        statusChangedBody({ status: 'CANCELED' }),
+        { 'tosspayments-webhook-transmission-id': TRANSMISSION_ID },
+      ));
+
+      expect(result.status).toBe(200);
+      expect(deps.checkProviderCancellation).toHaveBeenCalledWith({ attemptId: ATTEMPT_ID, caseRef: TRANSMISSION_ID });
+    });
+
+    it('기다리는 중 시도를 다시 읽지 못하면 500이 아니라 같은 503이다', async () => {
+      const loadAttempt = vi.fn()
+        .mockResolvedValueOnce({ id: ATTEMPT_ID, purpose: 'order' as const, refId: ORDER_ID, state: 'unknown' })
+        .mockRejectedValueOnce(new Error('db down'));
+      const { post } = handler({
+        loadAttempt,
+        reconcileGoods: vi.fn(async () => {
+          throw new GoodsPaymentReconciliationInProgressError();
+        }),
+      });
+
+      const result = await post(webhookRequest(statusChangedBody()));
+
+      expect(result.status).toBe(503);
+      expect(await result.json()).toEqual({ error: 'reconciliation_in_progress' });
+    });
+
+    it('티켓도 앞 처리가 끝나면 200으로 닫는다', async () => {
+      let calls = 0;
+      const { deps, post } = handler({
+        loadAttempt: vi.fn(async () => ({
+          id: ATTEMPT_ID,
+          purpose: 'ticket' as const,
+          refId: RESERVATION_ID,
+          state: (calls += 1) === 1 ? 'confirming' : 'approved',
+        })),
+        reconcileTicket: vi.fn(async () => {
+          throw new TicketPaymentReconciliationInProgressError();
+        }),
+      });
+
+      const result = await post(webhookRequest(statusChangedBody({ orderId: TICKET_PROVIDER_ORDER_ID })));
+
+      expect(result.status).toBe(200);
+      expect(deps.reconcileTicket).toHaveBeenCalledTimes(1);
+      expect(deps.reconcileGoods).not.toHaveBeenCalled();
+    });
   });
 
   it('티켓 재정합 진행 중도 같은 503 계약이다', async () => {

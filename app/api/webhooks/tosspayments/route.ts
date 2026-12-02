@@ -29,6 +29,7 @@ import {
   TossWebhookInvalidError,
   parseTossWebhook,
   tossWebhookCaseRef,
+  type ParsedTossWebhook,
 } from '@/lib/payments/toss-webhook.server';
 
 interface WebhookAttemptRow {
@@ -115,10 +116,33 @@ interface TossWebhookHandlerDependencies {
     readonly resolveAfterResponse: (attemptId: string) => void;
   };
   readonly createCaseRefFallback?: () => string;
+  /** 진행 중 재정합을 기다리는 시계·대기(시험용 주입). 기본은 Date.now·setTimeout이다. */
+  readonly now?: () => number;
+  readonly sleep?: (ms: number) => Promise<void>;
 }
 
 // awaiting_deposit: 가상계좌 입금 대기(ADR-0049) — 입금·입금 전 취소 웹훅이 재정합으로 닫는다.
 const RECONCILABLE_STATES = new Set(['confirming', 'awaiting_deposit', 'unknown', 'needs_review']);
+
+/*
+ * 다른 처리자가 재정합 리스를 쥐고 있을 때 웹훅이 기다리는 시간. 같은 결제의 웹훅 두 통이 몇 ms 차이로 함께 온다 —
+ * PAYMENT_STATUS_CHANGED와 DEPOSIT_CALLBACK을 둘 다 등록하면 가상계좌 상태가 바뀔 때마다 두 번 보낸다(공식문서 132
+ * /reference/using-api/webhook-events 경고), 카드는 결제 승인(confirm) 처리와 PAYMENT_STATUS_CHANGED가 겹친다. 앞 처리는 보통
+ * 1초 안에 끝난다(2026-12-02 운영 실측 0.4초). 바로 503을 주면 토스가 전송 실패로 기록하고 실패 메일을 보내므로, 리스가 풀릴 때까지
+ * 짧게 기다렸다가 같은 웹훅을 새 시도 상태로 다시 판정한다. 대기 2초 + 다시 판정(조회 8초)이 토스 응답 예산(공식문서 41 "10초 이내로
+ * 200 응답")에 대체로 든다 — 넘는 드문 경우도 결과는 예전과 같은 전송 실패 1회·재전송이다.
+ */
+const RECONCILIATION_WAIT_MS = 2_000;
+const RECONCILIATION_POLL_MS = 200;
+const RECONCILIATION_IN_PROGRESS = Symbol('reconciliation_in_progress');
+
+type PaymentStatusChangedWebhook = Extract<ParsedTossWebhook, { readonly kind: 'payment_status_changed' }>;
+
+function defaultSleep(ms: number) {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
 
 function acknowledged() {
   return Response.json({ received: true }, { status: 200 });
@@ -145,34 +169,38 @@ export function createTossWebhookHandler({
   loadPaymentKeyHint,
   closedAttemptPayments,
   createCaseRefFallback = randomUUID,
+  now = Date.now,
+  sleep = defaultSleep,
 }: TossWebhookHandlerDependencies) {
-  return async function handleTossWebhook(request: Request) {
-    if (!available()) {
-      // 자격 증명·service 미구성 — 재전송(최대 7회)이 복구 후 재시도하게 한다.
-      return Response.json({ error: 'unavailable' }, { status: 503 });
-    }
-
-    let parsed;
-    try {
-      parsed = await parseTossWebhook(request);
-    } catch (error) {
-      if (error instanceof TossWebhookInvalidError) {
-        return Response.json({ error: 'invalid_webhook' }, { status: 400 });
+  /**
+   * 다른 처리자가 쥔 재정합 리스가 풀리기를 기다린다. 시도가 confirming(리스 보유)을 벗어나면 그 새 상태를 돌려주고, 마감까지 그대로거나
+   * 다시 읽지 못하면 null이다(호출자가 503으로 남긴다). 조회 실패를 500으로 바꾸지 않는다 — 판정은 503과 같고 재전송이 다시 본다.
+   */
+  async function waitForReconciliation(providerOrderId: string, deadline: number): Promise<WebhookAttemptRow | null> {
+    while (now() + RECONCILIATION_POLL_MS <= deadline) {
+      await sleep(RECONCILIATION_POLL_MS);
+      let latest: WebhookAttemptRow | null;
+      try {
+        latest = await loadAttempt(providerOrderId);
+      } catch {
+        return null;
       }
-      throw error;
+      if (!latest) return null;
+      if (latest.state !== 'confirming') return latest;
     }
-    if (parsed.kind !== 'payment_status_changed') return acknowledged();
+    return null;
+  }
 
-    let attempt: WebhookAttemptRow | null;
-    try {
-      attempt = await loadAttempt(parsed.providerOrderId);
-    } catch {
-      // 조회 실패는 부재가 아니다. 일시 DB 장애를 200으로 닫으면 굿즈의 유일한
-      // 자동 복구 경로(재전송)가 그대로 끊긴다 — 5xx로 남겨 다시 받는다.
-      return Response.json({ error: 'attempt_lookup_failed' }, { status: 500 });
-    }
-    // 미지 식별자는 재전송해도 처리할 것이 없다 — 우리 원장의 결제가 아니다.
-    if (!attempt) return acknowledged();
+  /**
+   * 웹훅 하나를 시도의 현재 상태로 판정한다. 재정합 리스를 다른 처리자가 쥐고 있으면 응답 대신 RECONCILIATION_IN_PROGRESS를
+   * 돌려준다 — 리스를 잡지 못한 claim RPC에서 끝나 원장을 바꾸지 않았으므로(감사 기록 'in_progress'만 남는다) 같은 웹훅으로 다시
+   * 불러도 된다.
+   */
+  async function dispatch(
+    request: Request,
+    parsed: PaymentStatusChangedWebhook,
+    attempt: WebhookAttemptRow,
+  ): Promise<Response | typeof RECONCILIATION_IN_PROGRESS> {
     if (attempt.purpose === 'order' && attempt.state === 'approved' && depositReversal) {
       /*
        * 승인된 가상계좌 결제의 입금 오류 되돌림(ADR-0049 결정 4). WAITING_FOR_DEPOSIT은 되돌림 감지(조회로 확인되면 보류·기록·안내 —
@@ -295,17 +323,14 @@ export function createTossWebhookHandler({
         error instanceof GoodsPaymentReconciliationInProgressError
         || error instanceof TicketPaymentReconciliationInProgressError
       ) {
-        // 다른 처리자(confirm 핸들러·내부 reconcile)가 claim 리스를 쥐고 있다. 여기서
-        // 200을 주면 토스는 다시 보내지 않는다 — 문서 41(웹훅 재전송 정책): "200 응답을
-        // 보내지 않고 최초의 웹훅 전송이 실패하면 최대 7회(최초 전송으로부터 3일
-        // 19시간 후)까지 웹훅을 재전송합니다", 재전송 간격은 1·4·16·64·256·1024·4096분
-        // (누적 +1·+5·+21·+85분…). 원 처리자가 승인 뒤 finalize 전에 죽으면 attempt는
-        // confirming으로 남고 크론도 없다. claim 리스는 10분(supabase/migrations/
-        // 20260901110000_goods_payment_reconciliation.sql — in_progress 판정 :192-208,
-        // claim_expires_at :278)이라 503으로 남기면 3회차(+21분)부터의 재전송이 리스
-        // 만료 뒤 회수한다. 정상 결제에서 confirm 처리 중 도착한 DONE 웹훅이 1~2회 더
-        // 오는 비용은 감수한다 — 종결된 attempt에는 멱등 no-op 200이다.
-        return Response.json({ error: 'reconciliation_in_progress' }, { status: 503 });
+        // 다른 처리자(confirm 핸들러·같은 결제의 다른 웹훅·내부 reconcile)가 claim 리스를 쥐고 있다. 처리기가 리스가 풀리기를
+        // 잠깐 기다렸다가 새 시도 상태로 이 웹훅을 다시 판정한다(handleTossWebhook). 기다려도 쥐고 있으면 200이 아니라 503이다 —
+        // 200을 주면 토스는 다시 보내지 않는다. 문서 41(웹훅 재전송 정책): "200 응답을 보내지 않고 최초의 웹훅 전송이 실패하면
+        // 최대 7회(최초 전송으로부터 3일 19시간 후)까지 웹훅을 재전송합니다", 재전송 간격은 1·4·16·64·256·1024·4096분
+        // (누적 +1·+5·+21·+85분…). 원 처리자가 승인 뒤 finalize 전에 죽으면 attempt는 confirming으로 남는다. claim 리스는
+        // 10분(supabase/migrations/20260901110000_goods_payment_reconciliation.sql — in_progress 판정 :192-208,
+        // claim_expires_at :278)이라 503으로 남기면 3회차(+21분)부터의 재전송이 리스 만료 뒤 회수한다.
+        return RECONCILIATION_IN_PROGRESS;
       }
       // 재정합 실패 — 재전송이 다시 시도하도록 5xx로 남긴다.
       return Response.json({ error: 'reconciliation_failed' }, { status: 500 });
@@ -337,6 +362,50 @@ export function createTossWebhookHandler({
     // needs_review(신원 불일치·설정 오류)는 재시도해도 같은 결과라 사람이 볼 몫이고,
     // 터미널(approved·declined·canceled)은 이미 확정이다 — 둘 다 200 ack로 닫는다.
     return acknowledged();
+  }
+
+  return async function handleTossWebhook(request: Request) {
+    if (!available()) {
+      // 자격 증명·service 미구성 — 재전송(최대 7회)이 복구 후 재시도하게 한다.
+      return Response.json({ error: 'unavailable' }, { status: 503 });
+    }
+
+    let parsed;
+    try {
+      parsed = await parseTossWebhook(request);
+    } catch (error) {
+      if (error instanceof TossWebhookInvalidError) {
+        return Response.json({ error: 'invalid_webhook' }, { status: 400 });
+      }
+      throw error;
+    }
+    if (parsed.kind !== 'payment_status_changed') return acknowledged();
+
+    let attempt: WebhookAttemptRow | null;
+    try {
+      attempt = await loadAttempt(parsed.providerOrderId);
+    } catch {
+      // 조회 실패는 부재가 아니다. 일시 DB 장애를 200으로 닫으면 굿즈의 유일한
+      // 자동 복구 경로(재전송)가 그대로 끊긴다 — 5xx로 남겨 다시 받는다.
+      return Response.json({ error: 'attempt_lookup_failed' }, { status: 500 });
+    }
+    // 미지 식별자는 재전송해도 처리할 것이 없다 — 우리 원장의 결제가 아니다.
+    if (!attempt) return acknowledged();
+    /*
+     * 같은 결제의 웹훅 두 통이 함께 오면 늦은 쪽은 앞 처리의 리스에 걸린다. 리스가 풀리면 같은 웹훅을 새 시도 상태로 다시 판정한다 —
+     * 예: 입금 DONE 두 통 중 늦은 쪽은 승인된 시도를 보고 200, 거절된 가상계좌의 CANCELED는 닫힌 시도를 보고 200. 웹훅이 가리키는
+     * 판정(입금 되돌림·결제사 직접 취소 감지·닫힌 시도 결제)도 새 상태로 그대로 탄다. 마감까지 리스가 그대로면 503(재전송)이다.
+     */
+    const webhook = parsed;
+    const waitDeadline = now() + RECONCILIATION_WAIT_MS;
+    let current: WebhookAttemptRow = attempt;
+    for (;;) {
+      const response = await dispatch(request, webhook, current);
+      if (response !== RECONCILIATION_IN_PROGRESS) return response;
+      const settled = await waitForReconciliation(webhook.providerOrderId, waitDeadline);
+      if (!settled) return Response.json({ error: 'reconciliation_in_progress' }, { status: 503 });
+      current = settled;
+    }
   };
 }
 

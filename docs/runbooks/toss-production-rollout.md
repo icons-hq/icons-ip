@@ -256,8 +256,10 @@ exact SHA에서 성공한 `production_source_run_id`를 함께 쓴다.
    `EXPIRED`)은 힌트를 버리고 `GET /v1/payments/orders/{orderId}`로 판정한다 — 같은 주문번호로
    결제창을 다시 띄우면 결제(paymentKey)가 새로 생기고 버려진 결제창은 `EXPIRED` 웹훅을 보내므로
    (공식문서 127), 그 웹훅이 승인된 주문을 실패로 닫지 않게 하기 위해서다. 종결 attempt·미지
-   식별자는 200 no-op이고, 재정합이 이미 진행 중인 건은 200이 아니라 503으로 돌려 재전송이 다시
-   가져가게 한다.
+   식별자는 200 no-op이고, 재정합이 이미 진행 중인 건은 최대 2초 기다렸다가 새 상태로 다시 판정하며,
+   그래도 진행 중이면 200이 아니라 503으로 돌려 재전송이 다시 가져가게 한다. 가상계좌는
+   `PAYMENT_STATUS_CHANGED`·`DEPOSIT_CALLBACK` 두 이벤트가 입금마다 함께 와서(공식문서 132 경고) 이 대기가
+   없으면 늦은 쪽이 '가상계좌 입금완료 통보 실패' 메일로 남는다(2026-12-02 실측, 결제는 앞 처리가 확정).
 8. 취소는 `POST /v1/payments/{paymentKey}/cancel`을 `cancelAmount` 없이(=전액 취소) 호출하고,
    성공 판정은 취소 API 응답이 아니라 fresh 조회(`CANCELED`·`balanceAmount=0`·`totalAmount`
    대조)로만 한다. 원장이 결제 키를 아는 굿즈 취소는 사전·사후 조회도
