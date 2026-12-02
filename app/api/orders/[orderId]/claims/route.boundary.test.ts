@@ -35,5 +35,21 @@ describe('whole-order claim request boundary',()=>{
   expect(response.status).toBe(400);expect(await response.json()).toEqual({error:{code:'invalid_reason_type'}});
   expect(mocks.createClient).not.toHaveBeenCalled();expect(mocks.rpc).not.toHaveBeenCalled();
  });
+ // 2026-12-02 MD 요청: 고객이 적은 내용은 사유 이름 뒤에 붙여 요청 글(reason)로 남긴다. 줄바꿈은 한 칸으로 모은다.
+ it.each([['return','defect','상품 하자·오배송 반품'],['exchange','change_of_mind','단순 변심 교환']])('appends the buyer note to the %s reason',async (claimType,reasonType,label)=>{
+  const response=await POST(request({claimType,reasonType,reasonDetail:'  키링 고리가\n부러져 왔어요  '}),context());
+  expect(response.status).toBe(202);
+  expect(mocks.rpc).toHaveBeenCalledWith('request_order_claim',expect.objectContaining({p_claim_type:claimType,p_reason:`${label} · 키링 고리가 부러져 왔어요`}));
+ });
+ it('keeps the plain reason when the note is blank or the request is a cancellation',async()=>{
+  await POST(request({claimType:'return',reasonType:'defect',reasonDetail:'   '}),context());
+  await POST(request({claimType:'cancel',reasonType:'change_of_mind',reasonDetail:'메모'}),context());
+  expect(mocks.rpc.mock.calls.map(call=>call[1].p_reason)).toEqual(['상품 하자·오배송 반품','사용자 주문 취소']);
+ });
+ it('rejects a note longer than 150 characters before auth/DB',async()=>{
+  const response=await POST(request({claimType:'return',reasonType:'defect',reasonDetail:'가'.repeat(151)}),context());
+  expect(response.status).toBe(400);expect(await response.json()).toEqual({error:{code:'invalid_reason_detail'}});
+  expect(mocks.createClient).not.toHaveBeenCalled();expect(mocks.rpc).not.toHaveBeenCalled();
+ });
  it('rejects array bodies',async()=>{expect((await POST(request([]),context())).status).toBe(400);expect(mocks.rpc).not.toHaveBeenCalled();});
 });

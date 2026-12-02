@@ -4,13 +4,17 @@ import {
   buildKorpayCancellationForm,
   canRejectOrderClaim,
   isOpenOrderClaimStage,
+  normalizeOrderClaimBuyerNote,
   normalizeRefundAccount,
+  ORDER_CLAIM_BUYER_NOTE_MAX,
   ORDER_CLAIM_INTAKE_NOTICES,
   ORDER_CLAIM_STAGES,
   ORDER_CLAIM_TYPES,
   orderClaimAvailability,
+  orderClaimDefectInspectionNotice,
   orderClaimEffectiveStage,
   orderClaimNextStages,
+  orderClaimReasonWithBuyerNote,
   orderClaimReferenceLabel,
   orderClaimSlaState,
   orderClaimTypeForSlug,
@@ -324,4 +328,38 @@ it('고객 접수 안내는 출고지 대신 배송 묶음별 반송지로 말�
   for (const notice of Object.values(ORDER_CLAIM_INTAKE_NOTICES)) expect(notice).not.toContain('출고지');
   expect(ORDER_CLAIM_INTAKE_NOTICES.return).toContain('안내된 배송 묶음별 반송지에서');
   expect(ORDER_CLAIM_INTAKE_NOTICES.exchange).toContain('안내된 배송 묶음별 반송지에서');
+});
+
+/* 2026-12-02 MD 요청: 하자·오배송이면 무엇이 문제인지 남길 칸이 없었다. 요청 reason(1~200자, 사유 정정 RPC는 제어 문자를 받지 않는다)에 붙인다. */
+describe('고객이 남기는 신청 내용', () => {
+  it('공백·줄바꿈·제어 문자를 한 칸으로 모으고 비면 없음으로 본다', () => {
+    expect(normalizeOrderClaimBuyerNote('  고리가\n\t부러져\u0007 왔어요 ')).toEqual({ ok: true, value: '고리가 부러져 왔어요' });
+    expect(normalizeOrderClaimBuyerNote('   ')).toEqual({ ok: true, value: null });
+    expect(normalizeOrderClaimBuyerNote(undefined)).toEqual({ ok: true, value: null });
+    expect(normalizeOrderClaimBuyerNote(3).ok).toBe(false);
+  });
+
+  it(`${ORDER_CLAIM_BUYER_NOTE_MAX}자까지 받고, 가장 긴 사유 이름에 붙여도 요청 글 200자를 넘지 않는다`, () => {
+    const longest = normalizeOrderClaimBuyerNote('가'.repeat(ORDER_CLAIM_BUYER_NOTE_MAX));
+    expect(longest.ok && longest.value?.length).toBe(ORDER_CLAIM_BUYER_NOTE_MAX);
+    expect(normalizeOrderClaimBuyerNote('가'.repeat(ORDER_CLAIM_BUYER_NOTE_MAX + 1)).ok).toBe(false);
+    const reason = orderClaimReasonWithBuyerNote('상품 하자·오배송 반품', '가'.repeat(ORDER_CLAIM_BUYER_NOTE_MAX));
+    expect(reason.length).toBeLessThanOrEqual(200);
+    expect(reason).not.toMatch(/[\u0000-\u001f]/);
+  });
+
+  it('내용이 없으면 사유 이름 그대로다', () => {
+    expect(orderClaimReasonWithBuyerNote('단순 변심 반품', null)).toBe('단순 변심 반품');
+    expect(orderClaimReasonWithBuyerNote('상품 하자·오배송 교환', '다른 색이 왔어요')).toBe('상품 하자·오배송 교환 · 다른 색이 왔어요');
+  });
+
+  it('하자·오배송 안내는 확인 뒤 돌려보냄·왕복 배송비·연락 경로를 말한다', () => {
+    for (const type of ['return', 'exchange'] as const) {
+      const notice = orderClaimDefectInspectionNotice(type);
+      expect(notice).toContain(type === 'return' ? '반품이 진행되지 않고' : '교환이 진행되지 않고');
+      expect(notice).toContain('상품은 다시 보내드려요');
+      expect(notice).toContain('왕복 배송비는 고객님 부담');
+      expect(notice).toContain('1:1 문의');
+    }
+  });
 });
