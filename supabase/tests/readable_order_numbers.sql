@@ -21,7 +21,12 @@ select pg_temp.number_assert(not exists(select 1 from public.order_shipments s j
 select pg_temp.number_assert(not has_table_privilege('authenticated','private.commerce_number_counters','update')
   and not has_function_privilege('anon','private.next_commerce_number(timestamptz,smallint)','execute')
   and not has_function_privilege('authenticated','private.next_commerce_number(timestamptz,smallint)','execute')
-  and not has_function_privilege('service_role','private.next_commerce_number(timestamptz,smallint)','execute'), 'number generator sealed');
+  and not has_function_privilege('service_role','private.next_commerce_number(timestamptz,smallint)','execute')
+  and not has_table_privilege('authenticated','private.commerce_number_day_bases','select')
+  and not has_table_privilege('service_role','private.commerce_number_day_bases','select,update')
+  and not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace, unnest(array['anon','authenticated','service_role']) r
+    where n.nspname='private' and c.relkind='S' and c.relname like 'commerce_number_seq_%' and has_sequence_privilege(r,c.oid,'usage,select,update'))
+  and (select count(*)=30 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='private' and c.relkind='S' and c.relname like 'commerce_number_seq_%'), 'number generator sealed');
 
 -- 아래는 옛 16자리 발급의 회귀다. 시각 전환이 꺼져 있으면(infinity, migration 기본) 종전과 한 글자도 같은 번호를 받는다.
 update private.commerce_number_time_switch set switched_at='infinity' where singleton;
@@ -35,10 +40,13 @@ select pg_temp.number_assert((select order_number='2030010210000001' from public
 insert into public.orders(user_id,status,total,address,created_at)
 select 'c6010000-0000-4000-8000-000000000001','pending',1000,'{}','2030-01-01T15:00:00Z'::timestamptz from generate_series(1,100);
 select pg_temp.number_assert((select count(*)=count(distinct order_number) and count(*)=102 from public.orders where user_id='c6010000-0000-4000-8000-000000000001'), 'same timestamp orders stay unique');
-select pg_temp.number_assert((select last_value=101 from private.commerce_number_counters where business_date='2030-01-02' and kind=1), 'counter advances from existing rows');
+select pg_temp.number_assert((select max(order_number)='2030010210000101' from public.orders where user_id='c6010000-0000-4000-8000-000000000001'), 'daily serial advances from existing rows');
+-- 20261202100000: 새 번호는 종전 카운터를 올리지 않고 시퀀스·날짜 기준값으로 나간다.
+select pg_temp.number_assert(not exists(select 1 from private.commerce_number_counters where business_date='2030-01-02' and kind=1)
+  and exists(select 1 from private.commerce_number_day_bases where business_date='2030-01-02' and kind=1), 'sequence path records only the day base');
 select pg_temp.number_error($sql$update public.orders set order_number='2030010119999999' where id='c6010000-0000-4000-8000-000000000002'$sql$,'commerce_number_immutable');
 select pg_temp.number_error($sql$insert into public.orders(user_id,status,total,address,order_number) values('c6010000-0000-4000-8000-000000000001','pending',1000,'{}','2030010119999999')$sql$,'commerce_number_is_generated');
-update private.commerce_number_counters set last_value=9999999 where business_date='2030-01-02' and kind=1;
+update private.commerce_number_day_bases set base=base-9999999 where business_date='2030-01-02' and kind=1;
 select pg_temp.number_error($sql$select private.next_commerce_number('2030-01-01T15:00:00Z',1::smallint)$sql$,'commerce_number_counters_last_value_check');
 
 set local role authenticated;
