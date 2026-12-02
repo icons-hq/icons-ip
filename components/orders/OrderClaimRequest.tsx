@@ -13,7 +13,12 @@ import {
   type OrderWithdrawalReasonType,
 } from '@/lib/orders';
 import {
+  normalizeOrderClaimBuyerNote,
+  orderClaimDefectInspectionNotice,
   orderClaimIntakeNotice,
+  ORDER_CLAIM_BUYER_NOTE_MAX,
+  ORDER_CLAIM_BUYER_NOTE_REQUIRED_MESSAGE,
+  ORDER_CLAIM_BUYER_NOTE_TOO_LONG_MESSAGE,
   ORDER_CLAIM_STAGE_LABELS,
   ORDER_CLAIM_TYPE_LABELS,
   isOpenOrderClaimStage,
@@ -71,6 +76,7 @@ type ClaimSubmissionResult =
   | 'not_claimable'
   | 'partial_return_unavailable'
   | 'invalid_refund_account'
+  | 'invalid_reason_detail'
   | false;
 
 export async function submitOrderClaim(
@@ -78,6 +84,8 @@ export async function submitOrderClaim(
   input: {
     claimType: OrderClaimType;
     reasonType: OrderWithdrawalReasonType;
+    /** 고객이 적은 자세한 내용(하자·오배송이면 화면이 필수로 받는다). 서버가 사유 이름 뒤에 붙여 요청 글로 남긴다. */
+    reasonDetail?: string;
     bankName?: string;
     accountNumber?: string;
     accountHolder?: string;
@@ -101,6 +109,7 @@ export async function submitOrderClaim(
     if (code === 'partial_return_unavailable' || code === 'partial_return_item_unavailable') return 'partial_return_unavailable';
     /* 입력한 환급 계좌를 받지 않았다 — 신청 전체가 되돌려졌으니 계좌를 고쳐 다시 신청한다. */
     if (code === 'invalid_refund_account') return 'invalid_refund_account';
+    if (code === 'invalid_reason_detail') return 'invalid_reason_detail';
     return false;
   }
 
@@ -221,6 +230,8 @@ export function OrderClaimRequest({
   const [submission, setSubmission] = useState<SubmissionState>('idle');
   const [claimType, setClaimType] = useState<OrderClaimType>('return');
   const [reasonType, setReasonType] = useState<OrderWithdrawalReasonType>('change_of_mind');
+  const [reasonDetail, setReasonDetail] = useState('');
+  const [reasonDetailError, setReasonDetailError] = useState<string | null>(null);
   const [bankName, setBankName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountHolder, setAccountHolder] = useState('');
@@ -250,6 +261,13 @@ export function OrderClaimRequest({
     .find((entry) => entry.claimType === 'return')?.blockedReason ?? null;
 
   async function submit() {
+    /* 하자·오배송은 무엇이 문제인지 알아야 확인할 수 있다 — 내용을 받아야 보낸다. 단순 변심은 비워도 된다. */
+    const note = normalizeOrderClaimBuyerNote(reasonDetail);
+    if (!note.ok || (reasonType === 'defect' && !note.value)) {
+      setReasonDetailError(note.ok ? ORDER_CLAIM_BUYER_NOTE_REQUIRED_MESSAGE : note.error);
+      return;
+    }
+    setReasonDetailError(null);
     const account = normalizeRefundAccount({ accountHolder, accountNumber, bankName });
     if (!account.ok) {
       setAccountError(account.error);
@@ -279,6 +297,7 @@ export function OrderClaimRequest({
         bankName: account.value?.bankName,
         claimType,
         reasonType,
+        ...(note.value ? { reasonDetail: note.value } : {}),
         ...(items ? { items } : {}),
       });
     } catch {
@@ -287,6 +306,11 @@ export function OrderClaimRequest({
 
     if (result === 'invalid_refund_account') {
       setAccountError(VIRTUAL_ACCOUNT_REFUND_ACCOUNT_MESSAGE);
+      setSubmission('form');
+      return;
+    }
+    if (result === 'invalid_reason_detail') {
+      setReasonDetailError(ORDER_CLAIM_BUYER_NOTE_TOO_LONG_MESSAGE);
       setSubmission('form');
       return;
     }
@@ -443,6 +467,31 @@ export function OrderClaimRequest({
                 </label>
               ))}
             </fieldset>
+
+            <div className="order-cancellation-reason" data-order-claim-note={reasonType}>
+              <label htmlFor="order-claim-reason-detail">
+                {reasonType === 'defect' ? '어떤 문제가 있나요? (필수)' : '남기실 내용 (선택)'}
+              </label>
+              <textarea
+                aria-describedby="order-claim-reason-detail-count"
+                aria-invalid={reasonDetailError ? true : undefined}
+                id="order-claim-reason-detail"
+                maxLength={ORDER_CLAIM_BUYER_NOTE_MAX}
+                onChange={(event) => { setReasonDetail(event.target.value); setReasonDetailError(null); }}
+                placeholder={reasonType === 'defect'
+                  ? '예: 키링 고리가 부러져 왔어요 / 주문한 것과 다른 상품이 왔어요'
+                  : '예: 사이즈가 생각과 달라요'}
+                rows={3}
+                value={reasonDetail}
+              />
+              <span className="money-caption" id="order-claim-reason-detail-count">{[...reasonDetail].length}/{ORDER_CLAIM_BUYER_NOTE_MAX}</span>
+              {reasonDetailError ? (
+                <p className="order-cancellation-feedback order-cancellation-feedback--error" role="alert">{reasonDetailError}</p>
+              ) : null}
+            </div>
+            {reasonType === 'defect' ? (
+              <p className="money-caption" data-order-claim-defect-notice="">{orderClaimDefectInspectionNotice(claimType === 'exchange' ? 'exchange' : 'return')}</p>
+            ) : null}
 
             {claimType === 'return' ? (
               <RefundAccountFieldset

@@ -331,6 +331,11 @@ export interface InquiryAnsweredEmailInput {
   /** 운영자가 등록한 답변 본문. 줄바꿈은 그대로 살린다. */
   answerBody: string;
   inquiryUrl: string;
+  /**
+   * 운영자가 먼저 연 문의인지(반품·교환 요청 상세의 [고객에게 문의 보내기], 2026-12-02). 고객이 묻지 않았으니 '답변'이 아니라
+   * '안내'로 말하고, 답장은 같은 문의에 남기라고 한다.
+   */
+  startedByStaff?: boolean;
 }
 
 export interface RestockAlertEmailInput {
@@ -414,6 +419,7 @@ function htmlAnswerBody(body: string) {
  */
 export function renderInquiryAnsweredEmail(input: InquiryAnsweredEmailInput): RenderedEmail {
   const reference = `#${input.reference}`;
+  if (input.startedByStaff) return renderStaffStartedInquiryEmail(input, reference);
   const subject = `[엑스스퀘어] 문의에 답변이 등록됐어요 (문의번호 ${reference})`;
 
   const text = textBlock([
@@ -446,6 +452,39 @@ export function renderInquiryAnsweredEmail(input: InquiryAnsweredEmailInput): Re
     htmlButton(input.inquiryUrl, '문의 상세 보기'),
   ].join(''), '문의번호');
 
+  return { subject, text, html };
+}
+
+function renderStaffStartedInquiryEmail(input: InquiryAnsweredEmailInput, reference: string): RenderedEmail {
+  const subject = `[엑스스퀘어] ${input.title}가 도착했어요 (문의번호 ${reference})`;
+  const text = textBlock([
+    '엑스스퀘어 운영자가 1:1 문의로 안내를 보냈어요.',
+    '',
+    `문의번호: ${reference}`,
+    `문의 유형: ${input.categoryLabel}`,
+    `제목: ${input.title}`,
+    '',
+    '[안내]',
+    input.answerBody,
+    '',
+    '답장이나 사진은 같은 문의에 남겨주세요.',
+    '',
+    `문의 상세: ${input.inquiryUrl}`,
+  ]);
+  const html = htmlDocument(reference, [
+    htmlHeading(`${input.title}가 도착했어요`),
+    htmlParagraph('엑스스퀘어 운영자가 1:1 문의로 안내를 보냈어요.'),
+    htmlSectionTitle('문의 정보'),
+    htmlDefinitionRows([
+      ['문의번호', reference],
+      ['문의 유형', input.categoryLabel],
+      ['제목', input.title],
+    ]),
+    htmlSectionTitle('안내'),
+    htmlAnswerBody(input.answerBody),
+    htmlParagraph('답장이나 사진은 같은 문의에 남겨주세요.'),
+    htmlButton(input.inquiryUrl, '문의 열어 답장하기'),
+  ].join(''), '문의번호');
   return { subject, text, html };
 }
 

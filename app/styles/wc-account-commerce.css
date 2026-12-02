@@ -3256,7 +3256,8 @@ button.wc-settings__link-row[aria-disabled="true"] strong {
   opacity: 1;
 }
 
-.wc-receipt input[aria-invalid='true'] {
+.wc-receipt input[aria-invalid='true'],
+.wc-receipt textarea[aria-invalid='true'] {
   border-color: var(--wc-danger);
 }
 

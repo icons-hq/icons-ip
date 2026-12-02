@@ -403,6 +403,45 @@ export function normalizeRefundAccount(input: {
 }
 
 /* ---------------------------------------------------------------------------
+ * 고객이 남기는 신청 내용(반품·교환)
+ * ------------------------------------------------------------------------- */
+
+/**
+ * 반품·교환 신청 때 고객이 적는 자세한 내용(2026-12-02 MD 요청 — 하자·오배송이면 무엇이 문제인지 남길 칸이 없었다).
+ * 따로 칸을 만들지 않고 요청의 `reason`(1~200자)에 '사유 · 내용'으로 붙인다. `reason`은 처음부터 고객이 남긴 요청 글을 담는 칸이라
+ * 어드민 '요청 내용'·'고객이 남긴 교환 요청'과 고객 주문 상세가 그대로 읽고, 사유 정정(CLM-029)도 이 글을 고쳐 쓴다.
+ * 사유 정정 RPC가 제어 문자(줄바꿈 포함)를 받지 않아 공백은 한 칸으로 모은다. 가장 긴 사유 이름(13자)에 붙여도 200자를 넘지 않게 150자까지 받는다.
+ */
+export const ORDER_CLAIM_BUYER_NOTE_MAX = 150;
+export const ORDER_CLAIM_BUYER_NOTE_REQUIRED_MESSAGE = '어떤 문제가 있는지 적어주세요. 확인에 필요해요.';
+export const ORDER_CLAIM_BUYER_NOTE_TOO_LONG_MESSAGE = `내용은 ${ORDER_CLAIM_BUYER_NOTE_MAX}자 이내로 적어주세요.`;
+
+export type OrderClaimBuyerNoteValidation = { ok: true; value: string | null } | { ok: false; error: string };
+
+export function normalizeOrderClaimBuyerNote(value: unknown): OrderClaimBuyerNoteValidation {
+  if (value === undefined || value === null) return { ok: true, value: null };
+  if (typeof value !== 'string') return { ok: false, error: ORDER_CLAIM_BUYER_NOTE_TOO_LONG_MESSAGE };
+  /* 제어 문자·줄바꿈은 공백으로 바꿔 한 줄로 모은다. */
+  const note = value.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim();
+  if (!note) return { ok: true, value: null };
+  if ([...note].length > ORDER_CLAIM_BUYER_NOTE_MAX) return { ok: false, error: ORDER_CLAIM_BUYER_NOTE_TOO_LONG_MESSAGE };
+  return { ok: true, value: note };
+}
+
+/** 요청 `reason`: 사유 이름 뒤에 고객이 적은 내용을 붙인다. 내용이 없으면 사유 이름 그대로다. */
+export function orderClaimReasonWithBuyerNote(reasonLabel: string, note: string | null): string {
+  return note ? `${reasonLabel} · ${note}` : reasonLabel;
+}
+
+/**
+ * 하자·오배송 신청 안내. 회수한 상품을 확인했는데 하자·오배송이 아니면 요청을 거부하고 상품을 다시 보내며 왕복 배송비를 받는다
+ * (2026-12-02 MD 요청). 확인 결과와 배송비 안내는 알림과 1:1 문의로 보낸다 — 운영자가 요청 상세에서 고객에게 문의를 보낼 수 있다.
+ */
+export function orderClaimDefectInspectionNotice(claimType: Exclude<OrderClaimType, 'cancel'>): string {
+  return `보내주신 상품을 확인한 결과 하자·오배송이 아니면 ${claimType === 'exchange' ? '교환' : '반품'}이 진행되지 않고, 상품은 다시 보내드려요. 이때 왕복 배송비는 고객님 부담이에요. 확인 결과는 알림과 1:1 문의로 알려드려요.`;
+}
+
+/* ---------------------------------------------------------------------------
  * 코페이 취소 접수 양식
  * ------------------------------------------------------------------------- */
 
