@@ -44,6 +44,7 @@ vi.mock('react', async () => {
 });
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: mocks.replace }) }));
 vi.mock('@/app/admin/inquiry-actions', () => ({
+  reopenInquiryAction: () => undefined,
   answerInquiryAction: () => undefined,
   closeInquiryAction: () => undefined,
   reassignInquiryAction: () => undefined,
