@@ -3,7 +3,7 @@ import 'server-only';
 import type { PaymentAttempt, PaymentGateway, RefundOutcome, ReconcileOutcome } from './gateway';
 
 /**
- * 닫힌 주문 시도에 들어온 결제의 자동 마무리(2026-12-02, migration 20261202140000).
+ * 닫힌 주문 시도에 들어온 결제의 자동 마무리(2026-12-02, migration 20261202155000).
  *
  *  - 닫힌 결제창 결제: 재주문 등으로 이미 닫힌(canceled) 시도의 결제창에서 결제를 마치고 돌아온 경우. confirm은 승인하지 않는다.
  *    토스는 인증 뒤 10분 안에 승인하지 않은 결제를 EXPIRED로 끝낸다 — 그 뒤 조회해 '청구 없음'으로 닫는다.

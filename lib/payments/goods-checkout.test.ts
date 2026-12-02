@@ -397,7 +397,7 @@ describe('GoodsPaymentCheckout', () => {
     expect(onApproved).toHaveBeenCalledTimes(2);
   });
 
-  it('이미 결제 없이 닫힌(canceled) 시도의 콜백은 승인 API 없이 닫힌 시도로 표시한다(20261202140000)', async () => {
+  it('이미 결제 없이 닫힌(canceled) 시도의 콜백은 승인 API 없이 닫힌 시도로 표시한다(20261202155000)', async () => {
     const { checkout } = checkoutFixture([outcome('canceled')]);
     await checkout.prepare({ userId: USER_ID, orderId: ORDER_ID });
     // 첫 콜백은 이번 콜백에서 취소로 닫힌 것이다 — 닫힌 시도 표시가 없다.
