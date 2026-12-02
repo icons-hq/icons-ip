@@ -155,4 +155,17 @@ describe('runtime activation', () => {
     vi.stubEnv('VERCEL_ENV', 'production'); expect(readTossSettlementConfiguration()).toMatchObject({ mode: 'live' });
     vi.stubEnv('NEXT_PUBLIC_TOSS_CLIENT_KEY', 'test_gck_settlementfixture001'); expect(readTossSettlementConfiguration()).toBeNull();
   });
+  it('queries with the MID-scoped API key of the same mode instead of the account-wide payment key', () => {
+    vi.stubEnv('TOSS_SETTLEMENT_SYNC_ENABLED', 'true'); vi.stubEnv('TOSS_SETTLEMENT_MID', config.mId);
+    vi.stubEnv('TOSS_SECRET_KEY', 'live_gsk_settlementfixture001'); vi.stubEnv('NEXT_PUBLIC_TOSS_CLIENT_KEY', 'live_gck_settlementfixture001');
+    vi.stubEnv('VERCEL_ENV', 'production');
+    vi.stubEnv('TOSS_ESCROW_SECRET_KEY', '');
+    const accountWide = readTossSettlementConfiguration(); expect(accountWide?.secretKey).toBe('live_gsk_settlementfixture001');
+    vi.stubEnv('TOSS_ESCROW_SECRET_KEY', 'live_sk_settlementfixture001');
+    const scoped = readTossSettlementConfiguration();
+    expect(scoped).toMatchObject({ secretKey: 'live_sk_settlementfixture001', mode: 'live' });
+    expect(scoped?.scopeHash).not.toBe(accountWide?.scopeHash);
+    vi.stubEnv('TOSS_ESCROW_SECRET_KEY', 'test_sk_settlementfixture001');
+    expect(readTossSettlementConfiguration()?.secretKey).toBe('live_gsk_settlementfixture001');
+  });
 });
