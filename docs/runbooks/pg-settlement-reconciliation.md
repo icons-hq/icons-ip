@@ -8,7 +8,7 @@ migration 파일 경로는 [배포 매핑](../../supabase/manifests/admin-rollou
 
 1. 앱과 `20261020085304_pg_settlement_ledger.sql`, 정기결제 기반 및 `20261020085353_goods_transaction_settlement_profiles.sql`을 같은 배포 범위로 준비한다. migration은 격리 DB에서 검증하며 기존 개발 DB를 reset하지 않는다.
 2. 통합·계정 주매니저의 현재 `sales.manage` 권한을 확인한다. 전환 전 호환 모드에서는 기존 admin 전용이다. 부매니저·운영자에게 메뉴나 엑셀 URL만으로 접근을 열지 않는다.
-3. 실제 토스 계약 계정의 MID, 기존 `TOSS_SECRET_KEY`와 `NEXT_PUBLIC_TOSS_CLIENT_KEY`의 같은 모드, 정산 GET 조회 권한을 확인한다. 일반 결제는 기존 주문서형 키를 재사용하고, 정기결제는 저장된 billing profile·MID·환경에 정확히 대응하는 현재 키로 조회한다. 각 계약 계정에서 정산 조회가 허용되는지는 실제 확인이 필요하다. 다른 키를 임의 발급하거나 Preview/로컬에 실키를 복제하지 않는다.
+3. 실제 토스 계약 계정의 MID, 기존 `TOSS_SECRET_KEY`와 `NEXT_PUBLIC_TOSS_CLIENT_KEY`의 같은 모드, 정산 GET 조회 권한을 확인한다. 일반 결제는 연결 MID의 API 개별 연동 시크릿 키(`TOSS_ESCROW_SECRET_KEY`, 결제 키와 같은 모드)가 있으면 그 키로, 없으면 기존 주문서형 키로 조회한다. 주문서형 키(gsk)는 계정 단위라 같은 토스 계정의 다른 상점 정산까지 돌려주므로 ‘상점이 다릅니다’로 가져오기가 멈춘다(2026-12-02 운영 실측). 정기결제는 저장된 billing profile·MID·환경에 정확히 대응하는 현재 키로 조회한다. 각 계약 계정에서 정산 조회가 허용되는지는 실제 확인이 필요하다. 다른 키를 임의 발급하거나 Preview/로컬에 실키를 복제하지 않는다.
 4. 승인된 환경에서만 `TOSS_SETTLEMENT_MID`를 등록하고 `TOSS_SETTLEMENT_SYNC_ENABLED=true`로 켠다. 미설정/`false`는 비활성이며 앱 빌드의 필수 변수가 아니다. live 모드는 `VERCEL_ENV=production`에서만 연결된다. 키·MID·인증 헤더·scope 지문을 문서, 로그, 브라우저나 파일에 남기지 않는다.
 
 토스 테스트 환경의 정산 API는 기록을 제공하지 않는다. 테스트 0건과 합성 fixture의 성공을 실거래 정산 검증으로 보고하지 않는다. [공식 테스트 환경 안내](https://docs.tosspayments.com/guides/v2/get-started/environment).
