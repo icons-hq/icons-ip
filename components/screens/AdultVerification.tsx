@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { OVERSEAS_REVIEW_PATH } from '@/lib/identity/overseas-adult';
+import { OVERSEAS_REVIEW_PATH, RESIDENCE_COUNTRY_SETTINGS_HREF } from '@/lib/identity/overseas-adult';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
@@ -128,6 +128,7 @@ export function AdultVerification({
   enabled,
   next,
   overseasAvailable = true,
+  residenceChangeOpens = false,
   status,
 }: {
   eligibleBirthYear: number;
@@ -135,6 +136,8 @@ export function AdultVerification({
   next: string;
   /** 해외 신분증 신청을 보일지. 국내 회원(거주 국가 한국·인증 번호 +82)은 휴대폰 본인확인만 쓰므로 숨긴다. */
   overseasAvailable?: boolean;
+  /** 거주 국가가 한국이라서만 해외 신분증 신청이 숨겨진 회원(+82 번호 인증 없음). 설정의 거주 국가 칸으로 보낸다. */
+  residenceChangeOpens?: boolean;
   status: AdultVerificationStatus;
 }) {
   const router = useRouter();
@@ -267,6 +270,16 @@ export function AdultVerification({
             <p className="wc-adult-actions__note">
               관리자가 확인 후 승인 예정이며, 승인까지 다소 시간이 소요될 수 있습니다.
               <span lang="en">Overseas IDs are checked by an administrator, so approval may take some time.</span>
+            </p>
+          </>
+        ) : residenceChangeOpens ? (
+          <>
+            <Link className="wc-btn" href={RESIDENCE_COUNTRY_SETTINGS_HREF}>
+              거주 국가 바꾸기 · Country of residence
+            </Link>
+            <p className="wc-adult-actions__note">
+              거주 국가가 대한민국으로 되어 있어요. 해외에 살고 있다면 거주 국가를 바꾼 뒤 해외 신분증으로 신청할 수 있어요.
+              <span lang="en">Your country of residence is set to South Korea. If you live abroad, change it to apply with an overseas ID.</span>
             </p>
           </>
         ) : null}

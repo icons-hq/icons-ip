@@ -12,10 +12,12 @@ import {
   checkKakaoChannelRewardAction,
   updateMarketingConsentAction,
   updateProfileAction,
+  updateResidenceCountryAction,
   type SettingsActionState,
 } from '@/app/settings/actions';
 import Link from 'next/link';
 import { AccountDeletionPanel } from '@/components/account/AccountDeletionPanel';
+import { CountryPicker } from '@/components/account/CountryPicker';
 import { MemberActivityConsent } from '@/components/account/MemberActivityConsent';
 import { CustomerDemographicConsent } from '@/components/account/CustomerDemographicConsent';
 import { EmailChangePanel, type EmailChangePanelView } from '@/components/screens/EmailChangePanel';
@@ -26,6 +28,8 @@ import { MypageShell } from '@/components/wc/MypageShell';
 import { WcButton } from '@/components/wc/WcButton';
 import type { AccountDeletionPresentation } from '@/lib/account-deletion';
 import { ADDRESS_BOOK_PATH } from '@/lib/address-book';
+import { RESIDENCE_COUNTRIES } from '@/lib/country-names';
+import { RESIDENCE_COUNTRY_SECTION_ID } from '@/lib/identity/overseas-adult';
 import { kakaoChannelAddUrl, type KakaoLinkNotice } from '@/lib/kakao/account-link';
 import { LEGAL_DOCUMENT_LABELS, legalDocumentHref } from '@/lib/legal/links';
 import {
@@ -57,6 +61,8 @@ interface SettingsProps {
   marketingChannels?: readonly MarketingChannel[];
   isConfigured: boolean;
   nickname: string;
+  /** 가입 때 고른 거주 국가·지역(ISO 3166-1 alpha-2). 2026-11-27 이전 가입 회원은 비어 있다. */
+  residenceCountry?: string;
   /** 휴대폰 번호 인증(1014-005·006). 스위치가 꺼져 있으면 없다 — 그때 설정 화면은 예전과 같다. */
   phoneVerification?: PhoneVerificationPanelView;
   /** 로그인 이메일이 쓸 수 없는 주소(Apple 이메일 가리기 릴레이·빈 값)일 때만 있다 — 다른 이메일로 바꾸는 조각(2026-11-17). */
@@ -261,6 +267,38 @@ function KakaoChannelSection({ isConfigured, view }: { isConfigured: boolean; vi
   );
 }
 
+/* 거주 국가·지역(2026-12-02). 해외 신분증 성인 인증의 국내 회원 판정이 이 값을 읽는다 — 성인 인증 화면이
+   거주 국가만으로 막힌 회원을 이 칸(#residence-country)으로 보낸다. 고른 값은 저장해야 반영된다. */
+function ResidenceCountryForm({ initialCountry, isConfigured }: { initialCountry: string; isConfigured: boolean }) {
+  const [state, action, pending] = useActionState(updateResidenceCountryAction, emptyState);
+  const [country, setCountry] = useState(initialCountry);
+  const fieldError = state.errors?.residenceCountry;
+
+  return (
+    <form action={action} aria-labelledby="settings-residence-heading" className="wc-mypage__form" id={RESIDENCE_COUNTRY_SECTION_ID}>
+      <h2 className="wc-mypage__subtitle" id="settings-residence-heading">거주 국가·지역</h2>
+      <CountryPicker
+        errorId={fieldError ? 'settings-residence-country-error' : undefined}
+        id="settings-residence-country"
+        name="residenceCountry"
+        onChange={setCountry}
+        options={RESIDENCE_COUNTRIES}
+        value={country}
+      />
+      <div aria-label="거주 국가 저장 상태" aria-live="polite" role="group">
+        {fieldError ? (
+          <p className="wc-auth__error" id="settings-residence-country-error" role="alert">{fieldError}</p>
+        ) : null}
+        {state.errors?.form ? <div className="wc-auth__alert" role="alert">{state.errors.form}</div> : null}
+        {!pending && state.message ? <div className="wc-auth__status" role="status">{state.message}</div> : null}
+      </div>
+      <WcButton className="settings-residence-submit" disabled={!isConfigured || pending || !country} type="submit" variant="primary">
+        {pending ? '저장 중' : '거주 국가 저장'}
+      </WcButton>
+    </form>
+  );
+}
+
 /* 수단별 마케팅 정보 수신 동의(10/14 회의 S4 — LFS 설정의 메일·SMS 수신 동의와 같은 두 줄).
    동의 중이면 동의일을 함께 보여 준다(2년 재확인의 기준일). 이관 동의는 날짜 대신 "기존 동의(기록 전)". */
 function MarketingConsentRow({ channel, consent, disabled }: { channel: MarketingChannel; consent: MarketingChannelConsent | null; disabled: boolean }) {
@@ -296,6 +334,7 @@ export function Settings({
   marketingChannels = MARKETING_CHANNELS,
   isConfigured,
   nickname,
+  residenceCountry = '',
   phoneVerification,
   kakaoChannel,
 }: SettingsProps) {
@@ -410,6 +449,8 @@ export function Settings({
           {profileBusy ? '저장 중' : '프로필 저장'}
         </WcButton>
       </form>
+
+      <ResidenceCountryForm initialCountry={residenceCountry} isConfigured={isConfigured} />
 
       {emailChange ? <EmailChangePanel context="settings" isConfigured={isConfigured} view={emailChange} /> : null}
       {phoneVerification ? (

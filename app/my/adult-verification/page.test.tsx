@@ -26,10 +26,14 @@ const status = (intakeStatus: OverseasRequestStatus['intakeStatus']): OverseasRe
   intakeStatus, request: null, checkedAt: '2026-12-01T00:00:00.000Z',
 });
 
-async function overseasAvailable() {
+async function screenProps() {
   const element = await Page({ searchParams: Promise.resolve({}) });
-  if (!isValidElement<{ overseasAvailable: boolean }>(element)) throw new Error('page did not render the screen');
-  return element.props.overseasAvailable;
+  if (!isValidElement<{ overseasAvailable: boolean; residenceChangeOpens: boolean }>(element)) throw new Error('page did not render the screen');
+  return element.props;
+}
+
+async function overseasAvailable() {
+  return (await screenProps()).overseasAvailable;
 }
 
 beforeEach(() => {
@@ -45,6 +49,15 @@ describe('/my/adult-verification', () => {
   it('국내 회원(거주 국가 한국·인증 번호 +82)에게는 해외 신분증 신청을 숨긴다', async () => {
     mocks.overseas.mockResolvedValue(status('domestic_member'));
     await expect(overseasAvailable()).resolves.toBe(false);
+  });
+
+  it('거주 국가만으로 막힌 회원에게만 거주 국가 변경 길을 넘긴다', async () => {
+    mocks.overseas.mockResolvedValue({ ...status('domestic_member'), residenceChangeOpens: true });
+    await expect(screenProps()).resolves.toMatchObject({ overseasAvailable: false, residenceChangeOpens: true });
+    mocks.overseas.mockResolvedValue(status('domestic_member'));
+    await expect(screenProps()).resolves.toMatchObject({ overseasAvailable: false, residenceChangeOpens: false });
+    mocks.overseas.mockResolvedValue(null);
+    await expect(screenProps()).resolves.toMatchObject({ overseasAvailable: true, residenceChangeOpens: false });
   });
 
   it('상태를 읽지 못하면 신청 링크를 그대로 둔다(접수는 DB가 막는다)', async () => {

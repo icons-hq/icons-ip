@@ -35,11 +35,15 @@ import {
 import { saveMyMarketingConsents } from '@/lib/marketing-consent.server';
 import { createClient } from '@/lib/supabase/server';
 import { cleanupFencedGoodsAccount } from '@/lib/account-goods-cleanup.server';
+import { findCountryName } from '@/lib/country-names';
+import { ADULT_VERIFICATION_PATH } from '@/lib/identity/adult-verification-routes';
+import { OVERSEAS_REVIEW_PATH } from '@/lib/identity/overseas-adult';
 
 export interface SettingsActionState {
   errors?: {
     nickname?: string;
     avatar?: string;
+    residenceCountry?: string;
     form?: string;
   };
   message?: string;
@@ -361,6 +365,35 @@ export async function updateProfileAction(
   revalidatePath('/community');
   revalidatePath('/search');
   return { message: '프로필을 저장했어요.' };
+}
+
+/* 거주 국가·지역 변경(2026-12-02 사용자 결정). 해외 신분증 성인 인증의 국내 회원 판정이 이 값을 읽는다 — 가입 때
+   대한민국을 잘못 고른 해외 거주 회원이 직접 고친다. 본인 행 RLS와 열 권한으로 쓰고, 바뀐 기록은 DB 트리거가
+   감사 기록(member.residence_country_changed)에 남긴다. 값을 비우는 쓰기는 DB가 막는다. */
+export async function updateResidenceCountryAction(
+  _state: SettingsActionState,
+  formData: FormData,
+): Promise<SettingsActionState> {
+  const entry = formData.get('residenceCountry');
+  const country = typeof entry === 'string' ? findCountryName(entry.trim()) : undefined;
+  if (!country) return { errors: { residenceCountry: '목록에서 거주 국가·지역을 선택해주세요.' } };
+
+  const required = await requireSettingsAuth();
+  if (!required.ok) return required.state;
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from('profiles')
+    .update({ residence_country_code: country.code })
+    .eq('id', required.user.id)
+    .select('id')
+    .single();
+  if (error) return { errors: { form: '거주 국가를 저장하지 못했습니다. 다시 시도해주세요.' } };
+
+  revalidatePath(SETTINGS_PATH);
+  revalidatePath(ADULT_VERIFICATION_PATH);
+  revalidatePath(OVERSEAS_REVIEW_PATH);
+  return { message: '거주 국가를 저장했어요.' };
 }
 
 /* 수단별(이메일·SMS) 마케팅 정보 수신 동의(10/14 회의 S4). 원장 기록·동의/철회 시각·파생값

@@ -89,6 +89,7 @@ export default async function Page({ searchParams }: PageProps = {}) {
       marketingChannels={withKakao ? MARKETING_CHANNELS_WITH_KAKAO : MARKETING_CHANNELS}
       isConfigured={auth.isConfigured}
       nickname={nickname}
+      residenceCountry={auth.profile?.residence_country_code ?? ''}
       phoneVerification={phoneConfig ? phoneVerificationView(phoneConfig, verifiedPhone) : undefined}
       {...(kakaoChannel ? { kakaoChannel } : {})}
     />

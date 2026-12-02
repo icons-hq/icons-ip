@@ -12,6 +12,7 @@ import { Settings } from './Settings';
  * test/fixtures/contact-channels-off/*.html은 이 기능을 넣기 전 코드(origin/main 4fee9fd7)에서 같은 props로 뽑은
  * 렌더 결과다. React useId가 만드는 내부 id(_R_…_)는 훅 수에 따라 바뀌는 값이라 비교 전에 지운다.
  * 온보딩의 동의 목록 기준에는 스위치와 독립적으로 적용하는 전체 동의를 반영했다.
+ * 설정 본문 기준에는 스위치와 독립인 거주 국가·지역 칸(2026-12-02)을 반영했다.
  */
 
 vi.mock('@/app/login/actions', () => ({
@@ -28,6 +29,7 @@ vi.mock('@/app/settings/actions', () => ({
   requestAccountDeletionAction: vi.fn(),
   updateMarketingConsentAction: vi.fn(),
   updateProfileAction: vi.fn(),
+  updateResidenceCountryAction: vi.fn(),
 }));
 vi.mock('@/app/onboarding/actions', () => ({ completeOnboardingAction: vi.fn(), finishOnboardingAction: vi.fn() }));
 vi.mock('@/app/onboarding/phone-actions', () => ({ requestPhoneCodeAction: vi.fn(), verifyPhoneCodeAction: vi.fn() }));

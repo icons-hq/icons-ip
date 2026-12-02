@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition } from 'react';
 import { cancelOverseasRequest, readOwnOverseasRequest } from '@/app/my/adult-verification/overseas/actions';
 import { ADULT_VERIFICATION_PATH, adultVerificationHref } from '@/lib/identity/adult-verification-routes';
-import type { OverseasRequestStatus } from '@/lib/identity/overseas-adult';
+import { RESIDENCE_COUNTRY_SETTINGS_HREF, type OverseasRequestStatus } from '@/lib/identity/overseas-adult';
 import { documentCopy, type DocumentLanguage } from './overseas-document-copy';
 import { OverseasPhotoForm } from './OverseasPhotoForm';
 
@@ -39,6 +39,8 @@ export function OverseasAdultRequest({ initialStatus, initialLanguage, next }: {
   const canApply = intakeStatus === 'open' && !stage && !approved;
   // 국내 회원(거주 국가 한국·인증 번호 +82)은 해외 신분증을 받지 않고 휴대폰 본인확인으로 보낸다. 이미 받은 승인은 그대로 보인다.
   const domesticMember = intakeStatus === 'domestic_member' && !approved;
+  // 거주 국가만으로 국내 회원이면(+82 번호 인증 없음) 설정에서 거주 국가를 바꿔 신청할 수 있다(2026-12-02).
+  const residenceOnly = domesticMember && status?.residenceChangeOpens === true;
   const previous = !domesticMember && request?.state === 'closed' && !approved && request.outcome
     ? t[request.outcome === 'approved' ? 'ended' : request.outcome] : null;
   const closedText = {
@@ -130,9 +132,11 @@ export function OverseasAdultRequest({ initialStatus, initialLanguage, next }: {
           {stage && request?.state !== 'purging' && reviewNotice}
           {stage && <p>{stage.detail}</p>}
           {domesticMember && stage && <p>{t.domesticMember}</p>}
+          {residenceOnly && <p>{t.residenceOnly}</p>}
           <div className="wc-overseas__actions">
             {approved || intakeStatus === 'domestic' ? <Link className="wc-btn primary" href={next}><Check size={16} aria-hidden="true" />{t.continue}</Link> : <>
               {domesticMember && <Link className="wc-btn primary" href={phoneVerificationHref}>{t.domesticAction}</Link>}
+              {residenceOnly && <Link className="wc-btn" href={RESIDENCE_COUNTRY_SETTINGS_HREF}>{t.residenceAction}</Link>}
               {(!domesticMember || stage) && statusButton}
             </>}
             {stage && request?.state !== 'purging' && <button className="wc-overseas__text-button" type="button" disabled={pending || checking} onClick={cancel}>{t.cancel}</button>}
