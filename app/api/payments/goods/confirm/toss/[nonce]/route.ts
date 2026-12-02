@@ -33,7 +33,7 @@ interface TossGoodsPaymentConfirmHandlerDependencies {
   readonly confirmationAvailable: () => boolean;
   readonly createCheckout: () => GoodsPaymentCheckout;
   /**
-   * 닫힌 결제창 결제의 관측을 남긴다(20261202140000). 승인하지 않은 결제는 토스가 10분 뒤 만료시키고, 만료 웹훅·10분 주기 재확인이
+   * 닫힌 결제창 결제의 관측을 남긴다(20261202155000). 승인하지 않은 결제는 토스가 10분 뒤 만료시키고, 만료 웹훅·10분 주기 재확인이
    * '청구 없음'(혹은 뜻밖의 승인이면 자동 전액 취소)으로 닫는다. 실패해도 고객 안내는 바뀌지 않는다(재확인 경로가 없을 뿐이다).
    */
   readonly noteClosedAttemptReturn?: (input: { readonly attemptId: string; readonly paymentKey: string | null }) => Promise<unknown>;

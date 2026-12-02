@@ -72,7 +72,7 @@ export function refundAccountEmailDedupeKey(claimId: string, code: 'required' | 
 }
 
 /**
- * 닫힌 주문에 승인된 결제의 자동 환불 안내 메일 dedupe_key(20261202140000). 결제 시도마다 한 통이다 — 웹훅·재확인이 같은 건을 다시
+ * 닫힌 주문에 승인된 결제의 자동 환불 안내 메일 dedupe_key(20261202155000). 결제 시도마다 한 통이다 — 웹훅·재확인이 같은 건을 다시
  * 처리해도 한 통이다. 운영자 재발송 대상이 아니다(ORDER_EMAIL_TEMPLATE_NAMES 밖).
  */
 export function closedAttemptRefundEmailDedupeKey(attemptId: string): string {

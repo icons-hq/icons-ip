@@ -106,7 +106,7 @@ interface TossWebhookHandlerDependencies {
    */
   readonly loadPaymentKeyHint?: (attemptId: string) => Promise<string | undefined>;
   /**
-   * 결제 없이 닫힌(declined·canceled) 굿즈 시도의 결제 마무리(20261202140000). DONE 웹훅은 관측을 남기고(note), 그 밖의 상태
+   * 결제 없이 닫힌(declined·canceled) 굿즈 시도의 결제 마무리(20261202155000). DONE 웹훅은 관측을 남기고(note), 그 밖의 상태
    * 웹훅은 이미 남은 관측(닫힌 결제창 결제)이 있을 때만 처리한다. 처리(resolveAfterResponse — 조회·전액 취소·재조회)는 응답 뒤에
    * 돈다. 관측 기록 실패는 throw(5xx로 재전송을 받는다).
    */
