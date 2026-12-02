@@ -20,6 +20,7 @@ def sql(statement):
                                     '-At', '-v', 'ON_ERROR_STOP=1', '-c', statement], text=True).strip()
 
 assert sql("select count(*) from private.commerce_number_counters where business_date in ('2099-12-30','2099-12-31') and kind=1") == '0'
+assert sql("select count(*) from private.commerce_number_day_bases where business_date in ('2099-12-30','2099-12-31') and kind=1") == '0'
 try:
     with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
         numbers = list(pool.map(lambda _: sql("select private.next_commerce_number('2099-12-30T15:00:00Z',1::smallint)"), range(64)))
@@ -34,3 +35,4 @@ try:
     print('64 concurrent timed allocations: unique, consecutive, KST date and HHMI')
 finally:
     sql("delete from private.commerce_number_counters where business_date in ('2099-12-30','2099-12-31') and kind=1")
+    sql("delete from private.commerce_number_day_bases where business_date in ('2099-12-30','2099-12-31') and kind=1")

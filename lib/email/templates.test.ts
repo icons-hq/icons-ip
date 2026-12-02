@@ -244,6 +244,17 @@ describe('renderInquiryAnsweredEmail (#253)', () => {
     expect(renderInquiryAnsweredEmail(input).html).toContain('안녕하세요.<br />오늘 발송 예정입니다.');
   });
 
+  /* 2026-12-02: 반품·교환 요청 상세에서 운영자가 먼저 연 문의는 고객이 묻지 않았으니 '답변'이 아니라 '안내'로 말하고 답장 길을 알린다. */
+  it('운영자가 먼저 연 문의는 안내 메일로 보낸다', () => {
+    const email = renderInquiryAnsweredEmail({ ...input, title: '반품 요청 C00020 안내', startedByStaff: true });
+    expect(email.subject).toBe('[엑스스퀘어] 반품 요청 C00020 안내가 도착했어요 (문의번호 #12)');
+    expect(email.subject).not.toContain('답변');
+    expect(email.text).toContain('운영자가 1:1 문의로 안내를 보냈어요');
+    expect(email.text).toContain('오늘 발송 예정입니다.');
+    expect(email.text).toContain('답장이나 사진은 같은 문의에 남겨주세요.');
+    expect(email.html).toContain(input.inquiryUrl);
+  });
+
   /* R5(MD-0022): 운영자가 넣은 빈 줄·들여쓰기·연속 공백이 HTML 메일에서 접히지 않는다. */
   it('빈 줄과 연속 공백을 접지 않도록 답변 칸에 pre-wrap을 둔다', () => {
     const html = renderInquiryAnsweredEmail({ ...input, answerBody: '안내\n\n  1) 교환  접수' }).html;

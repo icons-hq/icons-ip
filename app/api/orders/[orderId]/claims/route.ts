@@ -6,8 +6,10 @@ import { isOrderWithdrawalReasonType, type OrderWithdrawalReasonType } from '@/l
 import { scheduleApprovedOrderCancellation } from '@/lib/orders/cancellation-auto.server';
 import {
   isOrderClaimType,
+  normalizeOrderClaimBuyerNote,
   normalizeRefundAccount,
   ORDER_CLAIM_BUYER_REASON_TYPES,
+  orderClaimReasonWithBuyerNote,
   type OrderClaimType,
 } from '@/lib/orders/claims';
 import { getSupabaseConfig } from '@/lib/supabase/config';
@@ -88,7 +90,7 @@ export async function POST(
   // refund everything: only `items` (partial return, ADR-0047) is accepted,
   // only for returns and only while the switch is on — off (or unreadable),
   // the key fails here exactly as before the switch existed.
-  const allowedKeys = new Set(['claimType', 'reasonType', 'accountHolder', 'accountNumber', 'bankName', 'items']);
+  const allowedKeys = new Set(['claimType', 'reasonType', 'reasonDetail', 'accountHolder', 'accountNumber', 'bankName', 'items']);
   if (Object.keys(payload).some((key) => !allowedKeys.has(key))) return errorJson(400, 'invalid_body');
   // 형식이 맞는 반품 품목만 공개 스위치를 한 번 읽는다 — 형식 밖이면 DB에 닿지 않고, 꺼져 있으면(읽지 못하면) 예전 자리의 invalid_body다.
   let items: ReturnType<typeof normalizeOrderPartialReturnSelection> = null;
@@ -109,10 +111,15 @@ export async function POST(
     }
     reasonType = rawReasonType;
   }
-  const reason = CLAIM_REASONS[claimType][reasonType];
-  if (!ORDER_CLAIM_BUYER_REASON_TYPES[claimType].includes(reasonType) || !reason) {
+  const reasonLabel = CLAIM_REASONS[claimType][reasonType];
+  if (!ORDER_CLAIM_BUYER_REASON_TYPES[claimType].includes(reasonType) || !reasonLabel) {
     return errorJson(400, 'invalid_reason_type');
   }
+  /* 고객이 적은 자세한 내용은 반품·교환에만 받아 사유 이름 뒤에 붙인다(요청 reason, 200자 안). 화면은 하자·오배송이면 내용을
+     받아야 보내지만, 서버는 비어 있어도 받는다 — 배포 전에 연 화면이 사유만 보내도 접수가 실패하지 않게 한다. */
+  const note = claimType === 'cancel' ? { ok: true as const, value: null } : normalizeOrderClaimBuyerNote(payload.reasonDetail);
+  if (!note.ok) return errorJson(400, 'invalid_reason_detail');
+  const reason = orderClaimReasonWithBuyerNote(reasonLabel, note.value);
 
   const account = normalizeRefundAccount({
     accountHolder: typeof payload.accountHolder === 'string' ? payload.accountHolder : null,

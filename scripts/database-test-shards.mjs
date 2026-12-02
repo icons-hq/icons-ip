@@ -112,6 +112,8 @@ const operators = [
   script('order_claim_hold_operations_concurrency.sh', 'CLAIM_HOLD_TEST_SCOPE'),
   sql('order_claim_reason_changes', { admin: true }),
   script('order_claim_reason_changes_concurrency.sh', 'CLAIM_REASON_TEST_SCOPE'),
+  // 반품·교환 요청에서 고객에게 1:1 문의 보내기(migration 20261202110000): 요청 고객의 문의를 열고 알림·감사·영수증, 재전송 멱등, 고객 답장, 권한·입력 거절.
+  sql('admin_claim_customer_inquiry', { admin: true }),
   sql('order_claim_reshipments_per_origin', { admin: true }),
   sql('order_claim_collection_received_on', { admin: true }),
   // 회수 확인 근거·교환품 배송완료 근거·운영 확인액 메모와 근거 선택(migration 20261128103000): 빈 글은 NULL이 아니라 ''로 저장돼 회수 완료·배송완료 판정이 끝까지 간다. 부분 반품 품목 수량·반품배송비를 빼지 않는 이유도 함께 본다.

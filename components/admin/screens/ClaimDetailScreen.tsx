@@ -51,6 +51,7 @@ import { ClaimReshipmentDelivery } from './ClaimReshipmentDelivery';
 import { SellerClaimIntakeEvidence } from './SellerClaimIntakeEvidence';
 import { ClaimExchangeSteps, ClaimProgressSummary } from './ClaimProgressSummary';
 import { ClaimContactOperations } from '@/components/admin/ClaimContactOperations';
+import { ClaimCustomerInquiry } from '@/components/admin/ClaimCustomerInquiry';
 import { adminPaymentCancelErrorLabel } from '@/lib/admin/payment-cancel-error';
 import { ClaimContactHistory } from '@/components/claim-contact/ClaimContactHistory';
 import { adminClaimExchangeStockTargets, adminClaimPendingReshipments, adminClaimRemainingReshipments, adminClaimStockDecisionPending } from '@/lib/admin/claim-reshipments';
@@ -110,6 +111,8 @@ const TIMELINE_LABELS: Record<string, string> = {
   'admin.order.claim_collection_completed': '회수 완료',
   'admin.order.claim_type_changed': '반품·교환 유형 전환',
   'admin.order.claim_reason_changed': '교환 사유 정정',
+  /* 요청 상세에서 고객에게 1:1 문의를 열어 보낸 안내(2026-12-02). 문의번호와 대화 열기 링크는 타임라인 줄이 붙인다. */
+  'admin.order.claim_inquiry_started': '고객에게 1:1 문의 보냄',
   'admin.order.cancellation_approved': '청약철회 승인 (이전 처리 방식)',
   'admin.order.cancellation_rejected': '청약철회 거절 (이전 처리 방식)',
   'admin.order.cancellation_completed': '결제 취소 확인 · 주문 취소 완료',
@@ -501,6 +504,8 @@ export function ClaimDetailScreen({
               {claim.stage === 'needs_review' ? <VirtualAccountRefundAccountEntry claimId={claim.id} claimType={claim.claimType}
                 lastErrorCode={claim.lastErrorCode} orderId={claim.orderId} {...(entryRefundAmount === null ? {} : { refundAmount: entryRefundAmount })} /> : null}
               {detail.sellerIntake ? <SellerClaimIntakeEvidence carriers={carriers} intake={detail.sellerIntake} /> : null}
+              {/* 하자 확인 결과·배송비 청구처럼 고객에게 알리거나 물을 일이 생기면 여기서 1:1 문의로 보낸다(2026-12-02 MD 요청). */}
+              {actorId && claim.claimType !== 'cancel' ? <ClaimCustomerInquiry claimId={claim.id} /> : null}
 
               <h4 className="font-medium">타임라인</h4>
               {timeline.length === 0 ? (
@@ -513,6 +518,10 @@ export function ClaimDetailScreen({
                       {' · '}
                       {timelineLabel(entry)}
                       {entry.actorName ? ` · @${entry.actorName}` : ''}
+                      {entry.action === 'admin.order.claim_inquiry_started' && typeof entry.diff?.inquiryId === 'string' ? <>
+                        {typeof entry.diff.inquiryReference === 'number' ? ` · 문의 #${entry.diff.inquiryReference} ` : ' '}
+                        <Link className="font-medium text-primary underline-offset-4 hover:underline" href={`/admin/cs/inquiries/${entry.diff.inquiryId}`}>대화 열기</Link>
+                      </> : null}
                     </li>
                   ))}
                 </ol>

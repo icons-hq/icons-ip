@@ -785,6 +785,8 @@ export interface InquiryAnsweredEmailRequest {
   title: string;
   answerBody: string;
   recipient: string | null;
+  /** 운영자가 먼저 연 문의(반품·교환 요청 상세에서 보낸 문의)면 '답변'이 아니라 '안내' 메일이다. */
+  startedByStaff?: boolean;
 }
 
 /**
@@ -819,6 +821,7 @@ export function sendInquiryAnsweredEmail(
         inquiryUrl: `${siteUrl()}/my/inquiries/${input.inquiryId}`,
         reference: input.reference,
         title: input.title,
+        ...(input.startedByStaff ? { startedByStaff: true } : {}),
       }),
     });
   });

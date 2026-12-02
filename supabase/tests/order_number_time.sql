@@ -112,7 +112,8 @@ select pg_temp.ok((select order_number='20410305140010000002' from public.orders
 update public.orders set created_at='2041-03-05T05:00:00Z' where id=pg_temp.tid(1,2);
 
 -- 7) 하루 최대 건수(날짜·종류별 9,999,999)를 넘으면 잘린 번호를 만들지 않고 실패한다. 새 형식도 같다.
-update private.commerce_number_counters set last_value=9999999 where business_date='2041-03-06' and kind in (1,2);
+-- 20261202100000부터 그날 일련번호는 시퀀스 - 날짜 기준값이고 옛 카운터는 쓰기를 거절한다. 기준값을 내려 상한을 넘긴다.
+update private.commerce_number_day_bases set base=base-9999999 where business_date='2041-03-06' and kind in (1,2);
 select pg_temp.expect_error(format($q$insert into public.orders(user_id,status,total,address,created_at) values(%L,'pending',1000,'{}','2041-03-05T15:30:00Z')$q$,pg_temp.tid(0,2)),
   'commerce_number_counters_last_value_check');
 select pg_temp.expect_error(format('select pg_temp.add_item(%L,%L)',pg_temp.tid(3,90),pg_temp.tid(1,4)),'commerce_number_counters_last_value_check');
