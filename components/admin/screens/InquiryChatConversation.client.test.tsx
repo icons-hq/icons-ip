@@ -4,7 +4,7 @@ import type { AdminInquiryDetail } from '@/lib/admin/inquiries.server';
 
 const mocks = vi.hoisted(() => ({ body: '', states: [] as unknown[], index: 0 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
-vi.mock('@/app/admin/inquiry-actions', () => ({ closeInquiryAction: vi.fn() }));
+vi.mock('@/app/admin/inquiry-actions', () => ({ closeInquiryAction: vi.fn(), reopenInquiryAction: vi.fn() }));
 vi.mock('@/app/admin/inquiry-file-actions', () => ({ sendInquiryChatMessageAction: vi.fn() }));
 vi.mock('@/components/admin/useInquiryDraft', () => ({ useInquiryDraft: () => ({ body: mocks.body, ready: true, blocked: false, recovery: null, unavailable: false, saved: false, change: vi.fn(), restore: vi.fn(), discard: vi.fn() }) }));
 vi.mock('react', async () => {

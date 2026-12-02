@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { isTossKeyPairAligned, isTossSecretKey, tossKeyMode } from '@/lib/payments/toss-config.mjs';
+import { isTossApiSecretKey, isTossKeyPairAligned, isTossSecretKey, TOSS_ESCROW_SECRET_KEY_ENV_NAME, tossApiSecretKeyMode, tossKeyMode } from '@/lib/payments/toss-config.mjs';
 import { settlementDecimal } from './decimal';
 import { parseSettlementJson, SettlementJsonNumber } from './lossless-json.server';
 import { isSettlementDate, parseSettlementQuery, type SettlementMode, type SettlementQuery, type SettlementRecord } from './types';
@@ -18,7 +18,7 @@ export class SettlementFetchError extends Error {
 
 export interface TossSettlementConfiguration { secretKey: string; mId: string; mode: SettlementMode; scopeHash: string }
 
-/** Optional and OFF by default. Reuses the server payment secret; never provisions credentials. */
+/** Optional and OFF by default. Prefers the MID-scoped API key, else the payment secret; never provisions credentials. */
 export function readTossSettlementConfiguration(): TossSettlementConfiguration | null {
   if (process.env.TOSS_SETTLEMENT_SYNC_ENABLED !== 'true') return null;
   const secretKey = process.env.TOSS_SECRET_KEY?.trim() ?? '';
@@ -27,9 +27,13 @@ export function readTossSettlementConfiguration(): TossSettlementConfiguration |
   if (!isTossSecretKey(secretKey) || !isTossKeyPairAligned(clientKey, secretKey) || !identifier(mId, 14)) return null;
   const mode = tossKeyMode(secretKey);
   if (!mode || (mode === 'live' && process.env.VERCEL_ENV !== 'production')) return null;
+  // 결제 키(gsk)는 계정 단위라 같은 계정의 다른 상점 정산까지 돌려준다(2026-12-02 운영 실측: merchant_mismatch).
+  // 연결 MID의 API 개별 연동 키(TOSS_ESCROW_SECRET_KEY, iconsi0xvd 전용)가 같은 모드로 있으면 그 키로 조회한다.
+  const merchantKey = process.env[TOSS_ESCROW_SECRET_KEY_ENV_NAME]?.trim() ?? '';
+  const settlementKey = tossApiSecretKeyMode(merchantKey) === mode ? merchantKey : secretKey;
   // Private worker binding only: a resumed import cannot silently switch merchant or credentials.
-  const scopeHash = createHash('sha256').update(`toss\0${mode}\0${mId}\0${secretKey}`).digest('hex');
-  return { secretKey, mId, mode, scopeHash };
+  const scopeHash = createHash('sha256').update(`toss\0${mode}\0${mId}\0${settlementKey}`).digest('hex');
+  return { secretKey: settlementKey, mId, mode, scopeHash };
 }
 
 function object(value: unknown): Record<string, unknown> | null {
@@ -121,7 +125,8 @@ export async function fetchTossSettlementPage(
 ): Promise<SettlementPage> {
   const parsed = parseSettlementQuery(query);
   if (!parsed || !Number.isInteger(page) || page < 1 || page > SETTLEMENT_MAX_PAGES + 1
-    || !isTossSecretKey(configuration.secretKey) || !identifier(configuration.mId, 14)) throw new SettlementFetchError('invalid_request');
+    || !(isTossSecretKey(configuration.secretKey) || isTossApiSecretKey(configuration.secretKey))
+    || !identifier(configuration.mId, 14)) throw new SettlementFetchError('invalid_request');
   const url = new URL('/v1/settlements', ORIGIN);
   for (const [key, value] of Object.entries(parsed)) url.searchParams.set(key, value);
   // The official date-only API does not specify endpoint inclusivity. Read one

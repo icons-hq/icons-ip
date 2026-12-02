@@ -157,4 +157,25 @@ select operator_history_test.ok(not exists(select 1 from public.audit_log where 
 select operator_history_test.ok((select count(*) from private.operator_rpc_contracts where (signature='public.admin_inquiry_processing_history(uuid)' and capability='cs.manage')
   or (signature='public.admin_operator_inquiry_history(date,date,uuid,integer)' and capability='operators.manage'))=2,'registered operator RPC contracts');
 select operator_history_test.ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='audit_log_inquiry_processing_idx'),'processing audit index');
+
+-- 상담 다시 열기(20261202120000): 닫힌 문의를 고객 차례(answered)로 되돌려 운영자·고객이 같은 대화에 다시 쓸 수 있다.
+set local role authenticated;
+select operator_history_test.actor(9);
+select public.admin_reopen_inquiry(operator_history_test.id(101));
+reset role;
+select operator_history_test.ok((select status='answered' and closed_at is null and waiting_since is null from public.inquiries where id=operator_history_test.id(101)),
+  'reopen returns a closed inquiry to the customer''s turn');
+select operator_history_test.ok((select count(*)=1 and bool_and(diff->>'previousStatus'='closed' and diff->>'closedAt' is not null) from public.audit_log
+  where action='admin.inquiry.reopened' and target='inquiries:'||operator_history_test.id(101) and actor_id=operator_history_test.id(9)),'reopen is audited once');
+set local role authenticated;
+select operator_history_test.actor(9);
+select public.admin_reopen_inquiry(operator_history_test.id(101));
+select count(*) from public.admin_answer_inquiry(operator_history_test.id(101),'다시 연 상담의 합성 운영자 답변');
+reset role;
+select operator_history_test.ok((select count(*)=1 from public.audit_log where action='admin.inquiry.reopened' and target='inquiries:'||operator_history_test.id(101)),
+  'reopening an open inquiry changes nothing');
+select operator_history_test.ok((select status='answered' from public.inquiries where id=operator_history_test.id(101)),'operator can answer a reopened inquiry');
+select operator_history_test.ok(not has_function_privilege('anon','public.admin_reopen_inquiry(uuid)','execute')
+  and not has_function_privilege('service_role','public.admin_reopen_inquiry(uuid)','execute')
+  and exists(select 1 from private.operator_rpc_contracts where signature='public.admin_reopen_inquiry(uuid)' and capability='cs.manage'),'reopen is sealed and registered');
 rollback;
