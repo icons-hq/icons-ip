@@ -14,7 +14,17 @@
 --   · 한 건이 실패해도 다음 건을 계속하고(건별 하위 트랜잭션), 실패는 만료 정리처럼 시스템 상태 실패 기록
 --     (private.record_system_job_failure, sqlstate)으로 남겨 운영 알림에 뜨게 한다.
 --   · 판매 중에도 잠금을 오래 쥐지 않게 1분에 20건까지만 본다.
+--   · 실패한 요청은 실패 시각을 따로 적어(private.prepared_cancellation_sweep_failures) 다음 실행부터 뒤로 보낸다 —
+--     영구 실패가 쌓여도 새로 생긴 정상 요청이 앞줄에서 막히지 않는다. 닫힌 요청의 기록은 그때 지운다.
 begin;
+
+create table private.prepared_cancellation_sweep_failures (
+  request_id uuid primary key,
+  failed_at timestamptz not null,
+  failures integer not null default 1 check (failures > 0)
+);
+alter table private.prepared_cancellation_sweep_failures enable row level security;
+revoke all on private.prepared_cancellation_sweep_failures from public, anon, authenticated, service_role;
 
 create function private.reconcile_expired_prepared_cancellations(p_limit integer default 50)
 returns jsonb language plpgsql security definer set search_path='' as $$
@@ -37,6 +47,7 @@ begin
     select request.id
       from public.order_cancellation_requests as request
       join public.orders as order_record on order_record.id = request.order_id
+      left join private.prepared_cancellation_sweep_failures as failure on failure.request_id = request.id
      where request.status = 'processing'
        and request.claim_type = 'cancel'
        and coalesce(request.stage, '') <> 'on_hold'
@@ -56,7 +67,7 @@ begin
             and payment.ref_id = order_record.id
             and payment.status <> 'failed'
        )
-     order by request.updated_at, request.id
+     order by failure.failed_at nulls first, request.updated_at, request.id
      limit p_limit
   loop
     begin
@@ -68,6 +79,7 @@ begin
           '주문이 취소됐어요',
           '결제 기한까지 결제가 완료되지 않아 결제 없이 주문을 취소했습니다.'
         );
+        delete from private.prepared_cancellation_sweep_failures where request_id = r.id;
         v_completed := v_completed + 1;
       elsif v_result = 'in_progress' then
         v_waiting := v_waiting + 1;
@@ -79,6 +91,9 @@ begin
       v_failed := v_failed + 1;
       v_failed_state := coalesce(v_failed_state, v_state);
       if cardinality(v_failed_refs) < 5 then v_failed_refs := v_failed_refs || r.id; end if;
+      insert into private.prepared_cancellation_sweep_failures as failure(request_id, failed_at)
+        values (r.id, pg_catalog.clock_timestamp())
+        on conflict (request_id) do update set failed_at = excluded.failed_at, failures = failure.failures + 1;
     end;
   end loop;
 

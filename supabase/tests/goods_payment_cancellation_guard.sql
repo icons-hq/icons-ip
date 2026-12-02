@@ -1110,10 +1110,19 @@ select 1 / case when exists (
     and diff->>'actor' = 'system'
 ) then 1 else 0 end as assert_sweep_audits_as_system;
 
--- 다시 돌려도 이미 닫은 건은 대상이 아니다.
-select 1 / case when not ((private.reconcile_expired_prepared_cancellations(50)->'failedRefs') ? '60000000-0000-4000-8000-000000002091')
+-- 실패한 요청은 실패 시각이 적혀 다음 실행부터 새 요청 뒤로 선다(영구 실패가 앞줄을 막지 않는다).
+select 1 / case when (select failures = 1 from private.prepared_cancellation_sweep_failures where request_id = '60000000-0000-4000-8000-000000002094')
+  and not exists (select 1 from private.prepared_cancellation_sweep_failures where request_id = '60000000-0000-4000-8000-000000002091')
+  and not has_table_privilege('service_role','private.prepared_cancellation_sweep_failures','select,insert,update,delete')
+  then 1 else 0 end as assert_sweep_rotates_failed_requests;
+
+-- 다시 돌려도 이미 닫은 건은 대상이 아니다(실행과 확인을 나눠야 확인이 실행 뒤 상태를 본다).
+create temporary table prepared_sweep_rerun on commit drop as
+select private.reconcile_expired_prepared_cancellations(50) as result;
+select 1 / case when (select not ((result->'failedRefs') ? '60000000-0000-4000-8000-000000002091') from prepared_sweep_rerun)
   and (select count(*)=1 from public.audit_log where action='system.order.prepared_goods_cancellation_completed'
          and target='order:20000000-0000-4000-8000-000000002091')
+  and (select failures = 2 from private.prepared_cancellation_sweep_failures where request_id = '60000000-0000-4000-8000-000000002094')
   then 1 else 0 end as assert_sweep_is_idempotent;
 
 rollback;
