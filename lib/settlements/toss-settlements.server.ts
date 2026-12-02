@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { isTossKeyPairAligned, isTossSecretKey, TOSS_ESCROW_SECRET_KEY_ENV_NAME, tossApiSecretKeyMode, tossKeyMode } from '@/lib/payments/toss-config.mjs';
+import { isTossApiSecretKey, isTossKeyPairAligned, isTossSecretKey, TOSS_ESCROW_SECRET_KEY_ENV_NAME, tossApiSecretKeyMode, tossKeyMode } from '@/lib/payments/toss-config.mjs';
 import { settlementDecimal } from './decimal';
 import { parseSettlementJson, SettlementJsonNumber } from './lossless-json.server';
 import { isSettlementDate, parseSettlementQuery, type SettlementMode, type SettlementQuery, type SettlementRecord } from './types';
@@ -125,7 +125,8 @@ export async function fetchTossSettlementPage(
 ): Promise<SettlementPage> {
   const parsed = parseSettlementQuery(query);
   if (!parsed || !Number.isInteger(page) || page < 1 || page > SETTLEMENT_MAX_PAGES + 1
-    || !isTossSecretKey(configuration.secretKey) || !identifier(configuration.mId, 14)) throw new SettlementFetchError('invalid_request');
+    || !(isTossSecretKey(configuration.secretKey) || isTossApiSecretKey(configuration.secretKey))
+    || !identifier(configuration.mId, 14)) throw new SettlementFetchError('invalid_request');
   const url = new URL('/v1/settlements', ORIGIN);
   for (const [key, value] of Object.entries(parsed)) url.searchParams.set(key, value);
   // The official date-only API does not specify endpoint inclusivity. Read one

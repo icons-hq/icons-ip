@@ -168,4 +168,14 @@ describe('runtime activation', () => {
     vi.stubEnv('TOSS_ESCROW_SECRET_KEY', 'test_sk_settlementfixture001');
     expect(readTossSettlementConfiguration()?.secretKey).toBe('live_gsk_settlementfixture001');
   });
+  it('fetches with the selected MID-scoped API key end to end', async () => {
+    vi.stubEnv('TOSS_SETTLEMENT_SYNC_ENABLED', 'true'); vi.stubEnv('TOSS_SETTLEMENT_MID', config.mId);
+    vi.stubEnv('TOSS_SECRET_KEY', 'live_gsk_settlementfixture001'); vi.stubEnv('NEXT_PUBLIC_TOSS_CLIENT_KEY', 'live_gck_settlementfixture001');
+    vi.stubEnv('VERCEL_ENV', 'production'); vi.stubEnv('TOSS_ESCROW_SECRET_KEY', 'live_sk_settlementfixture001');
+    const scoped = readTossSettlementConfiguration()!;
+    const request = vi.fn(async () => response([record]));
+    expect((await fetchTossSettlementPage(scoped, query, 1, { fetch: request })).records).toHaveLength(1);
+    const [, init] = request.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(init).toMatchObject({ headers: { Authorization: `Basic ${Buffer.from('live_sk_settlementfixture001:').toString('base64')}` } });
+  });
 });
