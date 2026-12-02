@@ -526,7 +526,7 @@ export function sendDepositReversalCanceledEmail(orderId: string): Promise<Trans
 }
 
 /**
- * 닫힌 주문에 승인된 결제의 자동 환불 안내(20261202130000). 시도가 시스템의 전액 취소로 '환불됨'으로 닫혔을 때만 보낸다 — 금액은 그
+ * 닫힌 주문에 승인된 결제의 자동 환불 안내(20261202140000). 시도가 시스템의 전액 취소로 '환불됨'으로 닫혔을 때만 보낸다 — 금액은 그
  * 시도의 결제 금액이고, 받는 사람은 주문한 회원이다.
  */
 export function sendClosedAttemptRefundEmail(orderId: string, attemptId: string): Promise<TransactionalEmailResult> {

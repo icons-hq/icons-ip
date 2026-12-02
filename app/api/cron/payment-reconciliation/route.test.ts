@@ -143,7 +143,7 @@ describe('미종결 결제 자동 재확인', () => {
     expect(mocks.reconcile).not.toHaveBeenCalled();
   });
 
-  describe('닫힌 시도의 결제 마무리(20261202130000)', () => {
+  describe('닫힌 시도의 결제 마무리(20261202140000)', () => {
     const claim = (n: number) => ({ attempt: { id: `a7000000-0000-4003-8000-00000000010${n}` }, paymentKey: `closed-key-${n}` });
 
     it('DB가 고른 건(최대 5건)을 마무리하고 결과 건수만 응답한다(결제 키·시도 식별자 없음)', async () => {

@@ -1,5 +1,5 @@
 \set ON_ERROR_STOP on
--- 닫힌 주문 시도의 결제 마무리(20261202130000). 합성 데이터만 쓰고 전부 롤백한다. 격리 DB 또는 CI에서만 실행한다.
+-- 닫힌 주문 시도의 결제 마무리(20261202140000). 합성 데이터만 쓰고 전부 롤백한다. 격리 DB 또는 CI에서만 실행한다.
 begin;
 create function pg_temp.ok(ok boolean, label text) returns void language plpgsql as $$begin
   if ok is distinct from true then raise exception 'Closed attempt payment assertion: %', label; end if;

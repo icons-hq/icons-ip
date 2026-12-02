@@ -76,7 +76,7 @@ describe('GET /api/payments/goods/confirm/toss/[nonce]', () => {
     mocks.note.mockResolvedValue('detected');
   });
 
-  it('이미 닫힌 시도의 결제창에서 돌아오면 승인하지 않은 채 닫힌 결제창 안내로 보내고 관측을 남긴다(20261202130000)', async () => {
+  it('이미 닫힌 시도의 결제창에서 돌아오면 승인하지 않은 채 닫힌 결제창 안내로 보내고 관측을 남긴다(20261202140000)', async () => {
     mocks.confirm.mockResolvedValue({ ...outcome('canceled'), orderId: '40000000-0000-4000-8000-000000000388', closedBeforeReturn: true });
     const result = await callGet();
     expect(result.status).toBe(303);

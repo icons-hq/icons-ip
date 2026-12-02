@@ -187,7 +187,7 @@ describe('POST /api/webhooks/tosspayments', () => {
     });
   });
 
-  describe('결제 없이 닫힌 상품 시도의 결제 마무리(20261202130000)', () => {
+  describe('결제 없이 닫힌 상품 시도의 결제 마무리(20261202140000)', () => {
     const closedOrder = (state: 'declined' | 'canceled') => vi.fn(async () => ({ id: ATTEMPT_ID, purpose: 'order' as const, refId: ORDER_ID, state }));
     const closedDeps = () => ({
       note: vi.fn(async () => 'detected'),

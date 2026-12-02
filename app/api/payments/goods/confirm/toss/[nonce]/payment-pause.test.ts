@@ -71,7 +71,7 @@ describe('결제 일시정지 중의 토스 승인 콜백', () => {
     expect(rpc.mock.calls.map(([name]) => name)).toEqual(['claim_goods_payment_attempt']);
     expect(onApproved).not.toHaveBeenCalled();
     expect(response.status).toBe(303);
-    /* 승인하지 않은 결제는 결제사가 만료시켜 자동 취소된다 — 실패가 아니라 그 사실을 안내한다(20261202130000). */
+    /* 승인하지 않은 결제는 결제사가 만료시켜 자동 취소된다 — 실패가 아니라 그 사실을 안내한다(20261202140000). */
     expect(response.headers.get('location')).toBe('/orders?payment=closed');
   });
 
