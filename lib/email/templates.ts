@@ -737,3 +737,55 @@ export function renderRefundAccountRequestEmail(input: RefundAccountRequestEmail
   ].join(''));
   return { subject, text, html };
 }
+
+export interface MemberWithdrawalRequestedEmailInput {
+  /** 탈퇴가 처리될 날(KST, 예: '2027년 1월 1일'). */
+  scheduledDate: string;
+  /** 철회하는 화면(설정 > 회원 탈퇴). */
+  settingsUrl: string;
+}
+
+/** 고객이 직접 신청한 탈퇴의 접수 안내. 본인이 신청하지 않았다면 예정일 전에 철회할 수 있게 한다. */
+export function renderMemberWithdrawalRequestedEmail(input: MemberWithdrawalRequestedEmailInput): RenderedEmail {
+  const subject = '[엑스스퀘어] 회원 탈퇴 신청이 접수됐어요';
+  const lines = [
+    `${input.scheduledDate}에 탈퇴가 처리돼요. 그 전까지는 로그인해 주문·배송 조회와 취소·반품·교환, 1:1 문의를 이용할 수 있어요.`,
+    '탈퇴 신청 중에는 새로 주문할 수 없고, 광고성 정보 수신 동의는 신청할 때 철회됐어요.',
+    '마음이 바뀌면 처리일 전에 설정의 회원 탈퇴에서 [탈퇴 철회]를 눌러 주세요.',
+    '직접 신청하지 않았다면 바로 로그인해 탈퇴를 철회하고 비밀번호를 바꿔 주세요.',
+  ];
+  const text = textBlock([
+    '엑스스퀘어 회원 탈퇴 신청이 접수됐어요.',
+    '',
+    ...lines.map((line) => `- ${line}`),
+    '',
+    `회원 탈퇴 화면: ${input.settingsUrl}`,
+  ]);
+  const html = htmlDocument(input.scheduledDate, [
+    htmlHeading('회원 탈퇴 신청이 접수됐어요'),
+    ...lines.map((line) => htmlParagraph(line)),
+    htmlButton(input.settingsUrl, '탈퇴 신청 확인·철회하기'),
+  ].join(''), '탈퇴 처리 예정일');
+  return { subject, text, html };
+}
+
+export interface MemberWithdrawalCompletedEmailInput {
+  /** 탈퇴를 처리한 날(KST, 예: '2027년 1월 1일'). */
+  processedDate: string;
+}
+
+/** 직접 신청한 탈퇴의 처리 완료 안내. 처리 뒤에는 로그인할 수 없으므로 링크 없이 남는 기록과 재가입 제한만 알린다. */
+export function renderMemberWithdrawalCompletedEmail(input: MemberWithdrawalCompletedEmailInput): RenderedEmail {
+  const subject = '[엑스스퀘어] 회원 탈퇴가 처리됐어요';
+  const lines = [
+    '그동안 엑스스퀘어를 이용해 주셔서 감사합니다. 이 계정으로는 더 이상 로그인할 수 없어요.',
+    '법령에 따라 보관해야 하는 주문·결제 기록과 1:1 문의 기록만 정해진 기간 동안 따로 보관한 뒤 파기하고, 나머지 개인정보는 파기했어요.',
+    '부정 이용을 막기 위해 오늘부터 1년 동안은 같은 이메일 주소나 같은 소셜 로그인 계정으로 다시 가입할 수 없어요.',
+  ];
+  const text = textBlock(['엑스스퀘어 회원 탈퇴가 처리됐어요.', '', ...lines.map((line) => `- ${line}`)]);
+  const html = htmlDocument(input.processedDate, [
+    htmlHeading('회원 탈퇴가 처리됐어요'),
+    ...lines.map((line) => htmlParagraph(line)),
+  ].join(''), '탈퇴 처리일');
+  return { subject, text, html };
+}

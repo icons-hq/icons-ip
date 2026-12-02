@@ -14,6 +14,8 @@ export interface AdminMemberSummary {
   suspendedAt: string | null;
   /** 같은 검색에 맞는 전체 회원 수(목록은 그중 앞의 일부만 싣는다). 조회가 주지 않으면 없다. */
   totalCount?: number;
+  /** 고객이 직접 신청한 탈퇴 예정(scheduled) 또는 처리된 탈퇴(processed, ADR-0054). 없거나 읽지 못하면 키가 없다. */
+  withdrawal?: 'scheduled' | 'processed';
 }
 
 export interface AdminMemberDetail {

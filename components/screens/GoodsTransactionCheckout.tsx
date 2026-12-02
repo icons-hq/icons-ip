@@ -50,7 +50,7 @@ export const cartTransactionErrorCopy: Record<CartTransactionError, string> = {
   order_too_large: '한 번에 처리할 수 있는 주문 정보 크기를 초과했어요. 장바구니 품목을 나누어 주문해주세요.',
   checkout_unavailable: '주문 환경을 확인 중이에요. 새로고침 후 다시 확인해주세요.',
   invalid_request: '주문 정보를 다시 확인해주세요.', auth_changed: '로그인 계정이 바뀌었어요. 새로고침 후 다시 확인해주세요.',
-  account_unavailable: '현재 계정으로 새 주문을 만들 수 없어요.', payment_unavailable: '선택한 결제수단을 현재 사용할 수 없어요.',
+  account_unavailable: '현재 계정으로 새 주문을 만들 수 없어요.', withdrawal_scheduled: '탈퇴 신청 중인 계정은 새로 주문할 수 없어요. 설정의 회원 탈퇴에서 철회하면 다시 주문할 수 있어요.', payment_unavailable: '선택한 결제수단을 현재 사용할 수 없어요.',
   payment_paused: PAYMENT_PAUSED_COPY,
   cart_changed: '장바구니가 변경되었어요. 최신 품목과 수량을 확인해주세요.', coupon_changed: '선택한 쿠폰이 변경되었어요. 장바구니에서 다시 확인해주세요.',
   quote_changed: '가격이나 배송 조건이 변경되었어요. 새로 확인한 금액으로 다시 주문해주세요.',

@@ -264,8 +264,22 @@ function MemberDetail({
         key={`${member.id}:${member.suspendedAt ?? 'active'}`}
         member={member}
       />
+
+      {/* 탈퇴는 이 펼침이 아니라 고객 상세의 '탈퇴 요청 처리'에서 한다(1:1 문의 번호로 처리, 고객 직접 신청의 예정도 거기서 본다). */}
+      <section className="flex flex-col gap-2 border-t pt-4">
+        <strong className="text-sm font-semibold text-foreground">회원 탈퇴</strong>
+        <p className="text-sm text-muted-foreground">고객은 설정의 회원 탈퇴에서 직접 신청할 수 있어요(30일 뒤 처리). 1:1 문의로 바로 탈퇴를 요청한 고객은 고객 상세의 &apos;탈퇴 요청 처리&apos;에서 처리합니다.</p>
+        <Link className="self-start text-sm font-medium text-primary underline-offset-4 hover:underline" href={`/admin/customers/${member.id}`}>고객 상세에서 탈퇴 처리</Link>
+      </section>
     </article>
   );
+}
+
+/** 계정 상태 배지: 탈퇴(처리됨) > 탈퇴 예정(고객 직접 신청) > 정지 > 이용 중. 탈퇴 처리한 계정도 정지 상태라 탈퇴를 먼저 말한다. */
+function MemberStatusBadge({ member }: { member: AdminMemberSummary }) {
+  if (member.withdrawal === 'processed') return <AdminStatusBadge tone={statusTone('member', 'withdrawn')}>탈퇴</AdminStatusBadge>;
+  if (member.withdrawal === 'scheduled') return <AdminStatusBadge tone={statusTone('member', 'withdrawal_scheduled')}>탈퇴 예정</AdminStatusBadge>;
+  return <AdminStatusBadge tone={statusTone('member', member.suspendedAt ? 'suspended' : 'active')}>{member.suspendedAt ? '정지' : '이용 중'}</AdminStatusBadge>;
 }
 
 export function MembersSection({
@@ -366,7 +380,7 @@ export function MembersSection({
                 <TableCell className="px-3 tabular-nums">{member.maskedEmail}</TableCell>
                 <TableCell className="px-3 text-muted-foreground tabular-nums">{formatDate(member.createdAt)}</TableCell>
                 {/* 고객 상세·매니저 관리와 같은 상태는 같은 배지다. */}
-                <TableCell className="px-3"><AdminStatusBadge tone={statusTone('member', member.suspendedAt ? 'suspended' : 'active')}>{member.suspendedAt ? '정지' : '이용 중'}</AdminStatusBadge></TableCell>
+                <TableCell className="px-3"><MemberStatusBadge member={member} /></TableCell>
                 <TableCell className="px-3 text-right"><form action={detailAction} onSubmit={() => setSelectedProfileId(member.id)}>
                   <input name="profileId" type="hidden" value={member.id} />
                   <Button aria-expanded={activeDetail?.id === member.id} className={TOUCH_TARGET_CLASS} disabled={detailPending} size="sm" type="submit" variant="outline">

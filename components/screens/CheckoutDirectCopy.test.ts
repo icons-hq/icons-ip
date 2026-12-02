@@ -33,6 +33,14 @@ describe('바로구매 주문서 안내', () => {
     expect(directCheckoutCopy(cartTransactionErrorCopy.draft_used)).toBe(cartTransactionErrorCopy.draft_used);
   });
 
+  it('탈퇴 신청 중 안내(ADR-0054)는 철회 경로를 알리고 바로구매 주문서에서도 그대로 보인다', () => {
+    for (const copy of [checkoutActionErrorCopy.member_withdrawal_scheduled, cartTransactionErrorCopy.withdrawal_scheduled]) {
+      expect(copy).toContain('탈퇴 신청 중인 계정은 새로 주문할 수 없어요');
+      expect(copy).toContain('회원 탈퇴에서 철회');
+      expect(directCheckoutCopy(copy)).toBe(copy);
+    }
+  });
+
   it('쿠폰 안내는 상품 상세가 아니라 이 주문서에서 다시 고르게 한다', () => {
     expect(directCheckoutCopy(transactionIssueCopy.coupon_unavailable)).toContain('이 주문서에서 쿠폰을 다시 골라주세요');
     expect(directCheckoutCopy(cartTransactionErrorCopy.coupon_changed)).toContain('이 주문서에서 쿠폰을 다시 골라주세요');

@@ -57,6 +57,10 @@
       "schedule": "27 3 * * *"
     },
     {
+      "path": "/api/cron/member-withdrawals",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/api/cron/gifts",
       "schedule": "* * * * *"
     },

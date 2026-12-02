@@ -308,6 +308,8 @@ const storefront = [
   sql('onboarding_completion_server_only'),
   // 문의로 받은 탈퇴의 어드민 처리(정지·개인정보 삭제·세션 종료·감사)와 정지 회원 계정 문의.
   sql('member_withdrawal_processing'),
+  // 고객 직접 탈퇴(30일 유예·철회, ADR-0054): 신청 조건·유예 중 주문 차단·철회·예정일 처리(basis self)·후속(cron)·운영자 즉시 처리.
+  sql('member_self_withdrawal'),
   // 2026-11-17: 로그인 이메일이 쓸 수 없는 주소(Apple 릴레이·빈 값)인 회원의 이메일 변경 코드·프로필 이메일 동기화.
   sql('member_email_change'),
   sql('member_verification_limits'),

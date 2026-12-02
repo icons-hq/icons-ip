@@ -70,6 +70,7 @@ const BELOW_MINIMUM_PAYMENT_COPY = `결제 금액이 최소 결제 금액(${krw(
 /** 주문 생성 거절 안내(장바구니 주문서 기준). 바로구매 주문서는 directCheckoutCopy로 굿즈 상세를 가리키게 바꾼다. */
 export const checkoutActionErrorCopy = {
   account_suspended: '정지된 계정은 새 주문을 만들 수 없어요.',
+  member_withdrawal_scheduled: '탈퇴 신청 중인 계정은 새로 주문할 수 없어요. 설정의 회원 탈퇴에서 철회하면 다시 주문할 수 있어요.',
   goods_custom_inputs_changed: '직접 입력 옵션 설정이 변경되었습니다. 장바구니에서 내용을 다시 확인해주세요.',
   cart_changed: '장바구니가 변경되었습니다. 새로 불러온 전체 상품과 수량을 확인한 뒤 다시 주문해주세요.',
   goods_purchase_restricted: '신규 상품 주문이 제한된 계정이에요. 자세한 내용은 고객센터에 문의해주세요.',

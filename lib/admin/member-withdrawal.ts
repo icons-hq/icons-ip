@@ -32,10 +32,30 @@ export interface MemberWithdrawalStatus {
   signinBlockedAt: string | null;
   /** 처리했고 아직 Storage에서 지우지 못한 프로필 사진이 있는가. 처리 전이거나 DB가 이 키를 주지 않는 옛 응답이면 없다. */
   avatarErasePending?: boolean;
-  /** 카카오계정 탈퇴 알림으로 처리했으면 'kakao_unlink'. 문의로 처리했거나 처리 전이면 없다(DB 문서와 같은 조건부 키). */
-  basis?: 'kakao_unlink';
+  /**
+   * 카카오계정 탈퇴 알림으로 처리했으면 'kakao_unlink', 고객이 직접 신청한 탈퇴를 예정일에 처리했으면 'self'(ADR-0054).
+   * 문의로 처리했거나 처리 전이면 없다(DB 문서와 같은 조건부 키).
+   */
+  basis?: 'kakao_unlink' | 'self';
+  /** 처리 전이고 고객이 직접 탈퇴를 신청해 둔 경우의 예정(신청 시각·처리 예정 시각·처리를 기다리게 하는 진행 중 거래). */
+  request?: MemberWithdrawalRequestInfo;
   /** 처리 전이면 대기 중인 카카오 연결 해제, 카카오 알림으로 처리했으면 그 근거. 없으면 키가 없다. */
   kakaoUnlink?: KakaoUnlinkSummary;
+}
+
+export interface MemberWithdrawalRequestInfo {
+  requestedAt: string;
+  scheduledFor: string;
+  /** 처리 예정일이 지났는가(DB 시각 기준). */
+  due: boolean;
+  blockers: AccountDeletionBlocker[];
+}
+
+function parseRequestInfo(value: unknown): MemberWithdrawalRequestInfo | null {
+  if (!transactionRecord(value) || !transactionInstant(value.requestedAt) || !transactionInstant(value.scheduledFor)
+    || typeof value.due !== 'boolean') return null;
+  const blockers = parseAccountDeletionBlockers(value.blockers);
+  return blockers ? { requestedAt: value.requestedAt, scheduledFor: value.scheduledFor, due: value.due, blockers } : null;
 }
 
 export const MEMBER_WITHDRAWAL_ERASED_KEYS = [
@@ -143,6 +163,7 @@ export function memberWithdrawalBasisLabel(status: Pick<MemberWithdrawalStatus, 
   if (status.basis === 'kakao_unlink') {
     return status.kakaoUnlink ? `카카오 알림 · ${kakaoUnlinkReasonLabel(status.kakaoUnlink.reason)}` : '카카오 알림';
   }
+  if (status.basis === 'self') return '본인 탈퇴 신청';
   return `문의 #${status.inquiryReference}`;
 }
 
@@ -214,22 +235,29 @@ export function parseMemberWithdrawalStatus(value: unknown): MemberWithdrawalSta
   const kakaoUnlink = value.kakaoUnlink === undefined ? undefined : parseKakaoUnlinkSummary(value.kakaoUnlink);
   if (kakaoUnlink === null) return null;
   const kakaoBasis = value.basis === 'kakao_unlink';
-  if (value.basis !== undefined && !kakaoBasis) return null;
+  const selfBasis = value.basis === 'self';
+  if (value.basis !== undefined && !kakaoBasis && !selfBasis) return null;
+  const request = value.request === undefined ? undefined : parseRequestInfo(value.request);
+  if (request === null || (request && value.processed)) return null;
   if (value.avatarErasePending !== undefined && (typeof value.avatarErasePending !== 'boolean' || (!value.processed && value.avatarErasePending))) return null;
   if (value.processed) {
     if (value.processedAt === null || value.signinBlocked !== (value.signinBlockedAt !== null)) return null;
-    if (kakaoBasis ? value.inquiryReference !== null || !kakaoUnlink : !transactionInteger(value.inquiryReference, 1) || kakaoUnlink) return null;
-  } else if (value.processedAt !== null || value.inquiryReference !== null || value.signinBlocked || value.signinBlockedAt !== null || kakaoBasis) {
+    if (kakaoBasis ? value.inquiryReference !== null || !kakaoUnlink
+      : selfBasis ? value.inquiryReference !== null || kakaoUnlink
+        : !transactionInteger(value.inquiryReference, 1) || kakaoUnlink) return null;
+  } else if (value.processedAt !== null || value.inquiryReference !== null || value.signinBlocked || value.signinBlockedAt !== null
+    || kakaoBasis || selfBasis) {
     return null;
   }
   return {
     processed: value.processed,
     processedAt: value.processedAt,
-    inquiryReference: value.processed && !kakaoBasis ? value.inquiryReference as number : null,
+    inquiryReference: value.processed && !kakaoBasis && !selfBasis ? value.inquiryReference as number : null,
     signinBlocked: value.signinBlocked,
     signinBlockedAt: value.signinBlockedAt,
     ...(value.avatarErasePending !== undefined ? { avatarErasePending: value.avatarErasePending } : {}),
-    ...(kakaoBasis ? { basis: 'kakao_unlink' as const } : {}),
+    ...(kakaoBasis ? { basis: 'kakao_unlink' as const } : selfBasis ? { basis: 'self' as const } : {}),
+    ...(request ? { request } : {}),
     ...(kakaoUnlink ? { kakaoUnlink } : {}),
   };
 }

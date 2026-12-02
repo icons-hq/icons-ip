@@ -190,6 +190,19 @@ order by q.event_at;
 - 연결만 끊은 회원이 확인 연락에 답하지 않으면 계정은 그대로 둔다(다시 로그인하면 목록에서 빠진다).
 - 약관 제7조가 '카카오계정 탈퇴로 로그인 수단이 없어진 회원의 처리'를 밝힌다(2026-11-25 최초 판, 오픈 전 본문 정리).
 
+### 5.2 우리가 탈퇴를 처리할 때 카카오 쪽 연결 끊기 (2026-12-02, ADR-0054)
+
+본인 신청·1:1 문의 근거로 탈퇴를 처리하면 처리 본체가 로그인 연결을 지우기 전에 카카오 회원번호를 `private.member_withdrawal_kakao_unlinks`에 남긴다. 이어서 cron `/api/cron/member-withdrawals`가 카카오 로그인 REST API '연결 끊기'(`POST https://kapi.kakao.com/v1/user/unlink`, `Authorization: KakaoAK <KAKAO_ADMIN_KEY>`, `target_id_type=user_id`)를 부른다.
+
+- 이미 끊긴 회원(카카오 오류 -101)은 성공으로 본다.
+- 실패하면 10분부터 두 배씩 최대 12시간 간격으로 다시 시도한다.
+- `KAKAO_ADMIN_KEY`가 없으면 시도 횟수를 늘리지 않고 1시간마다 다시 본다.
+- 7일이 지나면 번호를 지운다(감사 `member.withdrawal.kakao_unlink_abandoned`).
+- 카카오가 이어서 보내는 user-unlinked 알림은 identity가 이미 없어 `no_member`로 끝난다.
+- 카카오 근거 처리는 카카오 쪽에서 이미 끊겼으므로 담지 않는다.
+
+`KAKAO_ADMIN_KEY`는 카카오 앱(1520482)의 어드민 키로, 채널 연동과 같은 값이다. 운영 env에 없으면 카카오 쪽 연결은 남고, 7일 뒤 기록만 지워진다. 시스템 상태 화면의 '회원 탈퇴 예정일 처리·후속' 실행 기록과 감사 로그로 확인한다.
+
 ## 6. 운영 확인
 
 Vercel 로그(카카오 회원번호와 본문은 남기지 않는다):

@@ -66,7 +66,9 @@ it.each([['PT409', 'transaction_quote_expired', 'quote_changed', false], ['PT409
   // 옵션별 구매 제한·랜덤 판매 굿즈는 order_items 경계가 거절한다(계산 단계 이슈를 지나친 경합). 장바구니 확인으로 돌려보낸다.
   ['23514', 'option_order_limit_exceeded: 00000000-0000-4000-8000-000000000001', 'cart_changed', false],
   ['23514', 'option_member_limit_exceeded: 00000000-0000-4000-8000-000000000001', 'cart_changed', false],
-  ['23514', 'random_option_checkout_unsupported: transaction-good', 'cart_changed', false]])('DB 거절과 결과 불명을 구분한다: %s %s', async (code, message, error, uncertain) => {
+  ['23514', 'random_option_checkout_unsupported: transaction-good', 'cart_changed', false],
+  // 고객이 직접 신청한 탈퇴의 유예 중(ADR-0054): 견적 단계와 주문 삽입 트리거가 insufficient_privilege로 거절한다 — 결과가 확정된 거절이다.
+  ['42501', 'member_withdrawal_scheduled', 'withdrawal_scheduled', false]])('DB 거절과 결과 불명을 구분한다: %s %s', async (code, message, error, uncertain) => {
   mocks.rpc.mockResolvedValue({ data: null, error: { code, message } });
   expect(await placeCartTransactionAction(placeInput)).toEqual({ ok: false, error, uncertain });
 });
