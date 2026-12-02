@@ -170,12 +170,12 @@ describe("옵션 있음에서 '옵션 없음'으로 바꿀 때", () => {
     const off = () => render().editor.find(node => node.props.name === 'optionUsage' && node.props.value === 'off')!;
     confirm.mockReturnValue(false);
     (off().props.onChange as () => void)(); await settle();
-    expect(confirm).toHaveBeenCalledExactlyOnceWith("'옵션 없음'으로 바꾸면 첫 옵션(빨강)만 옵션값 없이 남습니다. 첫 옵션의 재고수량·옵션 자동코드·ERP 정보는 그대로입니다. 나머지 옵션 1개(파랑)는 목록에서 빠지고 재고 입력도 사라집니다.");
+    expect(confirm).toHaveBeenCalledExactlyOnceWith("'옵션 없음'으로 바꾸면 첫 옵션(빨강)의 재고수량·옵션 자동코드·ERP 정보만 남습니다. 옵션 이름과 옵션값은 지워져 고객 화면에 옵션이 보이지 않습니다. 나머지 옵션 1개(파랑)는 목록에서 빠지고 재고 입력도 사라집니다.");
     expect(rows).toHaveLength(2);
     expect(off().props.checked).toBe(false);
     confirm.mockReturnValue(true);
     (off().props.onChange as () => void)(); await settle();
-    expect(rows).toEqual([{ ...option('빨강', { id: savedRed, expectedStockQty: 3 }), attributes: {} }]);
+    expect(rows).toEqual([{ ...option('빨강', { id: savedRed, expectedStockQty: 3 }), name: '기본 옵션', attributes: {} }]);
     expect(off().props.checked).toBe(true);
   });
 });
