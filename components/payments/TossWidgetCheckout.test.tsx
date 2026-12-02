@@ -92,6 +92,14 @@ describe('parseTossCheckoutPayload', () => {
     expect(parseTossCheckoutPayload({ ...tossPayload(), variantKey: 'ICONS-2' })?.variantKey).toBe('ICONS-2');
   });
 
+  it('해외 발급 카드 결제 UI(overseasVariantKey)는 국내 결제 UI가 있고 그와 다를 때만 받는다', () => {
+    expect(parseTossCheckoutPayload({ ...tossPayload(), overseasVariantKey: 'ICONS_OVERSEAS' })?.overseasVariantKey)
+      .toBe('ICONS_OVERSEAS');
+    expect(parseTossCheckoutPayload({ ...unboundTossPayload(), overseasVariantKey: 'ICONS_OVERSEAS' })).toBeNull();
+    expect(parseTossCheckoutPayload({ ...tossPayload(), overseasVariantKey: tossPayload().variantKey })).toBeNull();
+    expect(parseTossCheckoutPayload({ ...tossPayload(), overseasVariantKey: 'DEFAULT' })).toBeNull();
+  });
+
   it('로컬 개발용 http 콜백 주소는 허용한다', () => {
     const parsed = parseTossCheckoutPayload({
       ...tossPayload(),

@@ -156,6 +156,23 @@ describe('toss-config 바인딩 판정(tossMerchantBindingFromEnvironment)', () 
     })).toEqual({ kind: 'bound', variantKey: 'ICONS', additionalMerchantIds: ['iconsalipy1'] });
   });
 
+  it('해외 발급 카드 결제 UI(TOSS_OVERSEAS_CARD_VARIANT_KEY)는 바인딩이 켜졌을 때만, 국내 결제 UI와 다를 때만 싣는다', () => {
+    expect(tossMerchantBindingFromEnvironment({
+      TOSS_WIDGET_VARIANT_KEY: 'ICONS',
+      TOSS_OVERSEAS_CARD_VARIANT_KEY: 'ICONS_OVERSEAS',
+    })).toEqual({ kind: 'bound', variantKey: 'ICONS', additionalMerchantIds: [], overseasCardVariantKey: 'ICONS_OVERSEAS' });
+    expect(tossMerchantBindingFromEnvironment({
+      TOSS_WIDGET_VARIANT_KEY: 'ICONS',
+      TOSS_OVERSEAS_CARD_VARIANT_KEY: 'ICONS',
+    })).toEqual({ kind: 'bound', variantKey: 'ICONS', additionalMerchantIds: [] });
+    expect(tossMerchantBindingFromEnvironment({
+      TOSS_WIDGET_VARIANT_KEY: 'ICONS',
+      TOSS_OVERSEAS_CARD_VARIANT_KEY: 'bad key',
+    })).toEqual({ kind: 'bound', variantKey: 'ICONS', additionalMerchantIds: [] });
+    expect(tossMerchantBindingFromEnvironment({ TOSS_OVERSEAS_CARD_VARIANT_KEY: 'ICONS_OVERSEAS' }))
+      .toEqual({ kind: 'unbound', additionalMerchantIds: [] });
+  });
+
   it('형식 밖 값은 invalid다(이유 구분)', () => {
     expect(tossMerchantBindingFromEnvironment({ TOSS_WIDGET_VARIANT_KEY: 'DEFAULT' }))
       .toEqual({ kind: 'invalid', reason: 'variant_key' });
