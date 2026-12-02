@@ -6,6 +6,7 @@ import {
   requestAccountDeletionAction,
   updateMarketingConsentAction,
   updateProfileAction,
+  updateResidenceCountryAction,
 } from './actions';
 import type { OnboardingConsents } from '@/lib/auth/onboarding';
 import type { CurrentAuthState } from '@/lib/auth/server';
@@ -709,6 +710,60 @@ describe('updateProfileAction', () => {
     await updateProfileAction({}, profileForm('fan', AVATAR_PATH));
 
     expect(mocks.cleanupProfileAvatar).not.toHaveBeenCalled();
+  });
+});
+
+function residenceForm(code?: string) {
+  const formData = new FormData();
+  if (code !== undefined) formData.set('residenceCountry', code);
+  return formData;
+}
+
+/* 거주 국가·지역 변경(2026-12-02). 해외 신분증 성인 인증의 국내 회원 판정이 이 값을 읽는다. */
+describe('updateResidenceCountryAction', () => {
+  it('rejects a missing or unknown country before auth or writes', async () => {
+    for (const form of [residenceForm(), residenceForm(''), residenceForm('ZZ'), residenceForm('kr')]) {
+      await expect(updateResidenceCountryAction({}, form)).resolves.toEqual({
+        errors: { residenceCountry: '목록에서 거주 국가·지역을 선택해주세요.' },
+      });
+    }
+    expect(mocks.getCurrentAuthState).not.toHaveBeenCalled();
+    expect(mocks.dbUpdate).not.toHaveBeenCalled();
+  });
+
+  it('retains the config gate and login·onboarding redirects', async () => {
+    mocks.getCurrentAuthState.mockResolvedValueOnce({ isConfigured: false, user: null, profile: null, isStaff: false });
+    await expect(updateResidenceCountryAction({}, residenceForm('CN'))).resolves.toEqual({
+      errors: { form: 'Supabase 환경변수를 설정한 뒤 설정을 변경할 수 있습니다.' },
+    });
+    mocks.getCurrentAuthState.mockResolvedValueOnce({ isConfigured: true, user: null, profile: null, isStaff: false });
+    await expect(updateResidenceCountryAction({}, residenceForm('CN'))).rejects.toThrow('NEXT_REDIRECT:/login?next=%2Fsettings');
+    mocks.getCurrentAuthState.mockResolvedValueOnce({
+      isConfigured: true, user: { id: USER_ID, email: 'fan@icons.test' }, profile: null, isStaff: false,
+    });
+    await expect(updateResidenceCountryAction({}, residenceForm('CN'))).rejects.toThrow('NEXT_REDIRECT:/onboarding?next=%2Fsettings');
+    expect(mocks.dbUpdate).not.toHaveBeenCalled();
+  });
+
+  it('writes only the chosen code to the signed-in member row and refreshes the adult verification screens', async () => {
+    await expect(updateResidenceCountryAction({}, residenceForm(' CN '))).resolves.toEqual({ message: '거주 국가를 저장했어요.' });
+    expect(mocks.dbUpdate).toHaveBeenCalledWith({ residence_country_code: 'CN' });
+    expect(mocks.dbEq).toHaveBeenCalledWith('id', USER_ID);
+    expect(mocks.revalidatePath.mock.calls.map(([path]) => path)).toEqual([
+      '/settings',
+      '/my/adult-verification',
+      '/my/adult-verification/overseas',
+    ]);
+  });
+
+  it('returns a safe form error when the row is not written', async () => {
+    mocks.dbEq.mockReturnValueOnce({
+      select: () => ({ single: async () => ({ data: null, error: { message: 'onboarding_residence_country_required' } }) }),
+    });
+    await expect(updateResidenceCountryAction({}, residenceForm('JP'))).resolves.toEqual({
+      errors: { form: '거주 국가를 저장하지 못했습니다. 다시 시도해주세요.' },
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 });
 

@@ -43,9 +43,9 @@ describe('해외 신분증 심사 상태', () => {
 
   describe('국내 회원', () => {
     const time = '2026-12-01T00:00:00.000Z';
-    const domestic = (language: 'ko' | 'en', request: OverseasRequest | null = null, next = '/my/adult-verification') =>
+    const domestic = (language: 'ko' | 'en', request: OverseasRequest | null = null, next = '/my/adult-verification', residenceChangeOpens = false) =>
       renderToStaticMarkup(<OverseasAdultRequest
-        initialStatus={{ intakeStatus: 'domestic_member', checkedAt: time, request }}
+        initialStatus={{ intakeStatus: 'domestic_member', residenceChangeOpens, checkedAt: time, request }}
         initialLanguage={language} next={next}
       />);
     const pending: OverseasRequest = { id: 'domestic-request', number: 9, state: 'pending', outcome: null, expiresAt: time, validUntil: null };
@@ -70,6 +70,28 @@ describe('해외 신분증 심사 상태', () => {
       expect(html).toContain('type="file"');
       expect(html).toContain('동의하고 사진 제출');
       expect(html).not.toContain('국내 회원은 휴대폰 본인확인으로 성인 인증을 해 주세요.');
+    });
+
+    it.each([
+      ['ko', '거주 국가가 대한민국으로 되어 있어요.', '거주 국가 바꾸기'],
+      ['en', 'Your country of residence is set to South Korea.', 'Change country of residence'],
+    ] as const)('%s 화면은 거주 국가만으로 막힌 회원에게 거주 국가를 바꾸는 길을 더한다', (language, message, action) => {
+      const html = domestic(language, null, '/my/adult-verification', true);
+      expect(html).toContain(message);
+      expect(html).toContain(action);
+      expect(html).toContain('href="/settings#residence-country"');
+      expect(html).not.toContain('type="file"');
+    });
+
+    it('+82 번호를 인증한 국내 회원에게는 거주 국가 변경을 권하지 않는다', () => {
+      const html = domestic('ko');
+      expect(html).not.toContain('거주 국가 바꾸기');
+      expect(html).not.toContain('/settings#residence-country');
+    });
+
+    it('이미 받은 승인이 있으면 거주 국가 변경을 권하지 않는다', () => {
+      const html = domestic('ko', { ...pending, state: 'closed', outcome: 'approved', validUntil: '2027-12-01T00:00:00.000Z' }, '/my/adult-verification', true);
+      expect(html).not.toContain('거주 국가 바꾸기');
     });
 
     it('돌아갈 상품 주소를 휴대폰 본인확인 화면에 넘긴다', () => {

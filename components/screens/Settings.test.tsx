@@ -6,6 +6,7 @@ interface MockActionState {
   errors?: {
     nickname?: string;
     avatar?: string;
+    residenceCountry?: string;
     form?: string;
   };
   message?: string;
@@ -33,6 +34,9 @@ const mocks = vi.hoisted(() => ({
   resetPending: false,
   resetState: {} as { message?: string; errors?: { email?: string; form?: string } },
   resetSubmit: vi.fn(),
+  residenceAction: vi.fn(),
+  residencePending: false,
+  residenceState: {} as MockActionState,
   uploadProfileAvatar: vi.fn(),
 }));
 
@@ -46,6 +50,7 @@ vi.mock('@/app/settings/actions', () => ({
   requestAccountDeletionAction: mocks.deletionAction,
   updateMarketingConsentAction: mocks.marketingAction,
   updateProfileAction: mocks.profileAction,
+  updateResidenceCountryAction: mocks.residenceAction,
 }));
 vi.mock('@/lib/profile-upload.client', () => ({
   uploadProfileAvatar: mocks.uploadProfileAvatar,
@@ -67,6 +72,7 @@ vi.mock('react', async () => {
       if (action === mocks.resetAction) {
         return [mocks.resetState, mocks.resetSubmit, mocks.resetPending];
       }
+      if (action === mocks.residenceAction) return [mocks.residenceState, vi.fn(), mocks.residencePending];
       if (action === mocks.kakaoLinkAction) return [mocks.kakaoLinkState, vi.fn(), false];
       if (action === mocks.kakaoRewardAction) return [mocks.kakaoRewardState, vi.fn(), mocks.kakaoRewardPending];
       throw new Error('Unexpected settings action');
@@ -141,8 +147,8 @@ describe('Settings', () => {
     expect(html).toContain('name="confirmation"');
     expect(html).toContain('name="idempotencyKey"');
     expect(html).not.toContain('name="userId"');
-    /* 프로필·마케팅·탈퇴 세 폼 + 비밀번호 재설정 메일 폼. */
-    expect(html.match(/<form /g)).toHaveLength(4);
+    /* 프로필·거주 국가·마케팅·탈퇴 네 폼 + 비밀번호 재설정 메일 폼. */
+    expect(html.match(/<form /g)).toHaveLength(5);
     expect(html.match(/<form class="wc-settings__reset-form"/g)).toHaveLength(1);
   });
 
@@ -190,8 +196,8 @@ describe('Settings', () => {
   it('renders independent profile and marketing forms with an editable signed avatar preview', () => {
     const html = render();
 
-    /* 프로필·마케팅 두 폼 + 비밀번호 재설정 메일 폼(탈퇴 미가용이라 탈퇴 폼은 없다). */
-    expect(html.match(/<form /g)).toHaveLength(3);
+    /* 프로필·거주 국가·마케팅 세 폼 + 비밀번호 재설정 메일 폼(탈퇴 미가용이라 탈퇴 폼은 없다). */
+    expect(html.match(/<form /g)).toHaveLength(4);
     expect(html.match(/<form class="wc-settings__reset-form"/g)).toHaveLength(1);
     expect(html).toContain('action=');
     expect(html).toContain('name="nickname"');
@@ -373,6 +379,49 @@ describe('Settings', () => {
 });
 
 /* 10/14 회의 S4 — 설정에서도 이메일·SMS 수신 동의를 각각 바꾼다. 동의 중이면 동의일을 보여 준다. */
+/* 거주 국가·지역(2026-12-02). 성인 인증 화면이 거주 국가만으로 막힌 회원을 #residence-country로 보낸다. */
+describe('Settings residence country', () => {
+  beforeEach(() => {
+    mocks.residencePending = false;
+    mocks.residenceState = {};
+  });
+
+  it('anchors its own form with the current country and a save button', () => {
+    const html = render({ residenceCountry: 'KR' });
+    const form = html.slice(html.indexOf('aria-labelledby="settings-residence-heading"'), html.indexOf('settings-residence-submit'));
+    expect(form).toContain('id="residence-country"');
+    expect(form).toContain('거주 국가·지역</h2>');
+    expect(form).toContain('대한민국');
+    expect(form).toContain('id="settings-residence-country"');
+    expect(html).toContain('거주 국가 저장');
+    /* 저장된 값 그대로면 저장할 것이 없다 — 다른 국가를 고르면 열린다(브라우저 QA). */
+    expect(html).toContain('settings-residence-submit" disabled=""');
+  });
+
+  it('asks for a choice when nothing was recorded at signup', () => {
+    const html = render();
+    expect(html).toContain('국가·지역 선택');
+    expect(html).toContain('settings-residence-submit" disabled=""');
+  });
+
+  it('keeps its feedback and pending state apart from the profile form', () => {
+    mocks.residenceState = { errors: { residenceCountry: '목록에서 거주 국가·지역을 선택해주세요.' } };
+    const invalid = render({ residenceCountry: 'CN' });
+    expect(statusMarkup(invalid, '거주 국가 저장 상태')).toContain('id="settings-residence-country-error"');
+    expect(invalid).toContain('aria-describedby="settings-residence-country-error"');
+    expect(statusMarkup(invalid, '프로필 저장 상태')).not.toContain('거주 국가');
+
+    mocks.residenceState = { message: '거주 국가를 저장했어요.' };
+    expect(statusMarkup(render({ residenceCountry: 'CN' }), '거주 국가 저장 상태')).toContain('거주 국가를 저장했어요.');
+
+    mocks.residencePending = true;
+    const pending = render({ residenceCountry: 'CN' });
+    expect(pending).toContain('settings-residence-submit" disabled=""');
+    expect(pending).not.toContain('settings-profile-submit" disabled=""');
+    expect(statusMarkup(pending, '거주 국가 저장 상태')).not.toContain('거주 국가를 저장했어요.');
+  });
+});
+
 describe('Settings marketing channels', () => {
   it('renders one optional row per channel with the current choice and consent date', () => {
     const html = render({ marketingConsent: {

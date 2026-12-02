@@ -31,7 +31,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   if (!isOnboarded(auth.profile, auth.user.email)) redirect(onboardingPath(selfHref));
 
   /* 국내 회원(거주 국가 한국·인증 번호 +82)에게는 해외 신분증 신청을 보이지 않는다. 판정은 DB가 하고(접수도 DB가 거절한다),
-     읽지 못하면 신청 링크를 그대로 둔다 — 링크를 눌러도 접수는 DB가 막는다. */
+     읽지 못하면 신청 링크를 그대로 둔다 — 링크를 눌러도 접수는 DB가 막는다. 거주 국가만으로 막힌 회원에게는
+     설정의 거주 국가 칸으로 가는 길을 보인다(2026-12-02). */
   const [status, overseas] = await Promise.all([loadMyAdultVerification(), readOwnOverseasRequest().catch(() => null)]);
 
   return (
@@ -40,6 +41,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       enabled={adultVerificationEnabledFor(auth.user.id)}
       next={next}
       overseasAvailable={overseas?.intakeStatus !== 'domestic_member'}
+      residenceChangeOpens={overseas?.residenceChangeOpens === true}
       status={status}
     />
   );

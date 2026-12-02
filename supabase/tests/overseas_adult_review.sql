@@ -291,4 +291,35 @@ select pg_temp.assert(not exists(select 1 from private.overseas_adult_requests w
 insert into private.overseas_adult_requests(user_id,state,outcome,decided_at,purged_at,valid_until,policy_version)
 values(pg_temp.uid(4),'closed','approved',now(),now(),now()+interval '1 year','overseas_photo@2026-11-26');
 select pg_temp.assert(private.overseas_valid_until(pg_temp.uid(4)) is not null and private.adult_allowed_for_good(pg_temp.uid(4),'overseas-yes'),'an approval granted earlier stays valid');
+-- 회원은 설정에서 거주 국가를 바꿀 수 있다(2026-12-02). 바꾼 기록이 감사 기록에 남고, 국내 회원 판정은 새 값을 따른다.
+-- 거주 국가만으로 국내 회원이면 domesticByPhone=false(화면이 거주 국가 변경으로 안내하고), +82 번호면 true다.
+select pg_temp.assert(not has_function_privilege('authenticated','private.overseas_domestic_phone(uuid)','execute')
+  and not has_function_privilege('service_role','private.overseas_domestic_phone(uuid)','execute')
+  and not has_function_privilege('authenticated','private.record_member_residence_country_change()','execute')
+  and not has_function_privilege('authenticated','private.overseas_domestic_member(uuid)','execute'),'residence helpers stay sealed');
+select pg_temp.assert(not exists(select 1 from public.audit_log where action='member.residence_country_changed'),'choosing a residence during signup is not a change');
+select pg_temp.actor(4);
+set local role authenticated;
+select pg_temp.assert((public.my_overseas_adult_request()->>'domesticMember')::boolean
+  and not (public.my_overseas_adult_request()->>'domesticByPhone')::boolean,'KR residence without a +82 number is domestic by residence only');
+update public.profiles set residence_country_code='CN' where id=pg_temp.uid(4);
+select pg_temp.assert(not (public.my_overseas_adult_request()->>'domesticMember')::boolean,'a member who sets a residence abroad is no longer domestic');
+update public.profiles set residence_country_code='CN' where id=pg_temp.uid(4);
+reset role;
+select pg_temp.assert((select count(*)=1 from public.audit_log where action='member.residence_country_changed' and target='profile:'||pg_temp.uid(4)
+  and actor_id is null and diff=jsonb_build_object('actorId',pg_temp.uid(4),'from','KR','to','CN')),'the change is recorded once with the member and both values, without an account foreign key');
+select pg_temp.actor(5);
+set local role authenticated;
+select pg_temp.assert((public.my_overseas_adult_request()->>'domesticByPhone')::boolean,'a +82 number is domestic by phone');
+update public.profiles set residence_country_code='US' where id=pg_temp.uid(5);
+select pg_temp.assert((public.my_overseas_adult_request()->>'domesticMember')::boolean
+  and pg_temp.error_of(format('select public.reserve_overseas_adult_photo(%L,%L,false)',pg_temp.uid(65),'overseas_photo@2026-11-26'))
+    ='42501:overseas_domestic_member','a +82 number stays domestic whatever residence is chosen');
+select pg_temp.assert(pg_temp.error_of('update public.profiles set residence_country_code=null where id='''||pg_temp.uid(5)||'''')
+  ='23514:onboarding_residence_country_required','a member cannot clear the residence');
+reset role;
+select pg_temp.actor(6);
+set local role authenticated;
+select pg_temp.assert(not (public.my_overseas_adult_request()->>'domesticByPhone')::boolean,'a +1 number is not domestic by phone');
+reset role;
 rollback;

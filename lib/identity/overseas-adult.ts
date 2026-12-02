@@ -4,6 +4,9 @@ export const OVERSEAS_REVIEW_PATH = '/my/adult-verification/overseas';
 export const OVERSEAS_ADMIN_PATH = '/admin/settings/overseas-adult';
 export const OVERSEAS_PRIVACY_EFFECTIVE_DATE = '2026-11-26';
 export const OVERSEAS_UPLOAD_LIMIT = 3 * 1024 * 1024;
+/** 설정 화면의 거주 국가·지역 칸. 거주 국가(KR)만으로 국내 회원인 회원을 성인 인증 화면에서 이리로 보낸다(2026-12-02). */
+export const RESIDENCE_COUNTRY_SECTION_ID = 'residence-country';
+export const RESIDENCE_COUNTRY_SETTINGS_HREF = `/settings#${RESIDENCE_COUNTRY_SECTION_ID}`;
 
 export interface OverseasRequest {
   number: number;
@@ -23,6 +26,8 @@ export type OverseasIntakeStatus = 'open' | 'policy_pending' | 'store_closed' | 
 export interface OverseasRequestStatus {
   /** 'domestic'은 국내 휴대폰 인증이 이미 유효한 회원, 'domestic_member'는 거주 국가가 한국이거나 인증한 번호가 +82인 회원이다. */
   intakeStatus: OverseasIntakeStatus | 'domestic' | 'domestic_member';
+  /** 거주 국가가 한국이라서만 국내 회원이다(+82 번호 인증 없음). 설정에서 거주 국가를 바꾸면 해외 신분증 신청이 열린다. */
+  residenceChangeOpens?: boolean;
   request: OverseasRequest | null;
   checkedAt: string;
 }
