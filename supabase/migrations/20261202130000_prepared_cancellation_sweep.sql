@@ -9,7 +9,11 @@
 --   결제)·고객/금액/스냅숏 대조·감사 기록은 모두 그 함수가 하던 그대로다 — 여기서는 대상만 고른다.
 --   · 대상: 취소 유형, processing, 주문이 결제 대기, 고객 본인이 낸 요청(함수가 요구하는 조건), 결제 기록이 failed 말고는 없음,
 --     시도가 prepared이고 유효시간이 지난 것. needs_review는 사람이 보기로 한 건이라 건드리지 않는다.
---   · 한 건이 실패해도 다음 건을 계속하고(건별 하위 트랜잭션), 실패 건수는 결과와 경고 로그로 남긴다.
+--   · 보류(stage on_hold) 요청은 대상이 아니다(함수가 거절한다).
+--   · 닫으면 고객에게 만료 정리와 같은 '주문이 취소됐어요' 알림을 남긴다(private.notify_order_claim — 같은 하위 트랜잭션).
+--   · 한 건이 실패해도 다음 건을 계속하고(건별 하위 트랜잭션), 실패는 만료 정리처럼 시스템 상태 실패 기록
+--     (private.record_system_job_failure, sqlstate)으로 남겨 운영 알림에 뜨게 한다.
+--   · 판매 중에도 잠금을 오래 쥐지 않게 1분에 20건까지만 본다.
 begin;
 
 create function private.reconcile_expired_prepared_cancellations(p_limit integer default 50)
@@ -19,8 +23,11 @@ declare
   v_result text;
   v_completed integer := 0;
   v_waiting integer := 0;
+  v_skipped integer := 0;
   v_failed integer := 0;
   v_failed_refs uuid[] := '{}';
+  v_failed_state text;
+  v_state text;
 begin
   if p_limit is null or p_limit not between 1 and 500 then
     raise invalid_parameter_value using message = 'prepared_cancellation_sweep_limit_invalid';
@@ -32,6 +39,7 @@ begin
       join public.orders as order_record on order_record.id = request.order_id
      where request.status = 'processing'
        and request.claim_type = 'cancel'
+       and coalesce(request.stage, '') <> 'on_hold'
        and order_record.status = 'pending'
        and request.requested_by = order_record.user_id
        and exists (
@@ -54,27 +62,44 @@ begin
     begin
       v_result := public.reconcile_expired_prepared_goods_cancellation(r.id, null);
       if v_result = 'completed' then
+        perform private.notify_order_claim(
+          r.id,
+          'completed',
+          '주문이 취소됐어요',
+          '결제 기한까지 결제가 완료되지 않아 결제 없이 주문을 취소했습니다.'
+        );
         v_completed := v_completed + 1;
-      else
+      elsif v_result = 'in_progress' then
         v_waiting := v_waiting + 1;
+      else
+        v_skipped := v_skipped + 1;
       end if;
     exception when others then
+      get stacked diagnostics v_state = returned_sqlstate;
       v_failed := v_failed + 1;
-      v_failed_refs := v_failed_refs || r.id;
+      v_failed_state := coalesce(v_failed_state, v_state);
+      if cardinality(v_failed_refs) < 5 then v_failed_refs := v_failed_refs || r.id; end if;
     end;
   end loop;
 
   if v_failed > 0 then
-    raise warning 'reconcile_expired_prepared_cancellations failed % request(s): %', v_failed, v_failed_refs;
+    begin
+      perform private.record_system_job_failure('reconcile-expired-prepared-cancellations', 'pg_cron',
+        '결제 전 주문 취소 자동 마무리', null, null,
+        'sqlstate_' || coalesce(v_failed_state, 'unknown'),
+        pg_catalog.jsonb_build_object('skipped', v_failed, 'targets', pg_catalog.to_jsonb(v_failed_refs)));
+    exception when others then
+      raise warning 'reconcile_expired_prepared_cancellations failed % request(s): %; failure record unavailable', v_failed, v_failed_refs;
+    end;
   end if;
-  return pg_catalog.jsonb_build_object('completed', v_completed, 'waiting', v_waiting, 'failed', v_failed,
-    'failedRefs', pg_catalog.to_jsonb(v_failed_refs));
+  return pg_catalog.jsonb_build_object('completed', v_completed, 'waiting', v_waiting, 'skipped', v_skipped,
+    'failed', v_failed, 'failedRefs', pg_catalog.to_jsonb(v_failed_refs));
 end $$;
 revoke all on function private.reconcile_expired_prepared_cancellations(integer) from public, anon, authenticated, service_role;
 comment on function private.reconcile_expired_prepared_cancellations(integer) is
   'pg_cron every minute: closes processing customer cancel requests whose only evidence is an expired prepared attempt, via public.reconcile_expired_prepared_goods_cancellation(request, null).';
 
 select cron.schedule('reconcile-expired-prepared-cancellations', '* * * * *',
-  'select private.reconcile_expired_prepared_cancellations(50)');
+  'select private.reconcile_expired_prepared_cancellations(20)');
 
 commit;

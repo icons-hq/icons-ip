@@ -1034,6 +1034,7 @@ select 1 / case when not has_function_privilege('anon','private.reconcile_expire
   and not has_function_privilege('authenticated','private.reconcile_expired_prepared_cancellations(integer)','execute')
   and not has_function_privilege('service_role','private.reconcile_expired_prepared_cancellations(integer)','execute')
   and (select count(*)=1 from cron.job where jobname='reconcile-expired-prepared-cancellations' and schedule='* * * * *')
+  and (select command like '%reconcile_expired_prepared_cancellations(20)%' from cron.job where jobname='reconcile-expired-prepared-cancellations')
   then 1 else 0 end as assert_prepared_cancellation_sweep_sealed_and_scheduled;
 
 insert into public.orders (id, user_id, status, total, shipping_fee, expires_at, checkout_key)
@@ -1091,6 +1092,16 @@ select 1 / case when (select (result->'failedRefs') ? '60000000-0000-4000-8000-0
     and not ((result->'failedRefs') ? '60000000-0000-4000-8000-000000002093')
     and (result->>'completed')::integer >= 1
   from prepared_sweep_result) then 1 else 0 end as assert_sweep_counts_failures_and_skips_staff_requests;
+
+select 1 / case when exists (
+  select 1 from public.notifications
+  where user_id = '00000000-0000-4000-8000-000000002071' and source_id = '60000000-0000-4000-8000-000000002091'
+    and title = '주문이 취소됐어요'
+) and exists (
+  select 1 from private.system_job_failures
+  where job_key = 'reconcile-expired-prepared-cancellations' and source = 'pg_cron'
+    and detail->'targets' ? '60000000-0000-4000-8000-000000002094'
+) then 1 else 0 end as assert_sweep_notifies_customer_and_records_failure;
 
 select 1 / case when exists (
   select 1 from public.audit_log
