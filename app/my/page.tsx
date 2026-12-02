@@ -9,6 +9,8 @@ import { loyaltyGradeLabel } from '@/lib/loyalty';
 import { loadMypageDashboard } from '@/lib/mypage-dashboard.server';
 import { loadPublicDetailExperienceConfig } from '@/lib/product-detail-experiences.server';
 import { getProfileAvatarPresentation } from '@/lib/profile-avatar.server';
+import { formatMemberWithdrawalDate } from '@/lib/account-deletion';
+import { getMemberWithdrawalSchedule } from '@/lib/account-deletion.server';
 
 export const metadata: Metadata = {
   title: '마이페이지 — 엑스스퀘어',
@@ -24,7 +26,7 @@ export default async function Page() {
   if (!isOnboarded(auth.profile, auth.user.email)) redirect(onboardingPath('/my'));
 
   const nickname = auth.profile?.nickname ?? '';
-  const [avatar, loyaltyStatus, dashboard, discovery] = await Promise.all([
+  const [avatar, loyaltyStatus, dashboard, discovery, withdrawal] = await Promise.all([
     getProfileAvatarPresentation({
       avatarPath: auth.profile?.avatar_path ?? null,
       nickname,
@@ -32,6 +34,7 @@ export default async function Page() {
     loadLoyaltyStatus(),
     loadMypageDashboard(auth.user.id),
     loadPublicDetailExperienceConfig(),
+    getMemberWithdrawalSchedule(),
   ]);
 
   const loyalty: MypageLoyaltySummary | null = loyaltyStatus
@@ -51,6 +54,7 @@ export default async function Page() {
       nickname={nickname}
       recentGoodsEnabled={discovery.interests}
       viewerId={auth.user.id}
+      withdrawalScheduledDate={withdrawal ? formatMemberWithdrawalDate(withdrawal) : null}
     />
   );
 }

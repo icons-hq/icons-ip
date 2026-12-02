@@ -296,6 +296,7 @@ describe('placeOrderAction', () => {
 
   it.each([
     ['account_suspended', 'account_suspended'],
+    ['member_withdrawal_scheduled', 'member_withdrawal_scheduled'],
     ['cart empty', 'empty_cart'],
     ['out of stock: private-id', 'out_of_stock'],
     ['invalid checkout address', 'invalid_address'],

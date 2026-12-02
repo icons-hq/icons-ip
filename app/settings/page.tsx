@@ -5,8 +5,8 @@ import { isUnusableLoginEmail } from '@/lib/auth/email-change';
 import { emailChangeConfig } from '@/lib/auth/email-change.server';
 import { isOnboarded, onboardingPath } from '@/lib/auth/onboarding';
 import { getCurrentAuthState } from '@/lib/auth/server';
-import { getAccountDeletionPresentation } from '@/lib/account-deletion.server';
-import { UNAVAILABLE_ACCOUNT_DELETION_PRESENTATION } from '@/lib/account-deletion';
+import { getMemberWithdrawalPresentation } from '@/lib/account-deletion.server';
+import { UNAVAILABLE_MEMBER_WITHDRAWAL_PRESENTATION } from '@/lib/account-deletion';
 import { getProfileAvatarPresentation } from '@/lib/profile-avatar.server';
 import { readMyMarketingConsentState } from '@/lib/marketing-consent.server';
 import { hasKakaoIdentity, KAKAO_LINK_RESULT_PARAM, kakaoLinkNotice, readKakaoLinkResult } from '@/lib/kakao/account-link';
@@ -60,9 +60,9 @@ export default async function Page({ searchParams }: PageProps = {}) {
       avatarPath: auth.profile?.avatar_path ?? null,
       nickname,
     }),
-    auth.isConfigured
-      ? getAccountDeletionPresentation()
-      : UNAVAILABLE_ACCOUNT_DELETION_PRESENTATION,
+    auth.isConfigured && auth.user
+      ? getMemberWithdrawalPresentation()
+      : UNAVAILABLE_MEMBER_WITHDRAWAL_PRESENTATION,
     auth.isConfigured && auth.user ? readMyMarketingConsentState() : Promise.resolve(null),
     phoneConfig ? createClient().then(readMyVerifiedPhone) : Promise.resolve(null),
     kakaoConfig && auth.isConfigured && auth.user ? kakaoChannelView(kakaoConfig, searchParams) : Promise.resolve(undefined),

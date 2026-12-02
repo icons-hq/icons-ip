@@ -41,6 +41,12 @@ type AvatarStorage = {
 const AVATAR_LIST_LIMIT = 100;
 const AVATAR_ERASE_MAX_ROUNDS = 20;
 
+/** 사진 접두 조회·삭제 확인 RPC. 어드민 화면은 운영자 권한 RPC, 예정일 cron은 service_role 전용 RPC를 쓴다(같은 판정). */
+const AVATAR_RPCS = {
+  admin: { prefix: 'admin_member_withdrawal_avatar_prefix', confirm: 'admin_confirm_member_withdrawal_avatar_erased', arg: 'target_profile_id' },
+  service: { prefix: 'service_member_withdrawal_avatar_prefix', confirm: 'service_confirm_member_withdrawal_avatar_erased', arg: 'p_user' },
+} as const;
+
 /**
  * 탈퇴 처리한 회원의 프로필 사진 Storage 객체를 지운다. 대상은 그 회원의 `<id>/profile/` 접두 아래 전부다 — 현재 사진뿐 아니라
  * 사진 교체 때 정리에 실패한 이전 파일과 업로드만 하고 저장하지 않은 후보도 포함한다. 접두는 DB가 처리 기록에서 정해
@@ -48,12 +54,15 @@ const AVATAR_ERASE_MAX_ROUNDS = 20;
  * 직접 삭제는 DB가 막는다) 앱 서버가 service role로 지우고, `admin_confirm_member_withdrawal_avatar_erased`가 storage.objects에
  * 그 접두 객체가 0개인지 직접 읽어 확인·기록한다. 지울 사진이 없으면 true다. 성공 여부만 돌려주고 실패는 다시 적용으로 재시도한다.
  */
+
 export async function eraseWithdrawnMemberAvatar(
   supabase: AvatarEraseClient,
   profileId: string,
   service?: AvatarStorage,
+  via: keyof typeof AVATAR_RPCS = 'admin',
 ): Promise<boolean> {
-  const { data: prefix, error } = await supabase.rpc('admin_member_withdrawal_avatar_prefix', { target_profile_id: profileId });
+  const rpcs = AVATAR_RPCS[via];
+  const { data: prefix, error } = await supabase.rpc(rpcs.prefix, { [rpcs.arg]: profileId });
   if (error) return false;
   if (prefix === null) return true;
   if (prefix !== `${profileId}/profile/`) return false;
@@ -74,6 +83,6 @@ export async function eraseWithdrawnMemberAvatar(
   } catch {
     return false;
   }
-  const { error: confirmError } = await supabase.rpc('admin_confirm_member_withdrawal_avatar_erased', { target_profile_id: profileId });
+  const { error: confirmError } = await supabase.rpc(rpcs.confirm, { [rpcs.arg]: profileId });
   return !confirmError;
 }

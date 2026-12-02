@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UNAVAILABLE_MEMBER_WITHDRAWAL_PRESENTATION, type MemberWithdrawalPresentation } from '@/lib/account-deletion';
 import { PasswordResetRow, Settings } from './Settings';
 
 interface MockActionState {
@@ -13,15 +14,11 @@ interface MockActionState {
 }
 
 const mocks = vi.hoisted(() => ({
-  deletionAction: vi.fn(),
   kakaoLinkAction: vi.fn(),
   kakaoLinkState: {} as MockActionState,
   kakaoRewardAction: vi.fn(),
   kakaoRewardPending: false,
   kakaoRewardState: {} as MockActionState,
-  deletionPending: false,
-  deletionState: {} as { error?: string; message?: string },
-  deletionSubmit: vi.fn(),
   marketingAction: vi.fn(),
   marketingPending: false,
   marketingState: {} as MockActionState,
@@ -38,6 +35,12 @@ const mocks = vi.hoisted(() => ({
   residencePending: false,
   residenceState: {} as MockActionState,
   uploadProfileAvatar: vi.fn(),
+  withdrawalCancelAction: vi.fn(),
+  withdrawalCancelState: {} as { error?: string; message?: string },
+  withdrawalPending: false,
+  withdrawalRequestAction: vi.fn(),
+  withdrawalRequestState: {} as { error?: string; message?: string; reauth?: boolean },
+  withdrawalSubmit: vi.fn(),
 }));
 
 vi.mock('@/app/login/actions', () => ({
@@ -46,8 +49,9 @@ vi.mock('@/app/login/actions', () => ({
 }));
 
 vi.mock('@/app/settings/actions', () => ({
+  cancelMemberWithdrawalAction: mocks.withdrawalCancelAction,
   checkKakaoChannelRewardAction: mocks.kakaoRewardAction,
-  requestAccountDeletionAction: mocks.deletionAction,
+  requestMemberWithdrawalAction: mocks.withdrawalRequestAction,
   updateMarketingConsentAction: mocks.marketingAction,
   updateProfileAction: mocks.profileAction,
   updateResidenceCountryAction: mocks.residenceAction,
@@ -66,8 +70,12 @@ vi.mock('react', async () => {
       if (action === mocks.marketingAction) {
         return [mocks.marketingState, mocks.marketingSubmit, mocks.marketingPending];
       }
-      if (action === mocks.deletionAction) {
-        return [mocks.deletionState, mocks.deletionSubmit, mocks.deletionPending];
+      /* 회원 탈퇴 구역은 어느 상태로 그리든 신청·철회 두 액션을 모두 연결한다. */
+      if (action === mocks.withdrawalRequestAction) {
+        return [mocks.withdrawalRequestState, mocks.withdrawalSubmit, mocks.withdrawalPending];
+      }
+      if (action === mocks.withdrawalCancelAction) {
+        return [mocks.withdrawalCancelState, mocks.withdrawalSubmit, mocks.withdrawalPending];
       }
       if (action === mocks.resetAction) {
         return [mocks.resetState, mocks.resetSubmit, mocks.resetPending];
@@ -80,17 +88,30 @@ vi.mock('react', async () => {
   };
 });
 
+/** 신청 전·최근 로그인·막는 것 없음 — 탈퇴 신청 폼이 보이는 상태. */
+const NONE_WITHDRAWAL: MemberWithdrawalPresentation = {
+  available: true,
+  state: 'none',
+  recentAuth: true,
+  requestBlockers: [],
+  pendingBlockers: [],
+  losses: { storeCredit: 0, coupons: 0, coins: 0 },
+  requestedAt: null,
+  scheduledFor: null,
+  due: false,
+};
+
+const SCHEDULED_WITHDRAWAL: MemberWithdrawalPresentation = {
+  ...NONE_WITHDRAWAL,
+  state: 'scheduled',
+  requestedAt: '2026-12-02T01:00:00.000Z',
+  scheduledFor: '2027-01-01T01:00:00.000Z',
+};
+
 function render(overrides: Partial<React.ComponentProps<typeof Settings>> = {}) {
   return renderToStaticMarkup(
     <Settings
-      accountDeletion={{
-        preview: {
-          available: false,
-          eligible: false,
-          blockers: [{ code: 'not_available', count: 1, path: '/settings' }],
-        },
-        status: { status: 'not_requested', phase: 'none', nextAction: '/settings', blockers: [] },
-      }}
+      accountDeletion={UNAVAILABLE_MEMBER_WITHDRAWAL_PRESENTATION}
       accountDeletionRequestKey="123e4567-e89b-42d3-a456-426614174000"
       avatarInitial="아"
       avatarUrl="https://signed.example/avatar.png"
@@ -113,8 +134,9 @@ function statusMarkup(html: string, label: string) {
 
 describe('Settings', () => {
   beforeEach(() => {
-    mocks.deletionPending = false;
-    mocks.deletionState = {};
+    mocks.withdrawalPending = false;
+    mocks.withdrawalCancelState = {};
+    mocks.withdrawalRequestState = {};
     mocks.marketingPending = false;
     mocks.marketingState = {};
     mocks.profilePending = false;
@@ -124,73 +146,96 @@ describe('Settings', () => {
     mocks.uploadProfileAvatar.mockReset();
   });
 
-  /* 탈퇴 신청 기능이 꺼져 있는 동안은 화면 신청 대신 1:1 문의 접수 경로를 안내한다(원장 CUS-035). */
-  it('keeps the destructive request default-off and routes withdrawal to a 1:1 inquiry', () => {
+  /* 탈퇴 상태를 읽지 못하면 신청 화면 대신 1:1 문의 접수 경로를 안내한다(원장 CUS-035). */
+  it('routes withdrawal to a 1:1 inquiry when the withdrawal state could not be read', () => {
     const html = render();
 
-    expect(html).toContain('지금은 1:1 문의로 탈퇴 요청을 받고 있어요');
+    expect(html).toContain('지금은 탈퇴 신청 화면을 불러오지 못했어요');
     expect(html).toContain('href="/my/inquiries/new?category=account"');
-    expect(html).toContain('관련 법에 따라 주문·결제·환불·티켓 거래 기록은 5년, 1:1 문의·상품 문의 기록은 3년 동안 보관한 뒤 파기해요');
-    expect(html).not.toContain('실제 Storage·DB·Auth hard delete');
-    expect(html).not.toContain('name="confirmation"');
+    expect(html).toContain('1:1 문의로 탈퇴 요청하기');
+    expect(html).not.toContain('name="requestKey"');
+    expect(html).not.toContain('name="confirmed"');
+    expect(html).not.toContain('탈퇴 철회');
   });
 
-  it('requires the exact confirmation while exposing no target user identifier', () => {
-    const html = render({
-      accountDeletion: {
-        preview: { available: true, eligible: true, blockers: [] },
-        status: { status: 'not_requested', phase: 'none', nextAction: '/settings', blockers: [] },
-      },
-    });
+  /* 회원 탈퇴 신청(ADR-0054): 폼은 서버가 준 신청 키·선택 사유·확인 체크뿐이다. */
+  it('renders the withdrawal request form with the issued key while exposing no target user identifier', () => {
+    const html = render({ accountDeletion: NONE_WITHDRAWAL });
 
-    expect(html).toContain('회원 탈퇴를 신청합니다');
-    expect(html).toContain('name="confirmation"');
-    expect(html).toContain('name="idempotencyKey"');
+    expect(html).toContain('<input type="hidden" name="requestKey" value="123e4567-e89b-42d3-a456-426614174000"/>');
+    expect(html).toContain('name="confirmed"');
+    expect(html).toContain('name="reason"');
+    expect(html).toContain('떠나시는 이유를 알려 주세요(선택)');
+    expect(html).toContain('신청하면 30일 뒤에 탈퇴가 처리되고');
     expect(html).not.toContain('name="userId"');
+    expect(html).not.toContain('name="confirmation"');
+    expect(html).not.toContain('name="idempotencyKey"');
     /* 프로필·거주 국가·마케팅·탈퇴 네 폼 + 비밀번호 재설정 메일 폼. */
     expect(html.match(/<form /g)).toHaveLength(5);
     expect(html.match(/<form class="wc-settings__reset-form"/g)).toHaveLength(1);
+    expect(html.match(/<form class="account-deletion-form"/g)).toHaveLength(1);
   });
 
-  it('shows only blocker counts and recovery paths after a fenced request', () => {
-    const html = render({
-      accountDeletion: {
-        preview: {
-          available: true,
-          eligible: false,
-          blockers: [{ code: 'active_order', count: 2, path: '/orders' }],
-        },
-        status: {
-          status: 'blocked',
-          phase: 'fenced',
-          nextAction: '/orders',
-          blockers: [{ code: 'active_order', count: 2, path: '/orders' }],
-        },
-      },
-    });
+  it('keeps the request form inside the last (danger) section after the policy links', () => {
+    const html = render({ accountDeletion: NONE_WITHDRAWAL });
 
-    expect(html).toContain('진행 중인 의무');
-    expect(html).toContain('진행 중인 상품 주문 2건 확인');
-    expect(html).toContain('href="/orders"');
-    expect(html).not.toContain('name="confirmation"');
+    expect(html.indexOf('id="settings-policy-heading"')).toBeLessThan(html.indexOf('wc-settings__danger'));
+    expect(html.indexOf('wc-settings__danger')).toBeLessThan(html.indexOf('name="requestKey"'));
   });
 
-  it('shows current opaque blockers before the first request', () => {
+  it('shows request-blocking items with their recovery paths and no form', () => {
     const html = render({
-      accountDeletion: {
-        preview: {
-          available: true,
-          eligible: false,
-          blockers: [{ code: 'active_order', count: 2, path: '/orders' }],
-        },
-        status: { status: 'not_requested', phase: 'none', nextAction: '/settings', blockers: [] },
-      },
+      accountDeletion: { ...NONE_WITHDRAWAL, requestBlockers: [{ code: 'subscription_active', count: 2, path: '/my/subscriptions' }] },
     });
 
-    expect(html).toContain('신청 전에 진행 중인 의무');
-    expect(html).toContain('신청 전 진행 중인 상품 주문 2건 확인');
+    expect(html).toContain('탈퇴를 신청하기 전에 아래 항목을 먼저 정리해 주세요.');
+    expect(html).toContain('정기배송 해지 2건');
+    expect(html).toContain('href="/my/subscriptions"');
+    expect(html).not.toContain('name="requestKey"');
+    /* 탈퇴 폼이 없어 프로필·거주 국가·마케팅 세 폼 + 재설정 폼뿐이다. */
+    expect(html.match(/<form /g)).toHaveLength(4);
+  });
+
+  it('shows pending trades before the first request without blocking it', () => {
+    const html = render({
+      accountDeletion: { ...NONE_WITHDRAWAL, pendingBlockers: [{ code: 'active_order', count: 2, path: '/orders' }] },
+    });
+
+    expect(html).toContain('진행 중인 거래는 신청 뒤에도 그대로 진행되고, 모두 끝난 뒤 탈퇴가 처리돼요.');
+    expect(html).toContain('진행 중인 상품 주문 2건');
     expect(html).toContain('href="/orders"');
-    expect(html).toContain('name="confirmation"');
+    expect(html).toContain('name="requestKey"');
+  });
+
+  it('asks for a fresh login instead of the form when the session is not recent', () => {
+    const html = render({ accountDeletion: { ...NONE_WITHDRAWAL, recentAuth: false } });
+
+    expect(html).toContain('안전을 위해 다시 로그인한 뒤 신청할 수 있어요.');
+    expect(html).toContain('href="/login?next=%2Fsettings%2Fdelete-account&amp;reauth=1"');
+    expect(html).not.toContain('name="requestKey"');
+    expect(html.match(/<form /g)).toHaveLength(4);
+  });
+
+  it('shows the scheduled date and the cancel button once a withdrawal is requested', () => {
+    const html = render({ accountDeletion: SCHEDULED_WITHDRAWAL });
+
+    expect(html).toContain('data-member-withdrawal="scheduled"');
+    expect(html).toContain('탈퇴 신청이 접수됐어요. 2027년 1월 1일에 탈퇴가 처리돼요.');
+    expect(html).toContain('탈퇴 철회');
+    expect(html).not.toContain('name="requestKey"');
+    expect(html).not.toContain('name="confirmed"');
+    /* 신청 폼 대신 철회 폼 하나. */
+    expect(html.match(/<form /g)).toHaveLength(5);
+    expect(html.match(/<form class="account-deletion-form"/g)).toHaveLength(1);
+  });
+
+  it('surfaces a withdrawal request error next to the form without touching the other sections', () => {
+    mocks.withdrawalRequestState = { error: '먼저 정리해야 할 항목이 있어요. 아래 안내를 확인해 주세요.' };
+    const html = render({ accountDeletion: NONE_WITHDRAWAL });
+
+    expect(html).toContain('먼저 정리해야 할 항목이 있어요. 아래 안내를 확인해 주세요.');
+    expect(statusMarkup(html, '프로필 저장 상태')).not.toContain('먼저 정리해야');
+    expect(statusMarkup(html, '마케팅 동의 저장 상태')).not.toContain('먼저 정리해야');
   });
 
   it('renders independent profile and marketing forms with an editable signed avatar preview', () => {

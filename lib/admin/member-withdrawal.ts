@@ -1,7 +1,7 @@
 /*
  * 문의로 받은 회원 탈퇴의 운영자 처리(원장 CUS-036·CUS-035·OPS-021).
  *
- * 탈퇴 신청 기능(#137 Phase 1)이 꺼져 있는 동안 탈퇴는 1:1 문의로 받고, 고객 상세의 '탈퇴 요청 처리'가 DB
+ * 바로 탈퇴(유예 없이)를 원하는 고객의 요청은 1:1 문의로 받고(고객 직접 신청은 30일 유예 — ADR-0054, 같은 처리 본체), 고객 상세의 '탈퇴 요청 처리'가 DB
  * `admin_process_member_withdrawal` 한 트랜잭션으로 정지·보존 근거 없는 개인정보와 로그인 연결 삭제·로그인 세션 종료·감사를 한다.
  * 이메일 원문은 문의 근거면 처리 결과 답변을 위해 3일 뒤(카카오 알림 근거는 처리 때 바로), 동의 원장은 1년 뒤 DB 정리 잡이 지운다
  * (20261126104000). 처리한 회원에게는 앱 알림을 만들지 않고, 3일 뒤 그 사이 생긴 행을 다시 지운다. 법정 보존 기록만 남는다.
@@ -32,10 +32,30 @@ export interface MemberWithdrawalStatus {
   signinBlockedAt: string | null;
   /** 처리했고 아직 Storage에서 지우지 못한 프로필 사진이 있는가. 처리 전이거나 DB가 이 키를 주지 않는 옛 응답이면 없다. */
   avatarErasePending?: boolean;
-  /** 카카오계정 탈퇴 알림으로 처리했으면 'kakao_unlink'. 문의로 처리했거나 처리 전이면 없다(DB 문서와 같은 조건부 키). */
-  basis?: 'kakao_unlink';
+  /**
+   * 카카오계정 탈퇴 알림으로 처리했으면 'kakao_unlink', 고객이 직접 신청한 탈퇴를 예정일에 처리했으면 'self'(ADR-0054).
+   * 문의로 처리했거나 처리 전이면 없다(DB 문서와 같은 조건부 키).
+   */
+  basis?: 'kakao_unlink' | 'self';
+  /** 처리 전이고 고객이 직접 탈퇴를 신청해 둔 경우의 예정(신청 시각·처리 예정 시각·처리를 기다리게 하는 진행 중 거래). */
+  request?: MemberWithdrawalRequestInfo;
   /** 처리 전이면 대기 중인 카카오 연결 해제, 카카오 알림으로 처리했으면 그 근거. 없으면 키가 없다. */
   kakaoUnlink?: KakaoUnlinkSummary;
+}
+
+export interface MemberWithdrawalRequestInfo {
+  requestedAt: string;
+  scheduledFor: string;
+  /** 처리 예정일이 지났는가(DB 시각 기준). */
+  due: boolean;
+  blockers: AccountDeletionBlocker[];
+}
+
+function parseRequestInfo(value: unknown): MemberWithdrawalRequestInfo | null {
+  if (!transactionRecord(value) || !transactionInstant(value.requestedAt) || !transactionInstant(value.scheduledFor)
+    || typeof value.due !== 'boolean') return null;
+  const blockers = parseAccountDeletionBlockers(value.blockers);
+  return blockers ? { requestedAt: value.requestedAt, scheduledFor: value.scheduledFor, due: value.due, blockers } : null;
 }
 
 export const MEMBER_WITHDRAWAL_ERASED_KEYS = [
@@ -143,6 +163,7 @@ export function memberWithdrawalBasisLabel(status: Pick<MemberWithdrawalStatus, 
   if (status.basis === 'kakao_unlink') {
     return status.kakaoUnlink ? `카카오 알림 · ${kakaoUnlinkReasonLabel(status.kakaoUnlink.reason)}` : '카카오 알림';
   }
+  if (status.basis === 'self') return '본인 탈퇴 신청';
   return `문의 #${status.inquiryReference}`;
 }
 
@@ -214,22 +235,29 @@ export function parseMemberWithdrawalStatus(value: unknown): MemberWithdrawalSta
   const kakaoUnlink = value.kakaoUnlink === undefined ? undefined : parseKakaoUnlinkSummary(value.kakaoUnlink);
   if (kakaoUnlink === null) return null;
   const kakaoBasis = value.basis === 'kakao_unlink';
-  if (value.basis !== undefined && !kakaoBasis) return null;
+  const selfBasis = value.basis === 'self';
+  if (value.basis !== undefined && !kakaoBasis && !selfBasis) return null;
+  const request = value.request === undefined ? undefined : parseRequestInfo(value.request);
+  if (request === null || (request && value.processed)) return null;
   if (value.avatarErasePending !== undefined && (typeof value.avatarErasePending !== 'boolean' || (!value.processed && value.avatarErasePending))) return null;
   if (value.processed) {
     if (value.processedAt === null || value.signinBlocked !== (value.signinBlockedAt !== null)) return null;
-    if (kakaoBasis ? value.inquiryReference !== null || !kakaoUnlink : !transactionInteger(value.inquiryReference, 1) || kakaoUnlink) return null;
-  } else if (value.processedAt !== null || value.inquiryReference !== null || value.signinBlocked || value.signinBlockedAt !== null || kakaoBasis) {
+    if (kakaoBasis ? value.inquiryReference !== null || !kakaoUnlink
+      : selfBasis ? value.inquiryReference !== null || kakaoUnlink
+        : !transactionInteger(value.inquiryReference, 1) || kakaoUnlink) return null;
+  } else if (value.processedAt !== null || value.inquiryReference !== null || value.signinBlocked || value.signinBlockedAt !== null
+    || kakaoBasis || selfBasis) {
     return null;
   }
   return {
     processed: value.processed,
     processedAt: value.processedAt,
-    inquiryReference: value.processed && !kakaoBasis ? value.inquiryReference as number : null,
+    inquiryReference: value.processed && !kakaoBasis && !selfBasis ? value.inquiryReference as number : null,
     signinBlocked: value.signinBlocked,
     signinBlockedAt: value.signinBlockedAt,
     ...(value.avatarErasePending !== undefined ? { avatarErasePending: value.avatarErasePending } : {}),
-    ...(kakaoBasis ? { basis: 'kakao_unlink' as const } : {}),
+    ...(kakaoBasis ? { basis: 'kakao_unlink' as const } : selfBasis ? { basis: 'self' as const } : {}),
+    ...(request ? { request } : {}),
     ...(kakaoUnlink ? { kakaoUnlink } : {}),
   };
 }

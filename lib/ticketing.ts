@@ -105,6 +105,7 @@ export type ReserveTicketsErrorCode =
   | 'invalid_request'
   | 'auth_required'
   | 'account_suspended'
+  | 'member_withdrawal_scheduled'
   | 'onboarding_required'
   | 'payment_unavailable'
   | 'not_bookable'
@@ -157,6 +158,7 @@ export function normalizeReserveTicketsInput(value: unknown): ReserveTicketsInpu
 export function mapReserveTicketsError(message: unknown): ReserveTicketsErrorCode {
   const normalized = typeof message === 'string' ? message.toLowerCase() : '';
   if (normalized.includes('account_suspended')) return 'account_suspended';
+  if (normalized.includes('member_withdrawal_scheduled')) return 'member_withdrawal_scheduled';
   if (normalized.includes('auth required')) return 'auth_required';
   if (normalized.includes('onboarding required')) return 'onboarding_required';
   if (

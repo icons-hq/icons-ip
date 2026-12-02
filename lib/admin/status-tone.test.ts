@@ -18,6 +18,14 @@ describe('상태 → tone 단일 표 (ADR-0029)', () => {
     expect(statusTone('stock', 'low')).toBe('warning');
   });
 
+  /* 회원 계정 배지(ADR-0054): 탈퇴 예정은 아직 되돌릴 수 있어 주의, 처리된 탈퇴는 끝난 상태라 조용히. 정지·이용 중은 그대로다. */
+  it('회원 계정은 이용 중·정지에 탈퇴 예정(주의)·탈퇴(조용히)를 더해 말한다', () => {
+    expect(statusTone('member', 'active')).toBe('success');
+    expect(statusTone('member', 'suspended')).toBe('danger');
+    expect(statusTone('member', 'withdrawal_scheduled')).toBe('warning');
+    expect(statusTone('member', 'withdrawn')).toBe('neutral');
+  });
+
   it('이벤트는 아직 안 연 것(예정)과 지금 열려 있는 것(예매중·진행중)을 다른 색으로 구분한다', () => {
     expect(statusTone('event', '예정')).toBe('info');
     expect(statusTone('event', '예매중')).toBe('success');

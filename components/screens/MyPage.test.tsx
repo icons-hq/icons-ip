@@ -143,6 +143,31 @@ describe('MyPage dashboard', () => {
     expect(html).not.toContain('@');
   });
 
+  /* 탈퇴 신청 안내 띠(ADR-0054): 신청한 회원에게만, 처리 예정일과 철회 경로를 알린다. */
+  it('shows the withdrawal notice with the scheduled date and a cancel link only while a withdrawal is scheduled', () => {
+    const html = render({ withdrawalScheduledDate: '2027년 1월 1일' });
+    const notice = html.match(/<p class="wc-mydash__withdrawal"[^>]*>[\s\S]*?<\/p>/)?.[0] ?? '';
+
+    expect(notice).toContain('role="status"');
+    expect(notice).toContain('탈퇴 신청 중이에요. 2027년 1월 1일에 탈퇴가 처리되고, 그 전까지 새 주문은 할 수 없어요.');
+    expect(notice).toContain('<a href="/settings/delete-account">탈퇴 철회하기</a>');
+    /* 대시보드 블록보다 위에 놓인다. */
+    expect(html.indexOf('wc-mydash__withdrawal')).toBeLessThan(html.indexOf('wc-mydash__orders'));
+    expect(html.match(/wc-mydash__withdrawal/g)).toHaveLength(1);
+  });
+
+  it.each([
+    ['신청하지 않음(null)', { withdrawalScheduledDate: null }],
+    ['prop 없음', {}],
+    ['빈 문자열', { withdrawalScheduledDate: '' }],
+  ])('draws no withdrawal notice: %s', (_label, overrides) => {
+    const html = render(overrides);
+
+    expect(html).not.toContain('wc-mydash__withdrawal');
+    expect(html).not.toContain('탈퇴 신청 중이에요');
+    expect(html).not.toContain('/settings/delete-account');
+  });
+
   it('uses the server-computed initial when no avatar URL is available', () => {
     const html = render({ avatarInitial: '👩‍🎤', avatarUrl: null });
 

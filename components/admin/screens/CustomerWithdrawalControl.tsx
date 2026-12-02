@@ -25,6 +25,7 @@ import {
   MEMBER_WITHDRAWAL_RETAINED,
   memberWithdrawalBasisLabel,
   memberWithdrawalConfirmMessage,
+  type MemberWithdrawalRequestInfo,
 } from '@/lib/admin/member-withdrawal';
 import { formatOrderDateTime } from '@/lib/orders';
 import { DISCLOSURE_SUMMARY_CLASS } from './cs-kit-classes';
@@ -53,6 +54,18 @@ function WithdrawalScope({ kakao = false }: { kakao?: boolean }) {
     <p className="text-muted-foreground">법에 따라 보관하거나 지우지 않는 다음 항목은 남습니다.</p>
     <ul className="flex list-disc flex-col gap-1 pl-5 text-muted-foreground">{MEMBER_WITHDRAWAL_RETAINED.map((item) => <li key={item}>{item}</li>)}</ul>
   </div>;
+}
+
+/** 고객이 직접 신청한 탈퇴(30일 유예, ADR-0054)의 예정. 예정일이 지나면 cron이 처리하고, 남은 거래가 있으면 끝난 뒤 처리한다. */
+function ScheduledSelfWithdrawal({ request }: { request: MemberWithdrawalRequestInfo }) {
+  const overdue = request.due;
+  return <AdminNotice title="고객이 직접 탈퇴를 신청했습니다." tone="info">
+    <span className="tabular-nums">{formatOrderDateTime(request.requestedAt)} 신청 · {formatOrderDateTime(request.scheduledFor)} 자동 처리{overdue ? ' 예정일 지남' : ' 예정'}</span>.
+    {request.blockers.length
+      ? <> 진행 중인 거래가 끝나면 처리됩니다: {request.blockers.map((blocker) => `${MEMBER_WITHDRAWAL_BLOCKER_LABELS[blocker.code]} ${blocker.count.toLocaleString('ko-KR')}건`).join(', ')}.</>
+      : null}
+    {' '}고객은 예정일 전까지 직접 철회할 수 있습니다. 고객이 1:1 문의로 바로 탈퇴를 요청하면 아래 &apos;1:1 문의로 받은 탈퇴 처리&apos;로 즉시 처리합니다.
+  </AdminNotice>;
 }
 
 function unlinkLine(unlink: KakaoUnlinkSummary) {
@@ -171,6 +184,7 @@ export function CustomerWithdrawalControl({ actor, customer }: { actor: { id: st
         : !allowed
           ? <p className="text-sm text-muted-foreground">이 계정은 현재 권한으로 탈퇴 처리할 수 없습니다.</p>
           : <div className="flex flex-col gap-4">
+          {withdrawal.request ? <ScheduledSelfWithdrawal request={withdrawal.request} /> : null}
           {withdrawal.kakaoUnlink
             ? <KakaoUnlinkPending action={processKakao} customerId={customer.id} note={kakaoNote} processing={processingKakao}
               setNote={setKakaoNote} state={kakaoState} unlink={withdrawal.kakaoUnlink} />

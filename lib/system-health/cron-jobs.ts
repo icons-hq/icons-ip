@@ -30,6 +30,7 @@ export const CRON_JOBS = {
   'return-pickups': { label: '반품 자동 회수 접수', intervalMinutes: 5 },
   'payment-reconciliation': { label: '미종결 결제 자동 재확인', intervalMinutes: 10 },
   'toss-escrow': { label: '에스크로 배송 등록·거래 상태 확인', intervalMinutes: 15 },
+  'member-withdrawals': { label: '회원 탈퇴 예정일 처리·후속(재로그인 차단·사진 삭제·카카오 연결 끊기·완료 메일)', intervalMinutes: 10 },
 } as const satisfies Record<string, CronJobDefinition>;
 
 export type CronJobKey = keyof typeof CRON_JOBS;

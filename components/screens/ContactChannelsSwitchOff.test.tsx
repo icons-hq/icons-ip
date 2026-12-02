@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { UNAVAILABLE_MEMBER_WITHDRAWAL_PRESENTATION } from '@/lib/account-deletion';
 import { Login } from './Login';
 import { Onboarding } from './Onboarding';
 import { Settings } from './Settings';
@@ -13,6 +14,7 @@ import { Settings } from './Settings';
  * 렌더 결과다. React useId가 만드는 내부 id(_R_…_)는 훅 수에 따라 바뀌는 값이라 비교 전에 지운다.
  * 온보딩의 동의 목록 기준에는 스위치와 독립적으로 적용하는 전체 동의를 반영했다.
  * 설정 본문 기준에는 스위치와 독립인 거주 국가·지역 칸(2026-12-02)을 반영했다.
+ * 설정 본문 기준에는 스위치와 독립인 회원 탈퇴 구역의 새 패널(고객 직접 탈퇴 2026-12-02, ADR-0054 — 읽지 못한 상태)을 반영했다.
  */
 
 vi.mock('@/app/login/actions', () => ({
@@ -25,8 +27,9 @@ vi.mock('@/app/login/actions', () => ({
   verifySignupCodeAction: vi.fn(),
 }));
 vi.mock('@/app/settings/actions', () => ({
+  cancelMemberWithdrawalAction: vi.fn(),
   checkKakaoChannelRewardAction: vi.fn(),
-  requestAccountDeletionAction: vi.fn(),
+  requestMemberWithdrawalAction: vi.fn(),
   updateMarketingConsentAction: vi.fn(),
   updateProfileAction: vi.fn(),
   updateResidenceCountryAction: vi.fn(),
@@ -58,10 +61,7 @@ function slice(html: string, start: string, end: string) {
 function renderSettings(marketingConsent: React.ComponentProps<typeof Settings>['marketingConsent']) {
   return renderToStaticMarkup(
     <Settings
-      accountDeletion={{
-        preview: { available: false, eligible: false, blockers: [{ code: 'not_available', count: 1, path: '/settings' }] },
-        status: { status: 'not_requested', phase: 'none', nextAction: '/settings', blockers: [] },
-      }}
+      accountDeletion={UNAVAILABLE_MEMBER_WITHDRAWAL_PRESENTATION}
       accountDeletionRequestKey="123e4567-e89b-42d3-a456-426614174000"
       avatarInitial="아"
       avatarUrl={null}

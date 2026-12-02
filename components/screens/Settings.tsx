@@ -26,7 +26,7 @@ import { Icon } from '@/components/ui/Icon';
 import { TurnstileField } from '@/components/auth/TurnstileField';
 import { MypageShell } from '@/components/wc/MypageShell';
 import { WcButton } from '@/components/wc/WcButton';
-import type { AccountDeletionPresentation } from '@/lib/account-deletion';
+import type { MemberWithdrawalPresentation } from '@/lib/account-deletion';
 import { ADDRESS_BOOK_PATH } from '@/lib/address-book';
 import { RESIDENCE_COUNTRIES } from '@/lib/country-names';
 import { RESIDENCE_COUNTRY_SECTION_ID } from '@/lib/identity/overseas-adult';
@@ -48,7 +48,7 @@ import { PROFILE_IMAGE_ACCEPT } from '@/lib/profile';
 import { uploadProfileAvatar } from '@/lib/profile-upload.client';
 
 interface SettingsProps {
-  accountDeletion: AccountDeletionPresentation;
+  accountDeletion: MemberWithdrawalPresentation;
   accountDeletionRequestKey: string;
   avatarInitial: string;
   avatarUrl: string | null;

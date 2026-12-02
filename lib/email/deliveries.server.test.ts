@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadEmailDeliveries } from './deliveries.server';
+import { EMAIL_TEMPLATE_NAMES } from './dedupe';
+import { emailTemplateLabel, loadEmailDeliveries } from './deliveries.server';
 
 const ORDER_ID = 'b2f8a1c4-3d5e-4f6a-8b7c-9d0e1f2a3b4c';
 
@@ -119,5 +120,32 @@ describe('loadEmailDeliveries', () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { message: 'staff required' } });
 
     await expect(loadEmailDeliveries()).rejects.toThrow('staff required');
+  });
+});
+
+describe('발송 이력의 템플릿 이름표', () => {
+  it('앱이 아는 모든 템플릿에 운영자용 이름표가 있다', () => {
+    for (const template of EMAIL_TEMPLATE_NAMES) expect(emailTemplateLabel(template).length, template).toBeGreaterThan(0);
+    expect(new Set(EMAIL_TEMPLATE_NAMES.map(emailTemplateLabel)).size).toBe(EMAIL_TEMPLATE_NAMES.length);
+  });
+
+  it('회원 탈퇴 안내 메일은 발송 이력에 보이되 재발송 대상(주문 메일)은 아니다', async () => {
+    const KEY = '123e4567-e89b-42d3-a456-426614174000';
+    expect(emailTemplateLabel('member_withdrawal_requested')).toBe('회원 탈퇴 신청 접수');
+    expect(emailTemplateLabel('member_withdrawal_completed')).toBe('회원 탈퇴 처리 완료');
+    respondByStatus({
+      failed: [
+        row({ dedupe_key: `member_withdrawal_requested:${KEY}`, template: 'member_withdrawal_requested', subject: '[엑스스퀘어] 회원 탈퇴 신청이 접수됐어요' }),
+        row({ dedupe_key: `member_withdrawal_completed:${KEY}`, template: 'member_withdrawal_completed', subject: '[엑스스퀘어] 회원 탈퇴가 처리됐어요' }),
+      ],
+      pending: [],
+    });
+
+    const deliveries = await loadEmailDeliveries();
+
+    expect(deliveries.map((d) => [d.template, d.templateLabel, d.resendable, d.orderId])).toEqual([
+      ['member_withdrawal_requested', '회원 탈퇴 신청 접수', false, null],
+      ['member_withdrawal_completed', '회원 탈퇴 처리 완료', false, null],
+    ]);
   });
 });

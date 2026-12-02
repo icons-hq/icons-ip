@@ -1,4 +1,5 @@
 import { kstDay } from '../admin/kst';
+import { applyMemberSelfWithdrawalRevision } from './member-self-withdrawal-legal';
 import { CHINA_SMS_PRIVACY_EFFECTIVE_DATE } from '../auth/contact-channels';
 import { OVERSEAS_PRIVACY_EFFECTIVE_DATE } from '../identity/overseas-adult';
 import { BUSINESS_INFO, businessContactWords, type BusinessInfo } from './business-info';
@@ -856,7 +857,7 @@ const chinaSmsPrivacyChanges = [
   '네이버클라우드는 국제 문자 중계사를 거쳐 중국 현지 이동통신사에 수신번호와 문자를 전달합니다. SENS에서는 최근 90일간의 발송 이력을 조회할 수 있습니다.',
 ];
 
-export function getLegalDocument(slug: string, businessInfo?: BusinessInfo, now = new Date()): LegalDocument | null {
+function legalDocumentBeforeSelfWithdrawal(slug: string, businessInfo?: BusinessInfo, now = new Date()): LegalDocument | null {
   if (!(LEGAL_DOCUMENT_SLUGS as string[]).includes(slug)) return null;
   const base = (businessInfo ? createLegalDocuments(businessInfo) : LEGAL_DOCUMENTS)[slug as LegalDocumentSlug];
   const today = kstDay(now);
@@ -883,4 +884,10 @@ export function getLegalDocument(slug: string, businessInfo?: BusinessInfo, now 
   return { ...previous, effectiveDate: CHINA_SMS_PRIVACY_EFFECTIVE_DATE, articles, revisionChanges: chinaSmsPrivacyChanges,
     previousVersion: { effectiveDate: previous.effectiveDate, articles: previous.articles },
     olderVersions: [{ effectiveDate: base.effectiveDate, articles: base.articles }] };
+}
+
+/* 고객 직접 탈퇴(ADR-0054) 개정은 앞선 방침 개정 사슬 위에 얹는다(lib/legal/member-self-withdrawal-legal.ts). */
+export function getLegalDocument(slug: string, businessInfo?: BusinessInfo, now = new Date()): LegalDocument | null {
+  const document = legalDocumentBeforeSelfWithdrawal(slug, businessInfo, now);
+  return document ? applyMemberSelfWithdrawalRevision(document, slug, kstDay(now)) : null;
 }

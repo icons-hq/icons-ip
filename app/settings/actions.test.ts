@@ -1,13 +1,14 @@
-vi.mock('@/lib/account-goods-cleanup.server', () => ({ cleanupFencedGoodsAccount: vi.fn(async () => true) }));
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  cancelMemberWithdrawalAction,
   checkKakaoChannelRewardAction,
   prepareProfileAvatarUploadAction,
-  requestAccountDeletionAction,
+  requestMemberWithdrawalAction,
   updateMarketingConsentAction,
   updateProfileAction,
   updateResidenceCountryAction,
 } from './actions';
+import type { MemberWithdrawalPresentation } from '@/lib/account-deletion';
 import type { OnboardingConsents } from '@/lib/auth/onboarding';
 import type { CurrentAuthState } from '@/lib/auth/server';
 import { MAX_PROFILE_IMAGE_BYTES, PROFILE_IMAGE_ERROR } from '@/lib/profile';
@@ -25,10 +26,12 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   rejectProfileAvatarClaim: vi.fn(),
   revalidatePath: vi.fn(),
+  sendWithdrawalRequestedEmail: vi.fn(),
   storageFrom: vi.fn(),
   syncKakaoReward: vi.fn(),
   updateProfileIdentity: vi.fn(),
   upload: vi.fn(),
+  withdrawalPresentation: vi.fn(),
 }));
 
 vi.mock('@/lib/auth/server', () => ({
@@ -42,6 +45,12 @@ vi.mock('@/lib/profile.server', () => ({
 }));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: mocks.createClient,
+}));
+vi.mock('@/lib/account-deletion.server', () => ({
+  getMemberWithdrawalPresentation: mocks.withdrawalPresentation,
+}));
+vi.mock('@/lib/email/transactional.server', () => ({
+  sendMemberWithdrawalRequestedEmail: mocks.sendWithdrawalRequestedEmail,
 }));
 vi.mock('next/cache', () => ({
   revalidatePath: mocks.revalidatePath,
@@ -63,6 +72,18 @@ const PREVIOUS_AVATAR_PATH = `${USER_ID}/profile/11111111-1111-4111-8111-1111111
 const PNG_BYTES = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00,
 ]);
+/** 신청 직후 다시 읽은 탈퇴 상태(신청한 상태). */
+const SCHEDULED_PRESENTATION: MemberWithdrawalPresentation = {
+  available: true,
+  state: 'scheduled',
+  recentAuth: true,
+  requestBlockers: [],
+  pendingBlockers: [{ code: 'active_order', count: 1, path: '/orders' }],
+  losses: { storeCredit: 0, coupons: 0, coins: 0 },
+  requestedAt: '2026-12-02T01:00:00.000Z',
+  scheduledFor: '2027-01-01T01:00:00.000Z',
+  due: false,
+};
 
 function onboardedAuth(
   consents: OnboardingConsents,
@@ -111,14 +132,18 @@ beforeEach(() => {
   mocks.rpc.mockReset();
   mocks.rejectProfileAvatarClaim.mockReset();
   mocks.revalidatePath.mockReset();
+  mocks.sendWithdrawalRequestedEmail.mockReset();
   mocks.storageFrom.mockReset();
   mocks.updateProfileIdentity.mockReset();
   mocks.upload.mockReset();
+  mocks.withdrawalPresentation.mockReset();
 
   mocks.getCurrentAuthState.mockResolvedValue(
     onboardedAuth({ terms: true, privacy: true, marketing: false }),
   );
   mocks.cleanupProfileAvatar.mockResolvedValue(undefined);
+  mocks.sendWithdrawalRequestedEmail.mockResolvedValue({ status: 'sent' });
+  mocks.withdrawalPresentation.mockResolvedValue(SCHEDULED_PRESENTATION);
   mocks.prepareProfileAvatarClaim.mockResolvedValue({ ok: true });
   mocks.rejectProfileAvatarClaim.mockResolvedValue({ cleanupSafe: true });
   mocks.info.mockResolvedValue({
@@ -162,105 +187,339 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('requestAccountDeletionAction', () => {
-  function deletionForm(confirmation: string, idempotencyKey: string) {
+/* 고객이 직접 신청하는 회원 탈퇴(30일 유예·철회, ADR-0054). 판정은 DB RPC가 하고 액션은 입력 검증·오류 문구·후속(메일·재검증)만 맡는다. */
+describe('requestMemberWithdrawalAction', () => {
+  const REQUEST_KEY = '123e4567-e89b-42d3-a456-426614174000';
+  const RPC_SUCCESS = {
+    status: 'scheduled',
+    replayed: false,
+    requestedAt: '2026-12-02T01:00:00.000Z',
+    scheduledFor: '2027-01-01T01:00:00.000Z',
+    marketingConsentsWithdrawn: 1,
+  };
+
+  function withdrawalForm(fields: Record<string, string | null> = {}) {
     const form = new FormData();
-    form.set('confirmation', confirmation);
-    form.set('idempotencyKey', idempotencyKey);
+    form.set('requestKey', REQUEST_KEY);
+    form.set('confirmed', 'yes');
+    for (const [name, value] of Object.entries(fields)) {
+      if (value === null) form.delete(name);
+      else form.set(name, value);
+    }
     return form;
   }
 
-  it('rejects a mismatched irreversible confirmation before auth or RPC', async () => {
-    await expect(requestAccountDeletionAction({}, deletionForm(
-      '탈퇴',
-      '123e4567-e89b-42d3-a456-426614174000',
-    ))).resolves.toEqual({ error: '확인 문구를 정확히 입력해주세요.' });
+  const revalidated = () => mocks.revalidatePath.mock.calls.map(([path]) => path);
+
+  it('안내 확인 체크가 없으면 인증이나 RPC 전에 거절한다', async () => {
+    for (const confirmed of [null, '', 'on', 'no', 'YES', 'true']) {
+      await expect(requestMemberWithdrawalAction({}, withdrawalForm({ confirmed }))).resolves.toEqual({
+        error: '안내 내용을 확인했다고 체크해 주세요.',
+      });
+    }
+
+    expect(mocks.getCurrentAuthState).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.sendWithdrawalRequestedEmail).not.toHaveBeenCalled();
+  });
+
+  it('확인 체크 검사가 신청 키 검사보다 먼저다', async () => {
+    await expect(requestMemberWithdrawalAction({}, withdrawalForm({ confirmed: null, requestKey: 'nope' }))).resolves.toEqual({
+      error: '안내 내용을 확인했다고 체크해 주세요.',
+    });
+  });
+
+  it.each([
+    ['없음', null],
+    ['빈 값', ''],
+    ['uuid가 아님', 'not-a-uuid'],
+    ['버전 자리가 0인 uuid', '00000000-0000-0000-0000-000000000000'],
+    ['끝에 글자가 붙음', `${REQUEST_KEY}x`],
+  ])('신청 키가 올바른 uuid가 아니면 새로고침을 안내하고 인증이나 RPC 전에 멈춘다: %s', async (_label, requestKey) => {
+    await expect(requestMemberWithdrawalAction({}, withdrawalForm({ requestKey }))).resolves.toEqual({
+      error: '화면을 새로고침한 뒤 다시 시도해 주세요.',
+    });
 
     expect(mocks.getCurrentAuthState).not.toHaveBeenCalled();
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it('submits only confirmation and an opaque idempotency key to the self-only RPC', async () => {
-    mocks.rpc.mockResolvedValue({
-      data: {
-        status: 'processing',
-        phase: 'awaiting_notification',
-        nextAction: 'retry_later',
-        blockers: [],
-      },
-      error: null,
-    });
+  it.each(['unknown', 'Price', ' price', 'toString', '__proto__', '탈퇴 사유'])(
+    '정해 둔 사유 코드가 아니면(%s) 다시 고르게 하고 인증이나 RPC 전에 멈춘다',
+    async (reason) => {
+      await expect(requestMemberWithdrawalAction({}, withdrawalForm({ reason }))).resolves.toEqual({
+        error: '탈퇴 사유를 다시 골라 주세요.',
+      });
 
-    await expect(requestAccountDeletionAction({}, deletionForm(
-      '회원 탈퇴를 신청합니다',
-      '123e4567-e89b-42d3-a456-426614174000',
-    ))).resolves.toEqual({
-      message: '탈퇴 신청을 접수했어요. 계정은 아직 삭제되지 않았습니다.',
-      status: {
-        status: 'processing',
-        phase: 'awaiting_notification',
-        nextAction: 'retry_later',
-        blockers: [],
-      },
-    });
+      expect(mocks.getCurrentAuthState).not.toHaveBeenCalled();
+      expect(mocks.rpc).not.toHaveBeenCalled();
+    },
+  );
 
-    expect(mocks.rpc).toHaveBeenCalledWith('request_my_account_deletion', {
-      p_confirmation: '회원 탈퇴를 신청합니다',
-      p_idempotency_key: '123e4567-e89b-42d3-a456-426614174000',
-    });
-    expect(mocks.revalidatePath).toHaveBeenCalledWith('/settings');
+  it('로그인하지 않았으면 탈퇴 화면으로 돌아오는 로그인 경로로 보낸다', async () => {
+    mocks.getCurrentAuthState.mockResolvedValue({ isConfigured: true, user: null, profile: null, isStaff: false });
+
+    await expect(requestMemberWithdrawalAction({}, withdrawalForm())).rejects.toThrow(
+      'NEXT_REDIRECT:/login?next=%2Fsettings%2Fdelete-account',
+    );
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it('keeps withdrawal available before onboarding is complete', async () => {
+  it('Supabase 설정이 없으면 RPC 없이 설정 안내 오류를 낸다', async () => {
+    mocks.getCurrentAuthState.mockResolvedValue({ isConfigured: false, user: null, profile: null, isStaff: false });
+
+    await expect(requestMemberWithdrawalAction({}, withdrawalForm())).resolves.toEqual({
+      error: 'Supabase 환경변수를 설정한 뒤 설정을 변경할 수 있습니다.',
+    });
+    expect(mocks.createClient).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it('신청 키와 고른 사유만 본인 전용 RPC에 보내고, 접수 메일·재검증·다시 읽은 상태를 돌려준다', async () => {
+    mocks.rpc.mockResolvedValue({ data: RPC_SUCCESS, error: null });
+
+    await expect(requestMemberWithdrawalAction({}, withdrawalForm({ reason: 'price' }))).resolves.toEqual({
+      message: '탈퇴 신청을 접수했어요. 2027년 1월 1일에 탈퇴가 처리돼요.',
+      presentation: SCHEDULED_PRESENTATION,
+    });
+
+    expect(mocks.rpc).toHaveBeenCalledOnce();
+    expect(mocks.rpc).toHaveBeenCalledWith('request_my_member_withdrawal', { p_request_key: REQUEST_KEY, p_reason: 'price' });
+    expect(mocks.sendWithdrawalRequestedEmail).toHaveBeenCalledOnce();
+    expect(mocks.sendWithdrawalRequestedEmail).toHaveBeenCalledWith({
+      requestKey: REQUEST_KEY,
+      recipient: 'fan@icons.test',
+      scheduledDate: '2027년 1월 1일',
+    });
+    expect(revalidated()).toEqual(['/settings', '/settings/delete-account', '/my']);
+    expect(mocks.withdrawalPresentation).toHaveBeenCalledOnce();
+  });
+
+  it('처리 예정일은 한국 날짜로 적는다', async () => {
+    mocks.rpc.mockResolvedValue({ data: { ...RPC_SUCCESS, scheduledFor: '2026-12-31T15:30:00.000Z' }, error: null });
+
+    await expect(requestMemberWithdrawalAction({}, withdrawalForm())).resolves.toMatchObject({
+      message: '탈퇴 신청을 접수했어요. 2027년 1월 1일에 탈퇴가 처리돼요.',
+    });
+  });
+
+  it.each([
+    ['사유를 고르지 않음', {}],
+    ['사유가 빈 값', { reason: '' }],
+  ])('사유는 선택이다: %s → p_reason은 null', async (_label, fields) => {
+    mocks.rpc.mockResolvedValue({ data: RPC_SUCCESS, error: null });
+
+    await expect(requestMemberWithdrawalAction({}, withdrawalForm(fields))).resolves.toMatchObject({ presentation: SCHEDULED_PRESENTATION });
+
+    expect(mocks.rpc).toHaveBeenCalledWith('request_my_member_withdrawal', { p_request_key: REQUEST_KEY, p_reason: null });
+  });
+
+  it('정해 둔 사유 여덟 가지를 모두 DB에 그대로 넘긴다', async () => {
+    mocks.rpc.mockResolvedValue({ data: RPC_SUCCESS, error: null });
+    const codes = ['no_products', 'price', 'delivery', 'usability', 'privacy', 'other_account', 'not_using', 'other'];
+
+    for (const reason of codes) await requestMemberWithdrawalAction({}, withdrawalForm({ reason }));
+
+    expect(mocks.rpc.mock.calls.map(([, args]) => (args as { p_reason: string }).p_reason)).toEqual(codes);
+  });
+
+  it('이미 접수된 신청의 같은 요청(replayed)은 접수 메일을 다시 보내지 않지만 상태는 새로 읽어 알린다', async () => {
+    mocks.rpc.mockResolvedValue({ data: { ...RPC_SUCCESS, replayed: true }, error: null });
+
+    await expect(requestMemberWithdrawalAction({}, withdrawalForm())).resolves.toEqual({
+      message: '탈퇴 신청을 접수했어요. 2027년 1월 1일에 탈퇴가 처리돼요.',
+      presentation: SCHEDULED_PRESENTATION,
+    });
+
+    expect(mocks.sendWithdrawalRequestedEmail).not.toHaveBeenCalled();
+    expect(revalidated()).toEqual(['/settings', '/settings/delete-account', '/my']);
+    expect(mocks.withdrawalPresentation).toHaveBeenCalledOnce();
+  });
+
+  it('replayed가 true가 아니면(문자열·누락) 새 신청으로 보고 메일을 보낸다', async () => {
+    for (const replayed of ['true', 1, undefined]) {
+      mocks.sendWithdrawalRequestedEmail.mockClear();
+      mocks.rpc.mockResolvedValue({ data: { ...RPC_SUCCESS, replayed }, error: null });
+
+      await requestMemberWithdrawalAction({}, withdrawalForm());
+
+      expect(mocks.sendWithdrawalRequestedEmail).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('메일을 보내지 못해도 신청 결과는 그대로다', async () => {
+    mocks.sendWithdrawalRequestedEmail.mockResolvedValue({ status: 'failed', error: 'provider_http_500' });
+    mocks.rpc.mockResolvedValue({ data: RPC_SUCCESS, error: null });
+
+    await expect(requestMemberWithdrawalAction({}, withdrawalForm())).resolves.toMatchObject({
+      message: '탈퇴 신청을 접수했어요. 2027년 1월 1일에 탈퇴가 처리돼요.',
+      presentation: SCHEDULED_PRESENTATION,
+    });
+    expect(revalidated()).toEqual(['/settings', '/settings/delete-account', '/my']);
+  });
+
+  it('접수 메일은 프로필 이메일을 먼저, 없으면 로그인 이메일로 보낸다. 둘 다 없으면 받는 사람 없이 부른다', async () => {
+    mocks.rpc.mockResolvedValue({ data: RPC_SUCCESS, error: null });
+    const recipientOf = () => (mocks.sendWithdrawalRequestedEmail.mock.calls.at(-1)?.[0] as { recipient: string | null }).recipient;
+
     mocks.getCurrentAuthState.mockResolvedValue({
       isConfigured: true,
-      user: { id: USER_ID, email: 'pending@icons.test' },
-      profile: null,
+      user: { id: USER_ID, email: 'login@icons.test' },
+      profile: { email: 'profile@icons.test' },
       isStaff: false,
     });
-    mocks.rpc.mockResolvedValue({
-      data: {
-        status: 'processing',
-        phase: 'awaiting_notification',
-        nextAction: 'retry_later',
-        blockers: [],
-      },
-      error: null,
-    });
+    await requestMemberWithdrawalAction({}, withdrawalForm());
+    expect(recipientOf()).toBe('profile@icons.test');
 
-    await expect(requestAccountDeletionAction({}, deletionForm(
-      '회원 탈퇴를 신청합니다',
-      '123e4567-e89b-42d3-a456-426614174000',
-    ))).resolves.toMatchObject({ status: { status: 'processing' } });
+    mocks.getCurrentAuthState.mockResolvedValue({
+      isConfigured: true, user: { id: USER_ID, email: 'login@icons.test' }, profile: null, isStaff: false,
+    });
+    await requestMemberWithdrawalAction({}, withdrawalForm());
+    expect(recipientOf()).toBe('login@icons.test');
+
+    mocks.getCurrentAuthState.mockResolvedValue({
+      isConfigured: true, user: { id: USER_ID, email: null }, profile: null, isStaff: false,
+    });
+    await requestMemberWithdrawalAction({}, withdrawalForm());
+    expect(recipientOf()).toBeNull();
   });
 
-  it('maps disabled and unknown database errors without reflecting provider details', async () => {
-    mocks.rpc.mockResolvedValue({
-      data: null,
-      error: { message: 'account_deletion_not_available: private detail' },
+  it('온보딩을 마치지 못한 회원도 탈퇴를 신청할 수 있다', async () => {
+    mocks.getCurrentAuthState.mockResolvedValue({
+      isConfigured: true, user: { id: USER_ID, email: 'pending@icons.test' }, profile: null, isStaff: false,
+    });
+    mocks.rpc.mockResolvedValue({ data: RPC_SUCCESS, error: null });
+
+    await expect(requestMemberWithdrawalAction({}, withdrawalForm())).resolves.toMatchObject({ presentation: SCHEDULED_PRESENTATION });
+    expect(mocks.sendWithdrawalRequestedEmail).toHaveBeenCalledWith(expect.objectContaining({ recipient: 'pending@icons.test' }));
+  });
+
+  describe('DB 오류를 고객 문구로 바꾼다(오류 원문은 내지 않는다)', () => {
+    it('오래된 로그인 세션이면 다시 로그인하라고 안내하고 reauth를 켠다', async () => {
+      mocks.rpc.mockResolvedValue({ data: null, error: { message: 'member_withdrawal_reauthentication_required' } });
+
+      await expect(requestMemberWithdrawalAction({}, withdrawalForm())).resolves.toEqual({
+        error: '안전을 위해 다시 로그인한 뒤 탈퇴를 신청해 주세요.',
+        reauth: true,
+      });
     });
 
-    await expect(requestAccountDeletionAction({}, deletionForm(
-      '회원 탈퇴를 신청합니다',
-      '123e4567-e89b-42d3-a456-426614174000',
-    ))).resolves.toEqual({ error: '탈퇴 신청 기능을 준비 중입니다.' });
+    it.each([
+      ['member_withdrawal_request_blocked', '먼저 정리해야 할 항목이 있어요. 아래 안내를 확인해 주세요.'],
+      ['member_withdrawal_request_key_conflict', '화면을 새로고침한 뒤 다시 시도해 주세요.'],
+      ['member_withdrawal_not_scheduled', '철회할 탈퇴 신청이 없어요. 화면을 새로고침해 주세요.'],
+      ['member_withdrawal_already_processed', '이미 탈퇴가 처리된 계정이에요. 화면을 새로고침해 주세요.'],
+      ['raw private failure', '처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.'],
+    ])('%s → 안내 문구만 돌려주고 reauth는 켜지 않는다', async (message, error) => {
+      mocks.rpc.mockResolvedValue({ data: null, error: { message: `${message}: private detail` } });
 
-    mocks.rpc.mockResolvedValue({
-      data: null,
-      error: { message: 'account_deletion_reauthentication_required' },
-    });
-    await expect(requestAccountDeletionAction({}, deletionForm(
-      '회원 탈퇴를 신청합니다',
-      '123e4567-e89b-42d3-a456-426614174000',
-    ))).resolves.toEqual({
-      error: '보안을 위해 다시 로그인한 뒤 탈퇴를 신청해주세요.',
+      const result = await requestMemberWithdrawalAction({}, withdrawalForm());
+
+      expect(result).toEqual({ error });
+      expect(JSON.stringify(result)).not.toContain('private');
     });
 
+    it('오류가 나면 메일도 재검증도 상태 재조회도 하지 않는다', async () => {
+      mocks.rpc.mockResolvedValue({ data: null, error: { message: 'member_withdrawal_request_blocked' } });
+
+      await requestMemberWithdrawalAction({}, withdrawalForm());
+
+      expect(mocks.sendWithdrawalRequestedEmail).not.toHaveBeenCalled();
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+      expect(mocks.withdrawalPresentation).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    ['빈 응답', null],
+    ['문자열 응답', 'scheduled'],
+    ['처리 예정일이 없음', { status: 'scheduled', replayed: false }],
+    ['처리 예정일이 문자열이 아님', { status: 'scheduled', scheduledFor: 1_800_000_000_000 }],
+    ['처리 예정일이 날짜가 아님', { status: 'scheduled', scheduledFor: 'not a date' }],
+  ])('RPC 응답에서 처리 예정일을 읽지 못하면 새로고침을 안내하고 메일·재검증을 하지 않는다: %s', async (_label, data) => {
+    mocks.rpc.mockResolvedValue({ data, error: null });
+
+    await expect(requestMemberWithdrawalAction({}, withdrawalForm())).resolves.toEqual({
+      error: '탈퇴 신청 상태를 확인하지 못했어요. 화면을 새로고침해 주세요.',
+    });
+    expect(mocks.sendWithdrawalRequestedEmail).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe('cancelMemberWithdrawalAction', () => {
+  const revalidated = () => mocks.revalidatePath.mock.calls.map(([path]) => path);
+
+  it('인자 없는 본인 전용 RPC로 철회하고, 광고 동의는 되살리지 않는다는 안내와 다시 읽은 상태를 돌려준다', async () => {
+    mocks.rpc.mockResolvedValue({ data: { status: 'none' }, error: null });
+    const withdrawn: MemberWithdrawalPresentation = {
+      ...SCHEDULED_PRESENTATION, state: 'none', requestedAt: null, scheduledFor: null, pendingBlockers: [],
+    };
+    mocks.withdrawalPresentation.mockResolvedValue(withdrawn);
+
+    const result = await cancelMemberWithdrawalAction({}, new FormData());
+
+    expect(result).toEqual({ message: expect.stringContaining('탈퇴 신청을 철회했어요'), presentation: withdrawn });
+    /* 광고 수신 동의는 철회로 되살아나지 않는다 — 다시 동의하라는 안내가 따라붙는다. */
+    expect(result.message).toContain('다시 동의해 주세요');
+
+    expect(mocks.rpc).toHaveBeenCalledOnce();
+    expect(mocks.rpc).toHaveBeenCalledWith('cancel_my_member_withdrawal');
+    expect(revalidated()).toEqual(['/settings', '/settings/delete-account', '/my']);
+    expect(mocks.withdrawalPresentation).toHaveBeenCalledOnce();
+    /* 철회에는 안내 메일이 없다. */
+    expect(mocks.sendWithdrawalRequestedEmail).not.toHaveBeenCalled();
+  });
+
+  it('폼에 담긴 값은 쓰지 않는다 — 회원은 세션으로만 정해진다', async () => {
+    mocks.rpc.mockResolvedValue({ data: { status: 'none' }, error: null });
+    const form = new FormData();
+    form.set('userId', OTHER_USER_ID);
+    form.set('p_user', OTHER_USER_ID);
+
+    await cancelMemberWithdrawalAction({}, form);
+
+    expect(mocks.rpc).toHaveBeenCalledWith('cancel_my_member_withdrawal');
+    expect(JSON.stringify(mocks.rpc.mock.calls)).not.toContain(OTHER_USER_ID);
+  });
+
+  it('철회할 신청이 없으면 새로고침을 안내한다', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: 'member_withdrawal_not_scheduled' } });
+
+    await expect(cancelMemberWithdrawalAction({}, new FormData())).resolves.toEqual({
+      error: '철회할 탈퇴 신청이 없어요. 화면을 새로고침해 주세요.',
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(mocks.withdrawalPresentation).not.toHaveBeenCalled();
+  });
+
+  it('이미 탈퇴가 처리된 계정이면 새로고침을 안내한다', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: 'member_withdrawal_already_processed' } });
+
+    await expect(cancelMemberWithdrawalAction({}, new FormData())).resolves.toEqual({
+      error: '이미 탈퇴가 처리된 계정이에요. 화면을 새로고침해 주세요.',
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('알 수 없는 오류는 원문 없이 일반 안내로 접는다', async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { message: 'raw private failure' } });
-    await expect(requestAccountDeletionAction({}, deletionForm(
-      '회원 탈퇴를 신청합니다',
-      '123e4567-e89b-42d3-a456-426614174000',
-    ))).resolves.toEqual({ error: '탈퇴 신청을 접수하지 못했습니다. 다시 시도해주세요.' });
+
+    const result = await cancelMemberWithdrawalAction({}, new FormData());
+
+    expect(result).toEqual({ error: '처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.' });
+    expect(JSON.stringify(result)).not.toContain('private');
+  });
+
+  it('로그인하지 않았으면 탈퇴 화면으로 돌아오는 로그인 경로로 보내고, 설정이 없으면 RPC 없이 오류를 낸다', async () => {
+    mocks.getCurrentAuthState.mockResolvedValueOnce({ isConfigured: true, user: null, profile: null, isStaff: false });
+    await expect(cancelMemberWithdrawalAction({}, new FormData())).rejects.toThrow('NEXT_REDIRECT:/login?next=%2Fsettings%2Fdelete-account');
+
+    mocks.getCurrentAuthState.mockResolvedValueOnce({ isConfigured: false, user: null, profile: null, isStaff: false });
+    await expect(cancelMemberWithdrawalAction({}, new FormData())).resolves.toEqual({
+      error: 'Supabase 환경변수를 설정한 뒤 설정을 변경할 수 있습니다.',
+    });
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 });
 

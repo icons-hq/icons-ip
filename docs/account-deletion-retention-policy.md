@@ -4,6 +4,8 @@
 >
 > 적용 범위: 회원 계정, 커뮤니티 작성물, 굿즈·티켓 거래, Storage 객체, Auth 사용자와 복원 가능한 백업
 >
+> 2026-12-02 갱신: 고객 직접 탈퇴(30일 유예·철회)를 시행했다 — 아래 '고객 직접 탈퇴' 절과 ADR-0054. Phase 1 fence는 여전히 OFF이고 쓰지 않는다.
+>
 > 시행 경계: 이 문서는 법률의견이 아니다. #137 Phase 1의 self-only request·legal snapshot·write fence는 기본 OFF로 구현됐지만, 삭제 worker, #191 이메일 fence, 별도 Supabase compliance 프로젝트와 복원 replay가 검증되기 전에는 활성화하거나 탈퇴 완료를 제공·고지하지 않는다.
 
 ## 1. 확정 결정
@@ -81,9 +83,36 @@ Phase 1 schema는 기본 OFF이며, 거래 lookup 연락처 HMAC/key version, le
 
 주소록(`public.address_book_entries`)은 법정 보존 대상이 아니다. 탈퇴 신청으로 계정 fence가 생기는 트랜잭션에서 그 회원의 주소록을 지운다. 이미 한 주문의 배송지는 주문 정보로서 위 '주문 배송지'·거래 기록 기준(5년)을 따른다 — 2026-11-19 사용자 결정으로 배송 완료 30일 파기를 두지 않고 공개 처리방침 문장에 맞춘다. 주문이 있는 회원은 `orders.user_id` 제약 때문에 Auth 삭제의 cascade로 지워지지 않는다. 그래서 Phase 1이 OFF인 동안 문의로 받은 탈퇴는 아래 운영자 절차로 처리한다.
 
+### 고객 직접 탈퇴 (30일 유예·철회, 2026-12-02 · ADR-0054)
+
+고객은 설정 > 회원 탈퇴(`/settings/delete-account`, 설정 하단 같은 패널)에서 직접 신청한다.
+
+1. 신청 조건: 현재 세션이 최근 10분 안에 만든 세션일 것. 오래되면 화면이 `reauth=1` 로그인으로 보낸다. 정지·온보딩 미완료 회원도 이 경로를 쓸 수 있다.
+2. 신청을 막는 사유: 운영 권한(`staff_handover`, 프로필 역할·매니저 소속)과 정기배송·정기결제(`subscription_*`·`billing_*`). 진행 중인 주문·환불·티켓·선물은 신청을 막지 않는다.
+3. 신청(`request_my_member_withdrawal`, 회원 잠금 `lock_account_action_subject`):
+   - `private.member_withdrawal_requests`에 예정(신청 + 30일)을 남긴다.
+   - 광고 수신 동의를 원장 source `member_withdrawal`로 철회한다. 철회(취소)해도 되살리지 않는다.
+   - 사유(선택)는 회원과 연결하지 않은 `private.member_withdrawal_reason_tallies`에 남긴다.
+   - 감사 `member.withdrawal.requested`. 앱이 접수 안내 메일(`member_withdrawal_requested`)을 보낸다.
+4. 유예 중 계정은 정지되지 않는다. `orders`·`ticket_orders` BEFORE INSERT와 견적 관문만 `member_withdrawal_scheduled`로 막는다. 주소록·휴대폰 번호 등은 처리 때까지 남는다.
+5. 철회(`cancel_my_member_withdrawal`)는 예정을 지우고 감사 `member.withdrawal.cancelled`를 남긴다.
+6. 예정일 처리는 앱 cron `/api/cron/member-withdrawals`(10분)가 맡는다.
+   - `service_list_due_member_withdrawals` → `service_process_due_member_withdrawal`(회원 잠금 `lock_operator_subjects`).
+   - 처리 본체 `private.process_member_withdrawal`을 basis `self`, 처리자 null로 부른다. 정지는 `private.suspend_withdrawing_member`(감사 `admin.member.suspended`, basis self)가 한다.
+   - 진행 중 거래가 있으면 처리하지 않고 `last_blockers`를 남긴 뒤 1시간 뒤 다시 본다.
+   - 운영자가 문의·카카오 근거로 먼저 처리하면 본체가 예정을 지운다.
+7. 처리 뒤 후속도 같은 cron이 `service_member_withdrawal_followups`로 회원마다 재시도한다. 운영자 처리분의 미완료 후속도 포함한다.
+   - Auth ban → `service_confirm_member_withdrawal_signin_block`
+   - 사진 Storage 삭제 → `service_confirm_member_withdrawal_avatar_erased`
+   - 카카오 '연결 끊기': 본체가 로그인 연결을 지우기 전에 `private.member_withdrawal_kakao_unlinks`에 카카오 회원번호를 남긴다. 어드민 키 `KAKAO_ADMIN_KEY`로 끊고, 실패하면 10분부터 두 배씩 최대 12시간 간격으로 미룬다. 7일이 지나면 번호를 지운다(감사 `member.withdrawal.kakao_unlinked`·`kakao_unlink_abandoned`, 번호 원문 없음).
+   - basis `self`의 완료 안내 메일(`member_withdrawal_completed`, `completion_notice_at`)
+8. 이메일 원문은 문의 근거와 같이 처리 3일 뒤 정리 잡이 지운다(완료 안내 메일 재시도 기간).
+
+바로 처리를 원하는 고객(개인정보 삭제 요구)은 1:1 문의로 받는다. 운영자는 받은 날부터 10일 안에 아래 운영자 처리로 처리한다(약관 제7조·방침 제7조).
+
 ### 문의로 받은 탈퇴의 운영자 처리 (Phase 1 OFF 동안)
 
-탈퇴 신청 기능이 꺼져 있는 동안 고객 화면(`/settings/delete-account`·설정 하단 회원 탈퇴)은 화면 신청 대신 1:1 문의(유형 '계정')로 탈퇴를 요청하라고 안내하고, 처리 뒤 지워지는 것·남는 것·같은 이메일 재가입 불가를 알린 뒤 문의 작성으로 잇는다. 정지 회원과 온보딩을 마치지 않은 회원도 이 경로를 쓸 수 있도록 '계정' 유형 문의만은 글로 접수·이어 쓰기·열람이 열려 있다. 다른 유형과 다른 보호 액션은 그대로 막히고 하루 20건 상한도 같으며, 이미지 첨부와 주문·굿즈 연결은 받지 않는다. 정지 회원에게는 DB `create_inquiry`·`append_inquiry_message`가 이 규칙(계정 유형만·첨부 0개·연결 없음, 어기면 `account_suspended`·`account_suspended_inquiry_limited`)을 강제하고, 온보딩 미완료 회원은 DB가 원래 온보딩을 보지 않아 앱(작성 화면·서버 액션)이 같은 규칙을 지킨다. 로그인은 탈퇴 화면·계정 문의 작성·문의 스레드(`/my/inquiries/<uuid>`, 답변 알림 메일 링크)로는 정지·온보딩 게이트 없이 돌려보내고, 스레드 화면이 계정 문의가 아니면 정지 화면·온보딩으로 보낸다. 정지 화면(`/account-suspended`)은 계정 문의 작성과 내 문의 목록(정지 회원에게는 계정 문의만 보인다)으로 잇는다. 회원 관리 권한(`platform.manage` — 통합 매니저·계정 주매니저, 매니저 역할 설정 전에는 staff/admin)을 가진 운영자가 어드민 고객 상세(`/admin/customers/<회원 id>`) 개요의 **탈퇴 요청 처리**로 처리한다. SQL 편집기 절차(정지 + `private.erase_member_address_book` 실행 + 수기 기록)는 더 쓰지 않는다.
+2026-12-02부터 고객 화면은 위 직접 신청을 기본으로 보이고, 30일을 기다리지 않고 바로 탈퇴를 원하는 고객과 화면을 쓸 수 없는 고객은 1:1 문의(유형 '계정')로 요청한다(화면을 불러오지 못하면 문의 안내만 보인다). 정지 회원과 온보딩을 마치지 않은 회원도 이 경로를 쓸 수 있도록 '계정' 유형 문의만은 글로 접수·이어 쓰기·열람이 열려 있다. 다른 유형과 다른 보호 액션은 그대로 막히고 하루 20건 상한도 같으며, 이미지 첨부와 주문·굿즈 연결은 받지 않는다. 정지 회원에게는 DB `create_inquiry`·`append_inquiry_message`가 이 규칙(계정 유형만·첨부 0개·연결 없음, 어기면 `account_suspended`·`account_suspended_inquiry_limited`)을 강제하고, 온보딩 미완료 회원은 DB가 원래 온보딩을 보지 않아 앱(작성 화면·서버 액션)이 같은 규칙을 지킨다. 로그인은 탈퇴 화면·계정 문의 작성·문의 스레드(`/my/inquiries/<uuid>`, 답변 알림 메일 링크)로는 정지·온보딩 게이트 없이 돌려보내고, 스레드 화면이 계정 문의가 아니면 정지 화면·온보딩으로 보낸다. 정지 화면(`/account-suspended`)은 계정 문의 작성과 내 문의 목록(정지 회원에게는 계정 문의만 보인다)으로 잇는다. 회원 관리 권한(`platform.manage` — 통합 매니저·계정 주매니저, 매니저 역할 설정 전에는 staff/admin)을 가진 운영자가 어드민 고객 상세(`/admin/customers/<회원 id>`) 개요의 **탈퇴 요청 처리**로 처리한다. SQL 편집기 절차(정지 + `private.erase_member_address_book` 실행 + 수기 기록)는 더 쓰지 않는다.
 
 1. 문의 내용으로 본인의 탈퇴 요청인지 확인한다. 고객 상세에서 탈퇴 요청 처리를 펼쳐 문의 번호(#번호)와 처리 메모(정지 사유로 남는 내부 기록 — 연락처·주소 같은 개인정보는 적지 않는다)를 입력한다. 확인창이 그 문의의 유형·제목·작성일을 보여주므로(`admin_member_withdrawal_inquiry`, '계정' 유형이 아니면 경고) 탈퇴를 요청한 문의가 맞는지 대조한 뒤 처리한다. 대조하는 동안 입력은 읽기 전용이고, 대조한 번호를 함께 보내 서버 액션이 입력한 번호와 다르면 처리하지 않는다.
 2. DB `admin_process_member_withdrawal`이 한 트랜잭션에서 처리한다.

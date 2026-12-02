@@ -1,4 +1,3 @@
-export const ACCOUNT_DELETION_CONFIRMATION = '회원 탈퇴를 신청합니다';
 
 /**
  * 탈퇴 신청 기능이 꺼져 있는 동안 1:1 문의로 받은 탈퇴를 운영자가 처리할 때(admin_process_member_withdrawal) 지우는 것과
@@ -61,42 +60,6 @@ export interface AccountDeletionBlocker {
   path: '/orders' | '/tickets' | '/settings' | '/gifts' | '/my/subscriptions';
 }
 
-export interface AccountDeletionPreview {
-  available: boolean;
-  eligible: boolean;
-  blockers: AccountDeletionBlocker[];
-}
-
-export interface AccountDeletionStatus {
-  status: 'not_requested' | 'blocked' | 'processing';
-  phase: 'none' | 'fenced' | 'awaiting_notification';
-  nextAction: '/orders' | '/tickets' | '/settings' | '/gifts' | '/my/subscriptions' | 'retry_later';
-  blockers: AccountDeletionBlocker[];
-}
-
-export interface AccountDeletionPresentation {
-  preview: AccountDeletionPreview;
-  status: AccountDeletionStatus;
-}
-
-const unavailablePreview: AccountDeletionPreview = {
-  available: false,
-  eligible: false,
-  blockers: [{ code: 'not_available', count: 1, path: '/settings' }],
-};
-
-const notRequestedStatus: AccountDeletionStatus = {
-  status: 'not_requested',
-  phase: 'none',
-  nextAction: '/settings',
-  blockers: [],
-};
-
-export const UNAVAILABLE_ACCOUNT_DELETION_PRESENTATION: AccountDeletionPresentation = {
-  preview: unavailablePreview,
-  status: notRequestedStatus,
-};
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -123,45 +86,112 @@ export function parseAccountDeletionBlockers(value: unknown): AccountDeletionBlo
   return normalizeBlockers(value);
 }
 
-export function normalizeAccountDeletionPreview(value: unknown): AccountDeletionPreview {
-  if (!isRecord(value)) return unavailablePreview;
-  const blockers = normalizeBlockers(value.blockers);
-  if (
-    blockers === null
-    || typeof value.available !== 'boolean'
-    || typeof value.eligible !== 'boolean'
-    || (value.eligible && (!value.available || blockers.length > 0))
-  ) {
-    return unavailablePreview;
-  }
 
+/** 고객이 직접 신청한 탈퇴가 처리되기까지의 유예(일). DB `request_my_member_withdrawal`의 interval과 같다. */
+export const MEMBER_WITHDRAWAL_GRACE_DAYS = 30;
+
+/** 탈퇴 사유(선택). 자유 입력은 받지 않는다 — 개인정보가 섞이지 않게. DB check와 같은 집합·순서다. */
+export const MEMBER_WITHDRAWAL_REASONS = [
+  { code: 'no_products', label: '원하는 상품이 없어요' },
+  { code: 'price', label: '가격·배송비가 부담돼요' },
+  { code: 'delivery', label: '배송·교환·반품이 불편했어요' },
+  { code: 'usability', label: '사이트 이용이 불편해요' },
+  { code: 'privacy', label: '개인정보가 걱정돼요' },
+  { code: 'other_account', label: '다른 계정을 쓸 거예요' },
+  { code: 'not_using', label: '이용할 일이 없어요' },
+  { code: 'other', label: '기타' },
+] as const;
+export type MemberWithdrawalReason = (typeof MEMBER_WITHDRAWAL_REASONS)[number]['code'];
+export function isMemberWithdrawalReason(value: unknown): value is MemberWithdrawalReason {
+  return typeof value === 'string' && MEMBER_WITHDRAWAL_REASONS.some((reason) => reason.code === value);
+}
+
+/** 신청을 막는 사유: 운영 권한과 정기배송·정기결제(유예 중 갱신 주문이 막히므로 먼저 해지한다). DB와 같은 집합이다. */
+export const MEMBER_WITHDRAWAL_REQUEST_BLOCKER_CODES: readonly AccountDeletionBlockerCode[] = [
+  'staff_handover', 'subscription_active', 'subscription_payment_pending', 'billing_registration_pending', 'billing_card_cleanup',
+];
+
+/** 탈퇴가 처리되면 더 쓸 수 없는 것(신청 화면이 숫자로 보인다). */
+export interface MemberWithdrawalLosses {
+  storeCredit: number;
+  coupons: number;
+  coins: number;
+}
+
+export interface MemberWithdrawalPresentation {
+  /** 신청·조회를 할 수 있는가(설정이 없거나 응답이 계약과 다르면 false — 화면은 1:1 문의만 안내한다). */
+  available: boolean;
+  state: 'none' | 'scheduled';
+  /** 현재 세션이 최근 10분 안에 로그인한 세션인가(아니면 다시 로그인해야 신청할 수 있다). */
+  recentAuth: boolean;
+  /** 신청을 막는 사유(운영 권한·정기배송). */
+  requestBlockers: AccountDeletionBlocker[];
+  /** 신청은 막지 않지만 처리를 기다리게 하는 진행 중 거래(주문·환불·티켓·선물). */
+  pendingBlockers: AccountDeletionBlocker[];
+  losses: MemberWithdrawalLosses;
+  requestedAt: string | null;
+  scheduledFor: string | null;
+  /** 처리 예정일이 지났는가(DB 시각 기준). 지났는데 예정이 남아 있으면 진행 중 거래가 끝나길 기다리는 중이다. */
+  due: boolean;
+}
+
+export const UNAVAILABLE_MEMBER_WITHDRAWAL_PRESENTATION: MemberWithdrawalPresentation = {
+  available: false,
+  state: 'none',
+  recentAuth: false,
+  requestBlockers: [],
+  pendingBlockers: [],
+  losses: { storeCredit: 0, coupons: 0, coins: 0 },
+  requestedAt: null,
+  scheduledFor: null,
+  due: false,
+};
+
+function count(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function instant(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  return typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : undefined;
+}
+
+/** `preview_my_member_withdrawal` 응답 검증. 계약과 하나라도 다르면 사용할 수 없음으로 본다(fail closed). */
+export function parseMemberWithdrawalPreview(value: unknown): MemberWithdrawalPresentation {
+  if (!isRecord(value) || !isRecord(value.losses)) return UNAVAILABLE_MEMBER_WITHDRAWAL_PRESENTATION;
+  const requestBlockers = normalizeBlockers(value.requestBlockers);
+  const pendingBlockers = normalizeBlockers(value.pendingBlockers);
+  const storeCredit = count(value.losses.storeCredit);
+  const coupons = count(value.losses.coupons);
+  const coins = count(value.losses.coins);
+  const requestedAt = instant(value.requestedAt);
+  const scheduledFor = instant(value.scheduledFor);
+  if (requestBlockers === null || pendingBlockers === null || storeCredit === null || coupons === null || coins === null
+    || requestedAt === undefined || scheduledFor === undefined || typeof value.recentAuth !== 'boolean'
+    || typeof value.due !== 'boolean' || (value.due && value.state !== 'scheduled')
+    || (value.state !== 'none' && value.state !== 'scheduled')
+    || requestBlockers.some((blocker) => !MEMBER_WITHDRAWAL_REQUEST_BLOCKER_CODES.includes(blocker.code))
+    || (value.state === 'scheduled') !== (requestedAt !== null && scheduledFor !== null)
+    || (value.state === 'none' && (requestedAt !== null || scheduledFor !== null))) {
+    return UNAVAILABLE_MEMBER_WITHDRAWAL_PRESENTATION;
+  }
   return {
-    available: value.available,
-    eligible: value.eligible,
-    blockers,
+    available: true,
+    state: value.state,
+    recentAuth: value.recentAuth,
+    requestBlockers,
+    pendingBlockers,
+    losses: { storeCredit, coupons, coins },
+    requestedAt,
+    scheduledFor,
+    due: value.due,
   };
 }
 
-export function normalizeAccountDeletionStatus(value: unknown): AccountDeletionStatus {
-  if (!isRecord(value)) return notRequestedStatus;
-  const blockers = normalizeBlockers(value.blockers);
-  if (blockers === null) return notRequestedStatus;
-
-  const status = value.status;
-  const phase = value.phase;
-  const nextAction = value.nextAction;
-  const valid = (
-    status === 'not_requested' && phase === 'none' && nextAction === '/settings'
-      && blockers.length === 0
-  ) || (
-    status === 'blocked' && phase === 'fenced'
-      && (nextAction === '/orders' || nextAction === '/tickets' || nextAction === '/settings' || nextAction === '/gifts' || nextAction === '/my/subscriptions')
-      && blockers.length > 0
-  ) || (
-    status === 'processing' && phase === 'awaiting_notification'
-      && nextAction === 'retry_later' && blockers.length === 0
-  );
-
-  if (!valid) return notRequestedStatus;
-  return { status, phase, nextAction, blockers };
+/** 탈퇴 처리 예정일·처리일 표기(KST, 예: 2027년 1월 1일). */
+export function formatMemberWithdrawalDate(value: string): string {
+  const parts = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'numeric', day: 'numeric' })
+    .formatToParts(new Date(value));
+  const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? '';
+  return `${part('year')}년 ${part('month')}월 ${part('day')}일`;
 }

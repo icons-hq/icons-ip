@@ -1,9 +1,13 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   EMAIL_TEMPLATE_NAMES,
   inquiryEmailDedupeKey,
   isEmailTemplateName,
   isOrderEmailTemplateName,
+  memberWithdrawalCompletedEmailDedupeKey,
+  memberWithdrawalRequestedEmailDedupeKey,
   orderEmailDedupeKey,
   parseOrderEmailDedupeKey,
   restockAlertEmailDedupeKey,
@@ -191,3 +195,49 @@ describe('depositReversalEmailDedupeKey', () => {
   });
 });
 
+describe('회원 탈퇴 안내 메일 키(ADR-0054)', () => {
+  const REQUEST_KEY = '123e4567-e89b-42d3-a456-426614174000';
+  const USER_ID = '00000000-0000-4000-8000-000000001201';
+
+  it('두 템플릿이 이름 목록에 있다 — DB CHECK와 같은 집합이다', () => {
+    for (const template of ['member_withdrawal_requested', 'member_withdrawal_completed']) {
+      expect(EMAIL_TEMPLATE_NAMES).toContain(template);
+      expect(isEmailTemplateName(template)).toBe(true);
+    }
+  });
+
+  it('접수 안내는 신청 키마다, 완료 안내는 회원마다 한 통이다', () => {
+    expect(memberWithdrawalRequestedEmailDedupeKey(REQUEST_KEY)).toBe(`member_withdrawal_requested:${REQUEST_KEY}`);
+    expect(memberWithdrawalCompletedEmailDedupeKey(USER_ID)).toBe(`member_withdrawal_completed:${USER_ID}`);
+    /* 같은 신청 키 재제출은 같은 키(한 통), 철회 뒤 새로 신청하면 새 키(새 통)다. */
+    expect(memberWithdrawalRequestedEmailDedupeKey(REQUEST_KEY)).toBe(memberWithdrawalRequestedEmailDedupeKey(REQUEST_KEY));
+    expect(memberWithdrawalRequestedEmailDedupeKey(REQUEST_KEY)).not.toBe(memberWithdrawalRequestedEmailDedupeKey('223e4567-e89b-42d3-a456-426614174000'));
+    expect(memberWithdrawalRequestedEmailDedupeKey(REQUEST_KEY)).not.toBe(memberWithdrawalCompletedEmailDedupeKey(REQUEST_KEY));
+  });
+
+  it('운영자 재발송 대상(주문 메일)이 아니고 DB 한도(200자) 안이다', () => {
+    for (const key of [memberWithdrawalRequestedEmailDedupeKey(REQUEST_KEY), memberWithdrawalCompletedEmailDedupeKey(USER_ID)]) {
+      expect(parseOrderEmailDedupeKey(key)).toBeNull();
+      expect(key.length).toBeLessThanOrEqual(200);
+    }
+    expect(isOrderEmailTemplateName('member_withdrawal_requested')).toBe(false);
+    expect(isOrderEmailTemplateName('member_withdrawal_completed')).toBe(false);
+  });
+});
+
+describe('템플릿 이름 목록과 DB 허용 목록', () => {
+  /* 목록을 앱에만 더하면 DB CHECK가 그 메일의 이력 기록을 거절한다 — 가장 나중 migration이 건 허용 목록과 같아야 한다. */
+  it('앱의 이름 목록은 가장 나중 migration이 건 email_deliveries_template_check와 같은 집합이다', () => {
+    const directory = path.resolve(__dirname, '../../supabase/migrations');
+    const constraint = /add constraint email_deliveries_template_check check \(template = any \(array\[([^\]]*)\]/g;
+    let allowed: string[] | null = null;
+    for (const file of readdirSync(directory).filter((name) => name.endsWith('.sql')).sort()) {
+      for (const match of readFileSync(path.join(directory, file), 'utf8').matchAll(constraint)) {
+        allowed = [...match[1].matchAll(/'([a-z_]+)'/g)].map(([, name]) => name);
+      }
+    }
+
+    expect(allowed).not.toBeNull();
+    expect([...(allowed ?? [])].sort()).toEqual([...EMAIL_TEMPLATE_NAMES].sort());
+  });
+});
