@@ -53,7 +53,7 @@
 - 코페이(`korpay`): '결제사 조회 불가 · 수동 처리' — 수동 복구 seam(`claim_goods_manual_payment_recovery`·`finalize_goods_manual_payment_recovery`, `docs/runbooks/korpay-production-rollout.md`)으로 닫는다.
 - 무통장입금: 주문관리 → 미결제 확인(`/admin/sales/unpaid`).
 
-### 닫힌 주문 시도의 결제(2026-12-02, `20261202140000_closed_attempt_payments.sql`)
+### 닫힌 주문 시도의 결제(2026-12-02, `20261202155000_closed_attempt_payments.sql`)
 
 결제 없이 닫힌(`canceled`·`declined`) 상품 결제 시도에 결제가 들어온 경우를 사람 확인 없이 마무리한다. 원장은 `private.goods_closed_attempt_payments`(관측 → `refunded` | `not_charged` | `needs_review`)다.
 

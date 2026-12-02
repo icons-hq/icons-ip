@@ -659,7 +659,7 @@ export interface ClosedAttemptRefundEmailInput {
 }
 
 /**
- * 이미 닫힌 주문(재주문으로 닫힘·결제 가능 시간 만료 등)에 결제가 승인돼 시스템이 전액 취소했다는 안내(20261202140000). 주문은 다시
+ * 이미 닫힌 주문(재주문으로 닫힘·결제 가능 시간 만료 등)에 결제가 승인돼 시스템이 전액 취소했다는 안내(20261202155000). 주문은 다시
  * 열지 않는다 — 상품이 필요하면 새로 주문한다. 결제수단 정보는 싣지 않는다(메일은 다른 사람이 볼 수 있다).
  */
 export function renderClosedAttemptRefundEmail(input: ClosedAttemptRefundEmailInput): RenderedEmail {
