@@ -206,6 +206,8 @@ const catalog = [
   script('goods_preorder_schedule_concurrency.sh', 'PREORDER_SCHEDULE_TEST_SCOPE'),
   // 예약판매 한 번에 저장(옵션 선택 판매 상품, migration 20261126110000): 권한·한 트랜잭션·이미 적용 중인 옵션 건너뛰기·판매기간과의 배타·랜덤 판매 조건.
   sql('goods_preorder_bulk_save'),
+  // 예약판매 중인 옵션의 재고수량을 고치면 따라가던 예약 물량도 함께(migration 20261202210000): 재고 조정·상품 편집 두 경로, 받은 예약 아래로는 안 줄임, 0, 재요청, 재고 0·직접 물량 예약과 중지·일반 재고는 그대로, 불변 트리거.
+  sql('preorder_capacity_follows_stock', { kc: true }),
   sql('admin_review_sorting', { admin: true }),
   run(
     'review_helpful_regression.py',

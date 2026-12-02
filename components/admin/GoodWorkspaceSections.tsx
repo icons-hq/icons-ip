@@ -117,7 +117,7 @@ export function GoodWorkspacePreorderCard({ serverError, disabled = false }: { s
         capacityNote={all ? RANDOM_PREORDER_CAPACITY_NOTE : undefined}
         onChange={(update) => setSections((current) => current.preorderPlan ? withGoodWorkspacePreorderPlan(current, update(current.preorderPlan), optionRows) : current)} />
       : <p className="text-sm text-muted-foreground">사용 중인 옵션이 없습니다. 위 옵션목록에서 옵션을 사용으로 바꾸면 예약 물량을 넣을 수 있습니다.</p>}
-    <p className="text-xs text-muted-foreground">상품을 저장하면 바로 적용됩니다. 저장한 뒤에는 예약 물량과 일정을 고칠 수 없고, 바꾸려면 접수를 중지하고 새로 저장합니다.</p>
+    <p className="text-xs text-muted-foreground">상품을 저장하면 바로 적용됩니다. 예약 물량을 재고수량과 같게 저장하면 그 뒤 재고수량을 고칠 때 예약 물량도 같이 바뀝니다. 일정을 바꾸려면 접수를 중지하고 새로 저장합니다.</p>
     {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
   </div>;
 }
