@@ -1,7 +1,9 @@
 \set ON_ERROR_STOP on
 -- 출고지시 뒤 취소(ADR-0046) · 재고 부족 부분 취소가 닫은 배송 건의 '취소 뒤 출고 발견'.
 -- 부분 취소가 배송 건을 닫으면 그 배송 건의 품목 줄(order_shipment_items)이 지워진다. 창고가 그래도 내보냈으면
--- 발견은 적용된 부분 취소 원장의 그 배송 건 품목으로 재고를 다시 빼고, 서원 대조 후보는 같은 원장으로 출고지시 때 줄을 되살린다.
+-- 서원 대조 후보는 적용된 부분 취소 원장으로 출고지시 때 줄을 되살린다. 발견은 취소가 실제로 되돌린 재고만 다시 뺀다 —
+-- 재고 부족 부분 취소는 2026-12-02부터 판매 재고를 되돌리지 않으므로(ADR-0032 보완) 그 몫은 다시 빼지 않고, 주문 전체 취소가
+-- 되돌린 남은 수량만 다시 뺀다.
 -- 고정 픽스처는 order_partial_cancellation.sql의 앞부분(-- END FIXTURE까지)과 같다. 한 트랜잭션 안에서 만들고 끝에 되돌린다.
 begin;
 -- 합성 운송장번호를 쓴다. 택배사별 번호 형식(한진·우체국)은 tracking_number_integrity.sql이 보므로 이 트랜잭션에서만 끈다.
@@ -109,14 +111,14 @@ reset role;
 select public.service_complete_order_partial_cancellation((pg_temp.pc_head(901)).id, :amt, 'TEST-PC-KEY-11', 'TEST-PC-TX-901', pg_temp.pc_id('user', 1));
 select 1/case when (select status = 'canceled' and exported_at is not null from public.order_shipments where id = pg_temp.pc_id('shipment-2', 11))
  and not exists(select 1 from public.order_shipment_items where shipment_id = pg_temp.pc_id('shipment-2', 11))
- and pg_temp.pc_stock('partial-cancel-c') = 11
+ and pg_temp.pc_stock('partial-cancel-c') = 10
  then 1 else 0 end as assert_partial_cancel_closed_the_exported_shipment;
 
 -- 서원 대조 후보: 닫힌 배송 건도 출고지시 때 품목·수량으로 보인다(주소 전화 01000000000).
 set local role authenticated;
 select pg_temp.pc_auth();
 select public.admin_origin_tracking_candidates(pg_temp.pc_id('origin', 2), '{}', array['01000000000']) as candidates \gset
--- 창고가 그래도 내보냈다: 운송장 회신 반입 → 발견, 부분 취소가 되돌린 C 1개를 다시 뺀다.
+-- 창고가 그래도 내보냈다: 운송장 회신 반입 → 발견. 부분 취소가 C를 되돌리지 않았으므로 다시 빼는 재고도 없다(재고 C 10 그대로).
 select public.admin_import_shipment_tracking(pg_temp.pc_id('shipment-2', 11)::text, 'hanjin', 'TESTPC00009011') as discovery \gset
 reset role;
 select 1/case when exists(select 1 from jsonb_array_elements(:'candidates'::jsonb->'shipments') c
@@ -124,13 +126,12 @@ select 1/case when exists(select 1 from jsonb_array_elements(:'candidates'::json
      and jsonb_array_length(c->'lines') = 1 and c->'lines'->0->>'goodName' = 'TEST 다른 출고지 상품 C' and (c->'lines'->0->>'qty')::int = 1)
  then 1 else 0 end as assert_closed_shipment_candidate_keeps_exported_lines;
 select 1/case when (:'discovery'::jsonb->>'canceledAfterExport')::boolean
- and (select restored_qty = 1 and withdrawn_qty = 1 and shortfall_qty = 0 and state = 'open'
+ and (select restored_qty = 0 and withdrawn_qty = 0 and shortfall_qty = 0 and state = 'open'
    from private.canceled_shipment_dispatches where shipment_id = pg_temp.pc_id('shipment-2', 11))
- and (select count(*) = 1 and bool_and(x.order_item_id = pg_temp.pc_id('item-partial-cancel-c', 11) and x.restored_qty = 1)
-   from private.canceled_shipment_dispatch_stock x join private.canceled_shipment_dispatches d on d.id = x.dispatch_id
+ and not exists(select 1 from private.canceled_shipment_dispatch_stock x join private.canceled_shipment_dispatches d on d.id = x.dispatch_id
    where d.shipment_id = pg_temp.pc_id('shipment-2', 11))
  and pg_temp.pc_stock('partial-cancel-c') = 10
- then 1 else 0 end as assert_closed_shipment_discovery_withdraws_stock;
+ then 1 else 0 end as assert_closed_shipment_discovery_withdraws_nothing_for_stockout;
 
 -- ---------------------------------------------------------------------------
 -- PR #693 리뷰: 출고지시 뒤의 모든 부분 취소를 센다(배송 건을 닫은 것만이 아니다). 출고지시 전 부분 취소는 파일에 없었다.
@@ -184,7 +185,8 @@ create function pg_temp.wsp_restored(n integer) returns jsonb language sql as $$
   join private.canceled_shipment_dispatches d on d.id = x.dispatch_id join public.order_items i on i.id = x.order_item_id
  where d.shipment_id = pg_temp.pc_id('shipment-1', n)$$;
 
--- 주문 12: 출고지시(A 2·B 1) → A 2개 부분 취소 → B 1개 부분 취소(배송 건 닫힘) → 창고가 A+B를 내보냄. A·B 모두 다시 뺀다.
+-- 주문 12: 출고지시(A 2·B 1) → A 2개 부분 취소 → B 1개 부분 취소(배송 건 닫힘) → 창고가 A+B를 내보냄. 대조 후보는 출고지시 때
+-- A 2·B 1이다. 두 부분 취소 모두 재고를 되돌리지 않았으므로 발견도 다시 빼지 않는다.
 update public.order_shipments set exported_at = now() - interval '30 minutes', exported_by = pg_temp.pc_id('user', 1) where id = pg_temp.pc_id('shipment-1', 12);
 select pg_temp.wsp_partial('a:2@12', 1201, 1201), pg_temp.wsp_partial('b:1@12', 1202, 1202);
 select pg_temp.pc_stock('partial-cancel-a') as a_before_12, pg_temp.pc_stock('partial-cancel-b') as b_before_12 \gset
@@ -192,13 +194,13 @@ select pg_temp.wsp_lines(12) as lines_12 \gset
 select pg_temp.wsp_discover(12, 'TESTPC00009012') as discovery_12 \gset
 select 1/case when (select status = 'canceled' from public.order_shipments where id = pg_temp.pc_id('shipment-1', 12))
  and (:'discovery_12'::jsonb->>'canceledAfterExport')::boolean
- and pg_temp.wsp_restored(12) = '{"partial-cancel-a": 2, "partial-cancel-b": 1}'::jsonb
- and pg_temp.pc_stock('partial-cancel-a') = :a_before_12 - 2 and pg_temp.pc_stock('partial-cancel-b') = :b_before_12 - 1
+ and pg_temp.wsp_restored(12) is null
+ and pg_temp.pc_stock('partial-cancel-a') = :a_before_12 and pg_temp.pc_stock('partial-cancel-b') = :b_before_12
  and :'lines_12'::jsonb = '{"TEST 남는 상품 B": 1, "TEST 품절 상품 A": 2}'::jsonb
- then 1 else 0 end as assert_every_partial_after_export_is_withdrawn;
+ then 1 else 0 end as assert_stockout_partials_after_export_are_not_withdrawn;
 
--- 주문 13: 출고지시(A 2·B 1) → A 1개 부분 취소 → 전액 취소(남은 A 1·B 1 복원, 품목 줄은 남는다). 대조 후보는 출고지시 때 A 2·B 1이고
--- 발견은 A 2·B 1을 다시 뺀다.
+-- 주문 13: 출고지시(A 2·B 1) → A 1개 부분 취소(재고 그대로) → 전액 취소(남은 A 1·B 1 복원, 품목 줄은 남는다). 대조 후보는 출고지시 때
+-- A 2·B 1이고, 발견은 전액 취소가 되돌린 A 1·B 1만 다시 뺀다.
 update public.order_shipments set exported_at = now() - interval '30 minutes', exported_by = pg_temp.pc_id('user', 1) where id = pg_temp.pc_id('shipment-1', 13);
 select pg_temp.wsp_partial('a:1@13', 1301, 1301);
 select pg_temp.wsp_full_cancel(13, 1302);
@@ -208,8 +210,8 @@ select pg_temp.wsp_discover(13, 'TESTPC00009013') as discovery_13 \gset
 select 1/case when (select status = 'canceled' from public.orders where id = pg_temp.pc_id('order', 13))
  and exists(select 1 from public.order_shipment_items where shipment_id = pg_temp.pc_id('shipment-1', 13))
  and :'lines_13'::jsonb = '{"TEST 남는 상품 B": 1, "TEST 품절 상품 A": 2}'::jsonb
- and pg_temp.wsp_restored(13) = '{"partial-cancel-a": 2, "partial-cancel-b": 1}'::jsonb
- and pg_temp.pc_stock('partial-cancel-a') = :a_before_13 - 2 and pg_temp.pc_stock('partial-cancel-b') = :b_before_13 - 1
+ and pg_temp.wsp_restored(13) = '{"partial-cancel-a": 1, "partial-cancel-b": 1}'::jsonb
+ and pg_temp.pc_stock('partial-cancel-a') = :a_before_13 - 1 and pg_temp.pc_stock('partial-cancel-b') = :b_before_13 - 1
  then 1 else 0 end as assert_partial_then_full_cancel_reconstructs_export;
 
 -- 주문 14: A 1개 부분 취소(출고지시 전) → 출고지시(A 1·B 1) → 전액 취소. 출고지시 전 부분 취소는 파일에 없었으므로 A 1·B 1만 본다.

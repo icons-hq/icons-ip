@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { requireAdminActionAccess } from '@/lib/admin/action-access.server';
 import { ADMIN_ORDER_READ_ACCESS_DENIED, ADMIN_SALES_ACCESS_DENIED } from '@/lib/admin/vocabulary';
 import {
+  ORDER_PARTIAL_CANCELLATION_STOCK_KEPT,
   orderPartialCancellationErrorMessage,
   orderPartialCancellationReconcileMessage,
   orderPartialCancellationResolutionMessage,
@@ -140,11 +141,11 @@ export async function startOrderPartialCancellationAction(input: StartOrderParti
   if (started?.state === 'completed') {
     // 환불 0원(전액 할인 상품만 고름) — 결제사·송금 없이 DB가 바로 적용했다.
     refresh(orderId);
-    return { ok: true, value: { state: 'completed', message: '부분 취소를 적용했습니다. 환불할 금액이 0원이라 결제사를 부르지 않았습니다. 재고를 되돌리고 배송 건에서 그 상품을 뺐으며 구매자에게 알렸습니다.' } };
+    return { ok: true, value: { state: 'completed', message: `부분 취소를 적용했습니다. 환불할 금액이 0원이라 결제사를 부르지 않았습니다. 배송 건에서 그 상품을 뺐고 구매자에게 알렸습니다. ${ORDER_PARTIAL_CANCELLATION_STOCK_KEPT}` } };
   }
   if (started?.provider === 'bank_transfer') {
     refresh(orderId);
-    return { ok: true, value: { state: 'awaiting_transfer', message: '부분 취소를 적용했습니다. 재고를 되돌리고 배송 건에서 그 상품을 뺐습니다. 환불은 송금 대기로 남았으니 계좌로 송금한 뒤 송금 완료를 기록해주세요.' } };
+    return { ok: true, value: { state: 'awaiting_transfer', message: `부분 취소를 적용했습니다. 배송 건에서 그 상품을 뺐습니다. ${ORDER_PARTIAL_CANCELLATION_STOCK_KEPT} 환불은 송금 대기로 남았으니 계좌로 송금한 뒤 송금 완료를 기록해주세요.` } };
   }
   return reconcile(orderId, partialCancellationId, auth.user.id);
 }
@@ -158,7 +159,7 @@ async function reconcile(orderId: string, partialCancellationId: string, actorId
   }
   refresh(orderId);
   if (result.ok) {
-    return { ok: true, value: { state: 'completed', message: '토스 부분 취소를 확인하고 적용했습니다. 재고를 되돌리고 배송 건에서 그 상품을 뺐으며 구매자에게 알렸습니다.' } };
+    return { ok: true, value: { state: 'completed', message: `토스 부분 취소를 확인하고 적용했습니다. 배송 건에서 그 상품을 뺐고 구매자에게 알렸습니다. ${ORDER_PARTIAL_CANCELLATION_STOCK_KEPT}` } };
   }
   if (result.code === 'partial_cancel_rejected') {
     return { ok: true, value: { state: 'rejected', message: orderPartialCancellationReconcileMessage(result.code) } };
@@ -215,7 +216,7 @@ export async function resolveOrderPartialCancellationAction(input: { orderId: un
   if (error) return { ok: false, error: orderPartialCancellationErrorMessage(error.message) };
   return { ok: true, value: evidence.resolution === 'not_moved'
     ? '결제사 잔액이 시작 때 그대로라 돈이 움직이지 않았습니다. 이 부분 취소를 진행하지 않음으로 닫았습니다. 주문·재고는 그대로입니다.'
-    : '결제사에서 이미 취소된 것을 확인하고 그 거래로 부분 취소를 적용했습니다. 재고를 되돌리고 배송 건에서 그 상품을 뺐으며 구매자에게 알렸습니다.' };
+    : `결제사에서 이미 취소된 것을 확인하고 그 거래로 부분 취소를 적용했습니다. 배송 건에서 그 상품을 뺐고 구매자에게 알렸습니다. ${ORDER_PARTIAL_CANCELLATION_STOCK_KEPT}` };
 }
 
 /**

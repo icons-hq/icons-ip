@@ -166,7 +166,7 @@ select pg_temp.pc_error(format('select public.service_complete_order_partial_can
 select pg_temp.pc_error(format('select public.service_complete_order_partial_cancellation(%L, 9500, %L, %L, null)', (pg_temp.pc_head(1)).id, 'TEST-PC-KEY-1', 'TEST-PC-TX-1'), 'operator_capability_required');
 select pg_temp.pc_assert(public.service_complete_order_partial_cancellation((pg_temp.pc_head(1)).id, 9500, 'TEST-PC-KEY-1', 'TEST-PC-TX-1', pg_temp.pc_id('user', 1)) = 'completed'
  and public.service_complete_order_partial_cancellation((pg_temp.pc_head(1)).id, 9500, 'TEST-PC-KEY-1', 'TEST-PC-TX-1', pg_temp.pc_id('user', 1)) = 'completed', 'complete_idempotent');
-select pg_temp.pc_assert(pg_temp.pc_stock('partial-cancel-a') = 11
+select pg_temp.pc_assert(pg_temp.pc_stock('partial-cancel-a') = 10
  and (select qty from public.order_shipment_items where order_item_id = pg_temp.pc_id('item-partial-cancel-a', 1)) = 1
  and private.order_item_active_qty(pg_temp.pc_id('item-partial-cancel-a', 1)) = 1
  and private.payment_partial_refunded_amount(pg_temp.pc_id('payment', 1)) = 9500
@@ -176,11 +176,12 @@ select pg_temp.pc_assert(pg_temp.pc_stock('partial-cancel-a') = 11
  and exists(select 1 from public.notifications where source_type = 'order_partial_cancellation' and source_id = (pg_temp.pc_head(1)).id::text
    and user_id = pg_temp.pc_id('user', 2) and body like '%TEST 품절 상품 A 1개%9,500원%')
  and exists(select 1 from public.audit_log where action = 'admin.order.partial_cancellation_applied' and diff->>'partialCancellationId' = (pg_temp.pc_head(1)).id::text)
- -- 부분 복원은 주문 전체 취소의 복원(order.option_stock_restored)과 다른 액션이다(재고 대조·불량 재고 방어선이 섞지 않는다).
- and exists(select 1 from public.audit_log where action = 'order.option_stock_partially_restored' and diff->>'partialCancellationId' = (pg_temp.pc_head(1)).id::text
-   and (diff->>'delta')::integer = 1 and diff->>'followedSuccessor' = 'false')
- and not exists(select 1 from public.audit_log where action = 'order.option_stock_restored' and diff ? 'partialCancellationId'),
- 'completed_restores_one_unit_and_keeps_payment_ledger');
+ -- 재고 부족 부분 취소는 판매 재고를 되돌리지 않는다(창고에 없는 수량 — ADR-0032 보완 2026-12-02). 되돌리지 않은 수량만 감사 기록에 남고,
+ -- 복원 감사(부분 복원·주문 전체 복원)는 남지 않는다(재고 대조·취소 뒤 출고 발견이 복원으로 세지 않는다).
+ and exists(select 1 from public.audit_log where action = 'order.option_stock_stockout_not_restored' and diff->>'partialCancellationId' = (pg_temp.pc_head(1)).id::text
+   and (diff->>'qty')::integer = 1 and diff->>'goodId' = 'partial-cancel-a' and diff->>'orderItemId' = pg_temp.pc_id('item-partial-cancel-a', 1)::text)
+ and not exists(select 1 from public.audit_log where action in ('order.option_stock_partially_restored', 'order.option_stock_restored') and diff ? 'partialCancellationId'),
+ 'completed_keeps_stock_and_payment_ledger');
 select pg_temp.pc_assert(private.order_cancel_eligible(pg_temp.pc_id('order', 1)) is not distinct from private.order_cancel_eligible_before_digital(pg_temp.pc_id('order', 1)),
  'after_completion_cancel_eligibility_restored');
 set local role authenticated;
@@ -207,7 +208,7 @@ select pg_temp.pc_assert(not exists(select 1 from public.order_shipment_items wh
  and (select status = 'canceled' from public.order_shipments where id = pg_temp.pc_id('shipment-2', 1))
  and private.shipment_closed_by_partial_cancel(pg_temp.pc_id('shipment-2', 1))
  and (select status = 'confirmed' from public.orders where id = pg_temp.pc_id('order', 1))
- and pg_temp.pc_stock('partial-cancel-a') = 12 and pg_temp.pc_stock('partial-cancel-c') = 11
+ and pg_temp.pc_stock('partial-cancel-a') = 10 and pg_temp.pc_stock('partial-cancel-c') = 10
  and private.payment_partial_refunded_amount(pg_temp.pc_id('payment', 1)) = 27000
  and (select shipping_refund_amount = 3000 from private.order_partial_cancellations where id = (pg_temp.pc_head(2)).id), 'second_partial_closes_empty_shipment');
 set local role authenticated;
@@ -227,7 +228,7 @@ select public.complete_order_cancellation_request(:'remainder_request', array['T
 select pg_temp.pc_assert((select amount = 13000 and status = 'done' from public.refunds where payment_id = pg_temp.pc_id('payment', 1))
  and (select status = 'refunded' from public.payments where id = pg_temp.pc_id('payment', 1))
  and (select status = 'canceled' from public.orders where id = pg_temp.pc_id('order', 1))
- and pg_temp.pc_stock('partial-cancel-a') = 12 and pg_temp.pc_stock('partial-cancel-b') = 11 and pg_temp.pc_stock('partial-cancel-c') = 11,
+ and pg_temp.pc_stock('partial-cancel-a') = 10 and pg_temp.pc_stock('partial-cancel-b') = 11 and pg_temp.pc_stock('partial-cancel-c') = 10,
  'remainder_cancel_refunds_and_restores_only_what_is_left');
 -- PG 정산 대사: 부분 취소 거래키는 그 부분 취소 금액과 맞춘다.
 create function pg_temp.pc_settlement(tx text, amount text) returns jsonb language sql as $$
@@ -273,7 +274,7 @@ select pg_temp.pc_error($$select pg_temp.pc_start('a:1@3', 4, 9500)$$, 'partial_
 select pg_temp.pc_assert(pg_temp.pc_start('a:1@3', 4, 9500, account => '{"bankName":"TEST 합성은행","accountNumber":"000000001234","accountHolder":"TEST 구매자"}')
  @> '{"state": "awaiting_transfer", "provider": "bank_transfer", "refundAmount": 9500}', 'bank_transfer_applies_immediately');
 reset role;
-select pg_temp.pc_assert(pg_temp.pc_stock('partial-cancel-a') = 14
+select pg_temp.pc_assert(pg_temp.pc_stock('partial-cancel-a') = 10
  and (select qty from public.order_shipment_items where order_item_id = pg_temp.pc_id('item-partial-cancel-a', 3)) = 1
  and (select masked_account like 'TEST 합성은행 %1234' and account_number = '000000001234' and purge_after is null
    from private.order_partial_cancellation_refund_accounts where partial_cancellation_id = (pg_temp.pc_head(4)).id)
@@ -322,7 +323,7 @@ select pg_temp.pc_error($$select private.assert_order_dispatch_allowed(pg_temp.p
 select pg_temp.pc_assert(public.service_reject_order_partial_cancellation((pg_temp.pc_head(6)).id, 'provider_partial_cancel_unavailable', pg_temp.pc_id('user', 1)) = 'rejected', 'reject_returns_rejected');
 select pg_temp.pc_assert((select state = 'rejected' and applied_at is null and last_error_code = 'provider_partial_cancel_unavailable' from private.order_partial_cancellations where id = (pg_temp.pc_head(6)).id)
  and (select qty from public.order_shipment_items where order_item_id = pg_temp.pc_id('item-partial-cancel-a', 5)) = 2
- and private.payment_partial_refunded_amount(pg_temp.pc_id('payment', 5)) = 0 and pg_temp.pc_stock('partial-cancel-a') = 14
+ and private.payment_partial_refunded_amount(pg_temp.pc_id('payment', 5)) = 0 and pg_temp.pc_stock('partial-cancel-a') = 10
  and not exists(select 1 from public.notifications where source_id = (pg_temp.pc_head(6)).id::text), 'rejected_changes_nothing');
 select private.assert_order_dispatch_allowed(pg_temp.pc_id('order', 5));
 select pg_temp.pc_error(format('select public.service_complete_order_partial_cancellation(%L, 9500, %L, %L, %L)', (pg_temp.pc_head(6)).id, 'TEST-PC-KEY-5', 'TEST-PC-TX-6', pg_temp.pc_id('user', 1)), 'partial_cancel_not_processing');
@@ -746,7 +747,8 @@ select pg_temp.pc_assert((select state = 'rejected' and applied_at is null and r
  and not private.order_partial_cancel_in_flight(pg_temp.pc_id('order', 22))
  and exists(select 1 from public.audit_log where action = 'admin.order.partial_cancellation_resolved' and diff->>'resolution' = 'not_moved'
    and diff->>'partialCancellationId' = (pg_temp.pc_head(32)).id::text), 'not_moved_changes_nothing_but_closes');
--- 그 사이 C가 D로 재고 승계됐다(상품 통합). 수량 단위 복원이 막히므로 해소는 승계를 따라 지금의 실물 옵션(D)에 되돌린다.
+-- 그 사이 C가 D로 재고 승계됐다(상품 통합). 재고 부족 부분 취소는 판매 재고를 되돌리지 않으므로(ADR-0032 보완 2026-12-02) 승계와 상관없이
+-- 그대로 적용되고 C·D 재고가 그대로다(승계를 따라 되돌리는 재시도도 없다).
 insert into public.goods(id, ip_id, name, price, stock, stock_qty, origin_id)
  values ('partial-cancel-d', 'partial-cancel-ip', 'TEST 통합 대상 상품 D', 5000, 'ok', 10, pg_temp.pc_id('origin', 2));
 insert into private.goods_group_operations(operation_id, actor_id, session_id, command, request_hash)
@@ -756,16 +758,19 @@ insert into private.goods_stock_successors(source_variant_id, source_good_id, ta
 select pg_temp.pc_stock('partial-cancel-c') as c21_before, pg_temp.pc_stock('partial-cancel-d') as d21_before \gset
 set local role service_role;
 select pg_temp.pc_assert(public.service_resolve_order_partial_cancellation(:'h33', 'already_canceled', 'TEST 상점관리자에서 취소 거래 확인', 'TEST-PC-TX-33', 32000, pg_temp.pc_id('user', 1), pg_temp.pc_id('session', 1))
- @> '{"state": "completed", "followedSuccessor": true}', 'resolve_already_canceled_applies');
+ @> '{"state": "completed", "followedSuccessor": false}', 'resolve_already_canceled_applies');
 select pg_temp.pc_error(format('select public.service_resolve_order_partial_cancellation(%L, %L, %L, %L, 32000, %L, %L)', :'h33', 'already_canceled', 'TEST 다시 해소', 'TEST-PC-TX-33', pg_temp.pc_id('user', 1), pg_temp.pc_id('session', 1)), 'partial_cancel_not_needs_review');
 reset role;
 select pg_temp.pc_assert((select state = 'completed' and provider_transaction_key = 'TEST-PC-TX-33' and resolution = 'already_canceled'
    from private.order_partial_cancellations where id = (pg_temp.pc_head(33)).id)
- and pg_temp.pc_stock('partial-cancel-c') = :c21_before and pg_temp.pc_stock('partial-cancel-d') = :d21_before + 1
+ and pg_temp.pc_stock('partial-cancel-c') = :c21_before and pg_temp.pc_stock('partial-cancel-d') = :d21_before
  and (select status = 'canceled' from public.order_shipments where id = pg_temp.pc_id('shipment-2', 21))
  and private.payment_partial_refunded_amount(pg_temp.pc_id('payment', 21)) = 8000
- and exists(select 1 from public.audit_log where action = 'order.option_stock_partially_restored' and diff->>'partialCancellationId' = (pg_temp.pc_head(33)).id::text
-   and diff->>'followedSuccessor' = 'true' and diff->>'goodId' = 'partial-cancel-d'), 'already_canceled_follows_stock_successor');
+ and exists(select 1 from public.audit_log where action = 'order.option_stock_stockout_not_restored' and diff->>'partialCancellationId' = (pg_temp.pc_head(33)).id::text
+   and diff->>'goodId' = 'partial-cancel-c' and (diff->>'qty')::integer = 1)
+ and not exists(select 1 from public.audit_log where action = 'order.option_stock_partially_restored' and diff->>'partialCancellationId' = (pg_temp.pc_head(33)).id::text)
+ and exists(select 1 from public.audit_log where action = 'admin.order.partial_cancellation_resolved' and diff->>'partialCancellationId' = (pg_temp.pc_head(33)).id::text
+   and diff->>'followedSuccessor' = 'false'), 'already_canceled_applies_without_restock_after_succession');
 -- 사용자 화면 문맥(sales.read)은 기록을 읽고 해소를 보인다.
 set local role authenticated;
 select pg_temp.pc_auth();
