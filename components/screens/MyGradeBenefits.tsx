@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { MypageShell } from '@/components/wc/MypageShell';
 import { LOYALTY_GRADES, LOYALTY_WINDOW_DAYS, loyaltyGradeLabel, type LoyaltyGrade } from '@/lib/loyalty';
 import {
+  gradeBenefitCadencesInUse,
   gradeBenefitCountLines,
   gradeBenefitCouponCopy,
   gradeBenefitMonthlyNote,
@@ -108,6 +109,10 @@ export function MyGradeBenefits({
   const at = now ?? new Date();
   const rows = gradeRows(standing, benefits);
   const nothing = !standing && !benefits;
+  /* 지급 안내·쿠폰함 버튼은 지금 운영하는 지급 방식만 말한다 — 등급 혜택 쿠폰이 없으면 쿠폰을 약속하지 않는다. */
+  const cadences = gradeBenefitCadencesInUse(benefits);
+  const anyCoupon = cadences.upgrade || cadences.monthly;
+  const creditNote = hasGradeCreditRates(benefits);
 
   return (
     <MypageShell active={hrefFor('gradeBenefits')}>
@@ -118,8 +123,9 @@ export function MyGradeBenefits({
       <div className="wc-grade-benefits__notice">
         <EyeGlyph />
         <div>
-          <p>승급 지급 쿠폰은 등급이 오를 때 새로 오른 등급까지 한 번 자동으로 지급돼요.</p>
-          <p>매월 지급 쿠폰은 등급에 오른 뒤 돌아오는 매월 1일부터, 그날 다시 확인한 등급을 기준으로 한 장씩 지급돼요. 받은 쿠폰은 쿠폰함에서 바로 확인할 수 있어요.</p>
+          {cadences.upgrade ? <p>승급 지급 쿠폰은 등급이 오를 때 새로 오른 등급까지 한 번 자동으로 지급돼요.</p> : null}
+          {cadences.monthly ? <p>매월 지급 쿠폰은 등급에 오른 뒤 돌아오는 매월 1일부터, 그날 다시 확인한 등급을 기준으로 한 장씩 지급돼요.</p> : null}
+          {anyCoupon ? <p>받은 쿠폰은 쿠폰함에서 바로 확인할 수 있어요.</p> : null}
           <p>등급은 최근 {LOYALTY_WINDOW_DAYS}일 동안 결제가 완료된 주문을 기준으로 결제 완료·취소 때 다시 계산돼요.</p>
         </div>
       </div>
@@ -163,9 +169,11 @@ export function MyGradeBenefits({
         </table>
       )}
 
-      <div className="wc-grade-benefits__cta">
-        <Link className="wc-btn primary" href="/my/coupons">등급 혜택 쿠폰 확인</Link>
-      </div>
+      {anyCoupon ? (
+        <div className="wc-grade-benefits__cta">
+          <Link className="wc-btn primary" href="/my/coupons">등급 혜택 쿠폰 확인</Link>
+        </div>
+      ) : null}
 
       <div className="wc-grade-benefits__guide">
         <p className="wc-grade-benefits__guide-title">등급 산정 기준</p>
@@ -173,13 +181,18 @@ export function MyGradeBenefits({
           <li>최근 {LOYALTY_WINDOW_DAYS}일 동안 결제가 완료된 주문의 결제 금액 합계 또는 상품 주문 항목 수가 등급 기준에 닿으면 올라가요.</li>
           <li>취소된 주문은 빼고 계산하며, 결제가 완료되거나 주문이 취소될 때 등급을 다시 계산해요.</li>
         </ul>
-        <p className="wc-grade-benefits__guide-title">혜택 지급</p>
-        <ul>
-          <li>승급할 때 지급하는 쿠폰은 쿠폰마다 한 번만 지급되고, 이미 받은 쿠폰은 다시 지급되지 않아요.</li>
-          <li>매월 지급 쿠폰은 매월 1일 0시(한국 시간)에 최근 {LOYALTY_WINDOW_DAYS}일 실적으로 등급을 다시 확인한 뒤, 그 등급까지의 쿠폰을 한 장씩 지급하고 알림으로 알려 드려요. 지난달에 받지 못한 몫을 나중에 몰아서 드리지는 않아요.</li>
-          {/* 표가 적립률 줄을 그릴 때만 — 등급 적립이 꺼져 있으면 없는 혜택을 약속하지 않는다. */}
-          {hasGradeCreditRates(benefits) ? <li>등급 적립금은 기본 적립금 정책의 주문당·보유 한도 안에서 쌓여요.</li> : null}
-        </ul>
+        {/* 운영하는 지급 방식·적립률이 하나도 없으면 '혜택 지급' 안내 자체를 그리지 않는다. */}
+        {anyCoupon || creditNote ? (
+          <>
+            <p className="wc-grade-benefits__guide-title">혜택 지급</p>
+            <ul>
+              {cadences.upgrade ? <li>승급할 때 지급하는 쿠폰은 쿠폰마다 한 번만 지급되고, 이미 받은 쿠폰은 다시 지급되지 않아요.</li> : null}
+              {cadences.monthly ? <li>매월 지급 쿠폰은 매월 1일 0시(한국 시간)에 최근 {LOYALTY_WINDOW_DAYS}일 실적으로 등급을 다시 확인한 뒤, 그 등급까지의 쿠폰을 한 장씩 지급하고 알림으로 알려 드려요. 지난달에 받지 못한 몫을 나중에 몰아서 드리지는 않아요.</li> : null}
+              {/* 표가 적립률 줄을 그릴 때만 — 등급 적립이 꺼져 있으면 없는 혜택을 약속하지 않는다. */}
+              {creditNote ? <li>등급 적립금은 기본 적립금 정책의 주문당·보유 한도 안에서 쌓여요.</li> : null}
+            </ul>
+          </>
+        ) : null}
         <p className="wc-grade-benefits__guide-title">유의사항</p>
         <ul>
           <li>등급 기준과 혜택은 스토어 운영 정책에 따라 바뀔 수 있어요. 바뀐 기준은 다음 등급 계산부터 적용돼요.</li>

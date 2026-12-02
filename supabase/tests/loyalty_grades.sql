@@ -216,6 +216,15 @@ select 1 / case when exists (
     and dedupe_key = 'loyalty:upgrade:00000000-0000-4000-8000-000000000721:silver'
 ) then 1 else 0 end as assert_grade_upgrade_notification;
 
+-- 쿠폰을 실제로 넣었을 때만 알림이 쿠폰함을 말한다(2026-12-02 — 쿠폰 0장인데 쿠폰함 안내가 나갔다).
+select 1 / case when (
+  select body = 'SILVER 등급이 되었어요. 등급 혜택 쿠폰은 쿠폰함에서 확인할 수 있어요.'
+    and link_path = '/my/coupons'
+  from public.notifications
+  where user_id = '00000000-0000-4000-8000-000000000721'
+    and dedupe_key = 'loyalty:upgrade:00000000-0000-4000-8000-000000000721:silver'
+) then 1 else 0 end as assert_granted_upgrade_points_to_coupon_box;
+
 -- 재산정은 멱등이다 — 같은 상태 재실행이 이벤트·쿠폰을 늘리지 않는다.
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000722', true);
 set local role authenticated;
@@ -332,6 +341,8 @@ select 1 / case when exists (
   where user_id = '00000000-0000-4000-8000-000000000723'
     and type = 'loyalty_grade_upgraded'
     and dedupe_key = 'loyalty:upgrade:00000000-0000-4000-8000-000000000723:gold'
+    and body = 'GOLD 등급이 되었어요. 등급 혜택 쿠폰은 쿠폰함에서 확인할 수 있어요.'
+    and link_path = '/my/coupons'
 ) then 1 else 0 end as assert_manual_upgrade_notifies;
 
 -- 창 안의 수동 보정은 재산정의 하한이다 — 다음 온라인 주문 한 건이 오프라인
@@ -415,6 +426,11 @@ select 1 / case when (
 alter table public.loyalty_grade_events
   drop constraint loyalty_grade_events_poison;
 
+-- 강등 전에 첫 승급 알림을 읽어 둔다 — 재승급이 알림을 다시 띄우는지 본다.
+update public.notifications set read_at = now()
+where user_id = '00000000-0000-4000-8000-000000000721'
+  and dedupe_key = 'loyalty:upgrade:00000000-0000-4000-8000-000000000721:silver';
+
 -- 어드민 수동 재산정이 놓친 승급을 따라잡는다(분쟁·복구 경로).
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000722', true);
 set local role authenticated;
@@ -423,5 +439,37 @@ reset role;
 
 select 1 / case when :'caught_up_grade' = 'silver' then 1 else 0 end
   as assert_admin_recalculation_catches_up;
+
+-- 재승급은 이미 받은 승급 쿠폰을 다시 주지 않는다(0장) — 같은 알림을 다시 띄우되
+-- 쿠폰함 대신 회원 등급 혜택으로 안내한다.
+select 1 / case when (
+  select count(*) from public.user_coupons
+  where user_id = '00000000-0000-4000-8000-000000000721' and coupon_code = 'GRADE-SILVER'
+) = 1 then 1 else 0 end as assert_reupgrade_grants_nothing_new;
+
+select 1 / case when (
+  select body = 'SILVER 등급이 되었어요. 등급 기준은 회원 등급 혜택에서 확인할 수 있어요.'
+    and link_path = '/my/grade-benefits'
+    and read_at is null
+  from public.notifications
+  where user_id = '00000000-0000-4000-8000-000000000721'
+    and dedupe_key = 'loyalty:upgrade:00000000-0000-4000-8000-000000000721:silver'
+) then 1 else 0 end as assert_ungranted_upgrade_points_to_grade_benefits;
+
+select 1 / case when (
+  select count(*) from public.notifications
+  where user_id = '00000000-0000-4000-8000-000000000721'
+    and type = 'loyalty_grade_upgraded'
+) = 1 then 1 else 0 end as assert_reupgrade_reuses_notification;
+
+-- 승급 지급은 새로 넣은 장수를 돌려준다(알림 문구의 근거).
+select 1 / case when pg_get_function_result(
+  'private.grant_grade_benefit_coupons(uuid, public.loyalty_grade, public.loyalty_grade)'::regprocedure
+) = 'integer' then 1 else 0 end as assert_grant_returns_issued_count;
+
+select 1 / case when not has_function_privilege('authenticated', 'private.grant_grade_benefit_coupons(uuid, public.loyalty_grade, public.loyalty_grade)', 'execute')
+  and not has_function_privilege('anon', 'private.grant_grade_benefit_coupons(uuid, public.loyalty_grade, public.loyalty_grade)', 'execute')
+  and not has_function_privilege('service_role', 'private.grant_grade_benefit_coupons(uuid, public.loyalty_grade, public.loyalty_grade)', 'execute')
+then 1 else 0 end as assert_grant_stays_sealed;
 
 rollback;
