@@ -6,7 +6,8 @@
 
 ## 접근과 회수
 
-- 2026-12-01부터 기본값은 `AOUAD_POPUP_ENABLED=true`, `AOUAD_POPUP_PUBLIC=false`다(오픈 전 총점검 T1-F15 — 권리 확인 전 공개 중단). `platform.manage` 운영자만 `/ip`의 카드를 보고 `/ip/aouad`에 직접 들어가며, 전용 에셋 GET·HEAD·Range도 사용할 수 있다. 비로그인·일반 회원은 볼 수 없다. Next.js의 스트리밍 응답은 HTTP 200일 수 있으므로 페이지 검증 때 상태 코드만 보지 않고 시연 본문·noindex를 함께 확인한다.
+- 2026-12-01부터 기본값은 `AOUAD_POPUP_ENABLED=true`, `AOUAD_POPUP_PUBLIC=false`다(오픈 전 총점검 T1-F15 — 권리 확인 전 공개 중단). `platform.manage` 운영자(통합·주매니저)만 `/ip`와 GNB **POP-UP**(`/popups`) 제목 아래의 카드를 보고 `/ip/aouad`·`/games/hyosan-memories`에 들어가며, 전용 에셋 GET·HEAD·Range도 사용할 수 있다. 비로그인·일반 회원은 볼 수 없다 — 두 페이지 모두 404이고, 404의 탭 제목에도 캠페인·게임 이름이 실리지 않는다. Next.js의 스트리밍 응답은 HTTP 200일 수 있으므로 페이지 검증 때 상태 코드만 보지 않고 시연 본문·noindex와 본문의 `NEXT_HTTP_ERROR_FALLBACK;404`를 함께 확인한다.
+- 2026-12-03 관리자 진입점: `/ip` 디렉토리는 GNB에 없어 운영자도 주소를 직접 쳐야 들어갈 수 있었다. 운영자가 GNB의 POP-UP을 누르면 진행 중 팝업 목록(또는 빈 상태) 위에 같은 시연 카드가 보인다. 카드 마크업은 운영 권한 readback이 참일 때만 생기므로 서버 HTML·공유 캐시에는 없다.
 - 서버 페이지·에셋의 공통 게이트는 `lib/aouad-popup.server.ts`의 `canViewAouadPopup()`이다. 공개 모드에서는 인증 전에 통과하고, `AOUAD_POPUP_PUBLIC=false`인 비공개 모드에서만 `getCurrentAdminAuthState()`로 정지되지 않은 계정의 현재 `platform.manage` 권한을 확인한다. `profiles.role`의 staff/admin은 이 권한을 대신하지 않는다([ADR-0020](../adr/0020-store-manager-capabilities.md)). 디렉토리 카드는 같은 능력의 `has_operator_capability('platform.manage')` readback으로 노출하며 서버 검사를 대신하지 않는다.
 - 공개 전환은 `lib/aouad-popup.ts`의 `AOUAD_POPUP_PUBLIC`을, 전체 회수는 `AOUAD_POPUP_ENABLED`를 변경한 뒤 같은 검증·배포 경로로 반영한다. 현재 공개 상태는 환경 변수로 우회하지 않으며, `AOUAD_POPUP_PUBLIC=false`로 되돌릴 때는 아래 비공개 접근 검증을 다시 적용한다.
 - 2026-09-10 PM이 현재 시연 스틸의 Netflix 검토용 공유에 대한 사용을 승인했다. 공개 모드는 페이지뿐 아니라 현재 시연의 이미지·영상도 익명으로 열며, `noindex`·캐시 지시자는 접근 통제가 아니다. 원본 권리 기록과 이번 시연 사용 승인 범위는 [모듈 README](../../components/online-popup/aouad/README.md#시연과-운영의-경계)에 구분해 둔다.
@@ -40,7 +41,7 @@ macOS Safari의 기본 키보드 탐색에서는 버튼 이동에 `Option+Tab`·
 - `Accept-Encoding`에 따라 Brotli/gzip·identity를 선택하고 `Vary: Cookie, Accept-Encoding`·`private, max-age=0, must-revalidate, no-transform`·`noindex`로 응답한다. 약한 ETag는 선택한 identity/Brotli/gzip 표현의 manifest SHA이므로 다른 압축 표현의 ETag로 304를 반환하지 않는다. 두 라우트는 같은 CORP·X-Frame-Options·CSP 보안 헤더와 파일 제공 함수를 사용한다. 패키지에 보관한 엔진 JS의 Brotli 압축본은 1,412,926 bytes이며 모델도 미리 압축한다. 큰 파일은 메모리 응답으로 합치지 않고 스트리밍한다.
 - 원격 전송에는 [Vercel CDN 압축](https://vercel.com/docs/how-vercel-cdn-works/compression)이 추가로 관여한다. 2026-09-10 Preview에서는 Brotli 16개 응답의 전송 바이트가 사전 압축본과 달랐지만, 50개 identity/Brotli/gzip 응답을 각각 해제한 원본 크기·SHA는 모두 일치했다. 당시 실제 Brotli 전송량은 JS 1,642,992 bytes, 최대 학교 모델 11,196,289 bytes였으며 스트림이 끝까지 도착했다. 배포 검증은 실제 `Content-Encoding`·전송 크기·전송 SHA를 별도로 기록하고, 압축 해제 후 `package-manifest.json`의 원본 크기·SHA와 비교한다. 2026-09-28 Preview에서도 `no-transform`을 넣었으나 Brotli 재압축이 관찰됐다. 따라서 ETag는 `W/`를 붙인 약한 검증자로 제공하고, 바이트 동일성을 요구하는 If-Range 요청은 항상 전체 200 응답으로 처리한다. 일반 미디어 Range 요청은 206을 유지한다. 배포 시 실제 전송 SHA는 기록하되 압축 해제 후 원본 SHA로 콘텐츠를 대조하고, If-Range가 200으로 돌아가 부분 캐시와 합쳐지지 않는지 확인한다.
 - Next 출력 추적은 기존 팝업 미디어 함수와 게임 패키지 함수를 분리한다. includes/excludes 모두 실제 동적 route의 대괄호를 escape한 키를 사용한다. Next matcher의 `contains: true`에서는 부모 경로의 단순 `*`가 게임 경로에도 적용되므로 이를 넓히지 않는다. `public/` 복사나 `/api/dev/hyosan-3d/` 공개로 대체하지 않는다.
-- `/games/hyosan-memories`·카드·리워드·계정별 진행·DB 권한은 이번 통합의 대상이 아니다. 이 게임은 브라우저 저장으로만 동작한다.
+- `/games/hyosan-memories`·카드·리워드·계정별 진행·DB 권한은 이번 통합의 대상이 아니다. 이 게임은 브라우저 저장으로만 동작한다. 단 `/games/hyosan-memories` 경로 자체는 2026-12-03부터 같은 `canViewAouadPopup()`을 먼저 확인한다 — 비공개 동안 운영자가 아니면 로그인 안내 없이 404이고, 공개로 돌리면 전처럼 로그인한 회원에게 열린다.
 
 ### 저장과 재시도
 
