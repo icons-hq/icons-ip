@@ -13,7 +13,7 @@ const ENV = {
 };
 const CONFIG: KakaoAlimtalkConfig = {
   appKey: 'AppKey1234abcd', secretKey: 'Secret12', senderKey: SENDER_KEY,
-  templateCodes: { order_confirmation: 'XSQ_ORDER_PAID', order_shipped: 'XSQ_ORDER_SHIPPED' },
+  templateCodes: { order_confirmation: 'XSQ_ORDER_PAID', order_shipped: 'XSQ_ORDER_SHIPPED', signup_completed: null },
 };
 const MESSAGE = {
   templateCode: 'XSQ_ORDER_PAID',
@@ -42,7 +42,7 @@ describe('kakaoAlimtalkConfig', () => {
 
   it('템플릿 코드는 안내마다 따로 켜고, 모양이 틀린 코드나 코드가 하나도 없으면 전체를 닫는다', () => {
     expect(kakaoAlimtalkConfig({ ...ENV, NHN_ALIMTALK_TEMPLATE_ORDER_SHIPPED: ' ' })?.templateCodes)
-      .toEqual({ order_confirmation: 'XSQ_ORDER_PAID', order_shipped: null });
+      .toEqual({ order_confirmation: 'XSQ_ORDER_PAID', order_shipped: null, signup_completed: null });
     expect(kakaoAlimtalkConfig({ ...ENV, NHN_ALIMTALK_TEMPLATE_ORDER_SHIPPED: 'X'.repeat(21) })).toBeNull();
     expect(kakaoAlimtalkConfig({ ...ENV, NHN_ALIMTALK_TEMPLATE_ORDER_CONFIRMATION: '', NHN_ALIMTALK_TEMPLATE_ORDER_SHIPPED: '' })).toBeNull();
   });
@@ -53,6 +53,17 @@ describe('kakaoAlimtalkConfig', () => {
     expect(kakaoAlimtalkConfig({ ...ENV, VERCEL_ENV: 'production' }, new Date(effectiveStart.getTime() - 1000))).toBeNull();
     expect(kakaoAlimtalkConfig({ ...ENV, VERCEL_ENV: 'production' }, effectiveStart)).toEqual(CONFIG);
     expect(kakaoAlimtalkConfig({ ...ENV, VERCEL_ENV: 'preview' })).toEqual(CONFIG);
+  });
+
+  it('시행일 자정부터 가입 및 후속 안내를 열고, 그 전에는 기존 주문 안내를 유지한다', () => {
+    const signup = { ...ENV, NHN_ALIMTALK_TEMPLATE_SIGNUP_COMPLETE: 'XSQ_SIGNUP_COMPLETE' };
+    const production = { ...signup, VERCEL_ENV: 'production', NHN_ALIMTALK_ORDER_UPDATE_CODES: 'XSQ_REFUND_DONE' };
+    expect(kakaoAlimtalkConfig(production, new Date('2026-12-10T14:59:59Z'))?.templateCodes).toEqual(CONFIG.templateCodes);
+    expect(kakaoAlimtalkConfig(production, new Date('2026-12-10T15:00:00Z'))?.templateCodes).toMatchObject({
+      signup_completed: 'XSQ_SIGNUP_COMPLETE', refund_completed: 'XSQ_REFUND_DONE',
+    });
+    expect(kakaoAlimtalkConfig({ ...signup, VERCEL_ENV: 'preview' })?.templateCodes.signup_completed).toBe('XSQ_SIGNUP_COMPLETE');
+    expect(kakaoAlimtalkConfig({ ...ENV, NHN_ALIMTALK_TEMPLATE_SIGNUP_COMPLETE: '?' })?.templateCodes).toEqual(CONFIG.templateCodes);
   });
 });
 

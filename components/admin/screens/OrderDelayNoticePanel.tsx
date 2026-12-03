@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { statusTone } from '@/lib/admin/status-tone';
 import { OPERATIONS_SWITCHES_PATH } from '@/lib/admin/operations-switches';
 import { useRef, useState, useTransition, type FormEvent } from 'react';
+import { kstDay } from '@/lib/admin/kst';
 import {
   listOrderDelayNoticesAction,
   prepareOrderDelayNoticeAction,
@@ -35,6 +36,7 @@ export function OrderDelayNoticePanel({ shipmentIds, onClose }: { shipmentIds: s
   const [body, setBody] = useState('');
   const [knownDate, setKnownDate] = useState(false);
   const [date, setDate] = useState('');
+  const [nextUpdateDate, setNextUpdateDate] = useState('');
   const [receipt, setReceipt] = useState<OrderDelayNoticeActionResult>({});
   const [attemptId, setAttemptId] = useState<string | null>(null);
   const [history, setHistory] = useState<OrderDelayNoticeSummary[] | null>(null);
@@ -66,7 +68,10 @@ export function OrderDelayNoticePanel({ shipmentIds, onClose }: { shipmentIds: s
     requestId.current ??= crypto.randomUUID();
     const id = requestId.current;
     setAttemptId(id);
-    perform(() => prepareOrderDelayNoticeAction({ requestId: id, shipmentIds, title, body, expectedShipDate: knownDate ? date : null }));
+    perform(() => prepareOrderDelayNoticeAction({
+      requestId: id, shipmentIds, title, body, expectedShipDate: knownDate ? date : null,
+      nextUpdateDate: knownDate ? null : nextUpdateDate || null,
+    }));
   }
   function openHistory(item: HistoryItem) {
     if (item.kind !== 'preorder_schedule') {
@@ -112,9 +117,9 @@ export function OrderDelayNoticePanel({ shipmentIds, onClose }: { shipmentIds: s
           닫기
         </Button>
       </div>
-      <p>선택한 배송 건을 주문별로 묶어 실제 구매자에게 앱 알림과 이메일을 각각 1건 보냅니다. 같은 구매자의 여러 주문은 주문별로 안내합니다.</p>
+      <p>구매자에게 앱 알림과 이메일을 주문당 한 건씩 보냅니다. 알림톡을 사용하면 배송 건마다 해당 상품과 일정을 따로 안내합니다.</p>
       <p className="text-muted-foreground">
-        내부 지연 메모는 포함하지 않습니다. 고객에게 전달할 내용을 직접 입력하고 발송 예정일은 확정된 경우에만 선택해주세요.
+        앱 알림과 이메일에 담을 내용을 입력해 주세요. 알림톡에는 정해진 문구와 선택한 날짜가 들어갑니다. 내부 메모는 운영자만 볼 수 있습니다.
       </p>
       {!notice && shipmentIds.length > 0 ? (
         <form onSubmit={prepare} className="flex w-full flex-col items-start gap-3">
@@ -192,7 +197,14 @@ export function OrderDelayNoticePanel({ shipmentIds, onClose }: { shipmentIds: s
                   }}
                 />
               </label>
-            ) : null}
+            ) : (
+              <label className={FIELD}>
+                <span>알림톡 다음 안내일</span>
+                <Input className="w-44" type="date" name="nextUpdateDate" value={nextUpdateDate} min={kstDay(new Date())}
+                  onChange={event => { change(); setNextUpdateDate(event.target.value); }} />
+                <small className="text-xs font-normal text-muted-foreground">출고일이 미정인 알림톡에는 고객에게 다시 안내할 날짜가 필요합니다.</small>
+              </label>
+            )}
           </fieldset>
           <Button type="submit" disabled={pending || !body.trim()}>
             대상·고객 문구 미리보기
@@ -205,6 +217,7 @@ export function OrderDelayNoticePanel({ shipmentIds, onClose }: { shipmentIds: s
             <strong className="font-medium">{notice.requestedAt ? '발송 요청 결과' : '발송 전 미리보기'}</strong> · 주문{' '}
             {new Set(notice.targets.map((target) => target.orderId)).size}건 · 수신자 {notice.targets.length}명 ·{' '}
             {notice.expectedShipDate ? `발송 예정일 ${notice.expectedShipDate} 확정` : '발송 예정일 확인 중'}
+            {notice.nextUpdateDate && ` · 다음 안내일 ${notice.nextUpdateDate}`}
           </p>
           {/* 내부 번호는 보이지 않는다(화면 규칙 8). 어느 안내인지는 시각으로 구분한다. */}
           <p className="text-xs text-muted-foreground tabular-nums">

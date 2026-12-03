@@ -22,6 +22,7 @@ export interface OrderDelayNotice {
   title: string;
   customerBody: string;
   expectedShipDate: string | null;
+  nextUpdateDate?: string | null;
   createdAt: string;
   expiresAt: string;
   requestedAt: string | null;
@@ -46,6 +47,7 @@ export interface PrepareOrderDelayNotice {
   title: string;
   body: string;
   expectedShipDate: string | null;
+  nextUpdateDate?: string | null;
 }
 export interface OrderDelayNoticeActionResult {
   notice?: OrderDelayNotice;
@@ -93,6 +95,7 @@ export function parseOrderDelayNotice(value: unknown): OrderDelayNotice | null {
     typeof value.title !== 'string' ||
     typeof value.customerBody !== 'string' ||
     !optionalString(value.expectedShipDate) ||
+    (value.nextUpdateDate !== undefined && !optionalString(value.nextUpdateDate)) ||
     typeof value.createdAt !== 'string' ||
     typeof value.expiresAt !== 'string' ||
     !optionalString(value.requestedAt) ||
@@ -133,6 +136,7 @@ export function parseOrderDelayNotice(value: unknown): OrderDelayNotice | null {
 
 export function orderDelayNoticeError(code: string): string {
   const errors: Record<string, string> = {
+    invalid_delay_notice_followup: '발송 예정일이 확인 중이면 다음 안내일을 오늘 이후 날짜로 입력해주세요.',
     delay_notice_stale: '미리보기 이후 주문·배송·구매자 또는 지연 정보가 바뀌었습니다. 목록에서 다시 선택해 새 미리보기를 만들어주세요.',
     delay_notice_ineligible: '지금 지연 중이고 아직 발송하지 않은 배송 건만 선택할 수 있습니다. 취소·반품·교환 요청이 열린 주문인지도 확인해주세요.',
     delay_notice_expired: '미리보기 유효 시간이 지났습니다. 새 미리보기를 만들어주세요.',
