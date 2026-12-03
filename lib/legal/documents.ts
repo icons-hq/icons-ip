@@ -1,5 +1,6 @@
 import { kstDay } from '../admin/kst';
 import { applyMemberSelfWithdrawalRevision } from './member-self-withdrawal-legal';
+import { applyStoreAnalyticsPrivacyRevision } from './store-analytics-privacy';
 import { CHINA_SMS_PRIVACY_EFFECTIVE_DATE } from '../auth/contact-channels';
 import { OVERSEAS_PRIVACY_EFFECTIVE_DATE } from '../identity/overseas-adult';
 import { BUSINESS_INFO, businessContactWords, type BusinessInfo } from './business-info';
@@ -886,8 +887,11 @@ function legalDocumentBeforeSelfWithdrawal(slug: string, businessInfo?: Business
     olderVersions: [{ effectiveDate: base.effectiveDate, articles: base.articles }] };
 }
 
-/* 고객 직접 탈퇴(ADR-0054) 개정은 앞선 방침 개정 사슬 위에 얹는다(lib/legal/member-self-withdrawal-legal.ts). */
+/* 고객 직접 탈퇴(ADR-0054) 개정은 앞선 방침 개정 사슬 위에 얹고(lib/legal/member-self-withdrawal-legal.ts),
+ * 방문 통계(선택) 개정은 그 위에 얹는다(lib/legal/store-analytics-privacy.ts). */
 export function getLegalDocument(slug: string, businessInfo?: BusinessInfo, now = new Date()): LegalDocument | null {
   const document = legalDocumentBeforeSelfWithdrawal(slug, businessInfo, now);
-  return document ? applyMemberSelfWithdrawalRevision(document, slug, kstDay(now)) : null;
+  if (!document) return null;
+  const today = kstDay(now);
+  return applyStoreAnalyticsPrivacyRevision(applyMemberSelfWithdrawalRevision(document, slug, today), slug, today);
 }
