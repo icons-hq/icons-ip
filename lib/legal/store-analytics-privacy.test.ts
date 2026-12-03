@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getLegalDocument } from './documents';
+import { getLegalDocument, type LegalArticle } from './documents';
 import { getPublishedLegalDocument } from './expanded-alimtalk-privacy';
 import { MEMBER_SELF_WITHDRAWAL_LEGAL_EFFECTIVE_DATE } from './member-self-withdrawal-legal';
 import { applyStoreAnalyticsPrivacyRevision, STORE_ANALYTICS_PRIVACY_ANCHOR, STORE_ANALYTICS_PRIVACY_EFFECTIVE_DATE } from './store-analytics-privacy';
@@ -9,7 +9,7 @@ const BEFORE = new Date('2026-12-02T03:00:00Z');
 const ON = new Date('2026-12-03T03:00:00Z');
 const ALIMTALK_ON = new Date('2026-12-11T03:00:00Z');
 
-const article = (articles: { heading: string }[], prefix: string) => articles.find((a) => a.heading.startsWith(prefix));
+const article = (articles: LegalArticle[], prefix: string) => articles.find((a) => a.heading.startsWith(prefix));
 
 describe('방문 통계(선택) 방침 개정', () => {
   it('시행일부터 수집 항목·목적·제2조의3·보유기간·쿠키를 밝히고 직전 판을 이전 판으로 남긴다', () => {
