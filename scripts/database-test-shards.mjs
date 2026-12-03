@@ -345,6 +345,8 @@ const storefront = [
   sql('virtual_account_refund_followups'),
   sql('virtual_account_refund_account_notice'),
   sql('virtual_account_partial_cancel'),
+  // 결제사 밖 환불로 취소 완료(ADR-0055): 한국 계좌가 없는 가상계좌 취소를 알리페이 등으로 돌려준 뒤 기록 — 대상·신원·토스 조회값 대조·재생.
+  sql('claim_outside_provider_refund'),
   // 가상계좌 입금 오류 되돌림 자동 처리: 감지·재입금 해제·자동 재확인·기한 뒤 반납 취소(환불 없음)·발송 주문 확인 필요·취소 요청 경로.
   sql('toss_virtual_account_deposit_reversal'),
   // 운영 알림 요약 메일: 새 문의·답변 지연·시스템 장애를 한 통으로(커서·지연 1회·범주·전용 dispatcher gate).

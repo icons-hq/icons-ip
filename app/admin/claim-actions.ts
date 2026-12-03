@@ -91,6 +91,7 @@ const DEFECTIVE_RECORD_FAILED = `불량 재고를 기록하지 못했습니다. 
 const DEFECTIVE_STOCK_RECORDED_NOTE = '판매 재고에는 넣지 않았습니다.';
 const EXCHANGE_STOCK_PLAN_FAILED = '회수품 재고 처리를 저장하지 못했습니다. 재고와 재출고는 그대로입니다. 최신 상태를 확인한 뒤 다시 시도해주세요.';
 const REFRESH_AND_RETRY = '화면을 새로고침한 뒤 다시 진행해주세요.';
+const OUTSIDE_PROVIDER_REFUND_RECORDED = '이 요청은 결제사 밖 환불(알리페이·위챗페이 등)로 이미 돌려주고 끝냈습니다. 결제사 취소나 계좌 송금을 더 하지 않습니다. 화면을 새로고침해 환불 기록을 확인해주세요.';
 /**
  * 폼이 보낸 환불 수단이 정해진 수단과 다를 때의 안내. 이미 환불 기록에 적힌 수단이 있으면 그 수단이 기준이고(첫 기록이 이긴다),
  * 없으면 결제가 정한다. 결제사 이름은 이름표에서 읽는다 — 나이스페이 결제에 '토스'라고 말하지 않는다.
@@ -850,10 +851,13 @@ export async function recordOrderClaimRefundAction(
     }
   }
 
-  const derivedMethod: OrderClaimRefundMethod | null = current.refund?.method
+  const recordedMethod = current.refund?.method ?? null;
+  /* 결제사 밖 환불(ADR-0055)로 이미 돌려준 요청이다 — 결제사 취소·계좌 송금을 더 하면 이중 환불이다. */
+  if (recordedMethod === 'outside_provider') return { error: OUTSIDE_PROVIDER_REFUND_RECORDED };
+  const derivedMethod: OrderClaimRefundMethod | null = recordedMethod
     ?? orderClaimRefundMethodForProvider(current.payment?.provider ?? null);
   if (derivedMethod && derivedMethod !== normalized.value.method) {
-    return { error: refundMethodMismatchMessage(current.payment?.provider ?? null, current.refund?.method ?? null) };
+    return { error: refundMethodMismatchMessage(current.payment?.provider ?? null, recordedMethod) };
   }
   const paymentProvider = current.payment?.provider ?? null;
   const cancelLabel = providerCancelsAutomatically(paymentProvider)

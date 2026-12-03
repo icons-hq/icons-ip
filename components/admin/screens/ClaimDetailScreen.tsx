@@ -30,6 +30,7 @@ import {
 } from '@/lib/orders';
 import {
   isOpenOrderClaimStage,
+  isOrderClaimRefundMethod,
   ORDER_CLAIM_REFUND_METHOD_LABELS,
   ORDER_CLAIM_TYPE_LABELS,
   orderClaimReferenceLabel,
@@ -42,6 +43,7 @@ import { ClaimTypeConversion } from '@/components/admin/ClaimTypeConversion';
 import { ClaimReasonChange } from '@/components/admin/ClaimReasonChange';
 import { ClaimActionPanel } from './ClaimActionPanel';
 import { VirtualAccountRefundAccountEntry } from '@/components/admin/VirtualAccountRefundAccountEntry';
+import { ClaimOutsideRefundEntry } from '@/components/admin/ClaimOutsideRefundEntry';
 import { ClaimPartialReturnPanel } from './ClaimPartialReturnPanel';
 import type { AdminClaimPartialReturn } from '@/lib/orders/partial-return';
 import type { ClaimDefectiveStock } from '@/lib/admin/defective-stock';
@@ -73,6 +75,7 @@ const TIMELINE_LABELS: Record<string, string> = {
   'order.claim_withdrawn': '고객 요청 철회',
   'order.claim_refund_account_confirmed': '고객 환불계좌 등록',
   'admin.order.claim_refund_account_entered': '운영자 환불계좌 대신 입력',
+  'admin.order.claim_outside_refund_completed': '결제사 밖 환불로 취소 완료',
   /* 무통장 환불 칸의 버튼 이름과 같은 말이다(취소 확정 · 재고 복원 / 환불 접수 기록 / 송금 완료 기록 / 계좌번호 전체 보기). */
   'admin.order.bank_refund_confirm_cancellation': '무통장 취소 확정 · 재고 복원',
   'admin.order.bank_refund_file_transfer': '환불 접수 기록',
@@ -503,6 +506,10 @@ export function ClaimDetailScreen({
               </div> : null}
               {claim.stage === 'needs_review' ? <VirtualAccountRefundAccountEntry claimId={claim.id} claimType={claim.claimType}
                 lastErrorCode={claim.lastErrorCode} orderId={claim.orderId} {...(entryRefundAmount === null ? {} : { refundAmount: entryRefundAmount })} /> : null}
+              {/* 한국 계좌가 없는 고객(해외 거주)의 취소 — 알리페이·위챗페이 등으로 돌려준 뒤 기록한다(ADR-0055). */}
+              <ClaimOutsideRefundEntry claimId={claim.id} claimType={claim.claimType} heldFrom={claim.heldFrom ?? null} lastErrorCode={claim.lastErrorCode}
+                orderId={claim.orderId} orderReference={order ? orderReferenceLabel(order.id, order.orderNumber) : null} refundAmount={entryRefundAmount}
+                requestedAt={claim.requestedAt} stage={claim.stage} />
               {detail.sellerIntake ? <SellerClaimIntakeEvidence carriers={carriers} intake={detail.sellerIntake} /> : null}
               {/* 하자 확인 결과·배송비 청구처럼 고객에게 알리거나 물을 일이 생기면 여기서 1:1 문의로 보낸다(2026-12-02 MD 요청). */}
               {actorId && claim.claimType !== 'cancel' ? <ClaimCustomerInquiry claimId={claim.id} /> : null}
@@ -568,7 +575,8 @@ export function ClaimDetailScreen({
                 reshipmentStarted={claim.reshippedAt !== null || (claim.reshipments ?? []).length > 0}
                 orderId={claim.orderId}
                 paymentProvider={payment?.provider ?? null}
-                recordedRefundMethod={refund?.method ?? null}
+                /* 처리 칸은 고르는 수단(결제사 취소·계좌 송금)만 다룬다. 결제사 밖 환불은 끝난 요청의 기록이라 넘기지 않는다. */
+                recordedRefundMethod={isOrderClaimRefundMethod(refund?.method) ? refund.method : null}
                 /* 부분 반품(ADR-0047)은 주문 전체 환불 원장(refunds) 대신 부분 환불 원장의 살아 있는 줄이 접수·완료를 말한다. */
                 refundCompleted={partialLive ? partialLive.state === 'completed' : Boolean(refund?.completedAt)}
                 refundFiled={partialLive ? true : Boolean(refund?.filedAt)}
