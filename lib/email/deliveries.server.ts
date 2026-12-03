@@ -14,7 +14,8 @@ import {
  *
  * email_deliveries 테이블 자체는 모든 롤에서 revoke되어 있다. 조회는 staff 게이트가 붙은
  * admin_search_email_deliveries RPC로만 한다 — service role 세션에서 테이블을 직접
- * select하는 경로는 존재하지 않는다.
+ * select하는 경로는 존재하지 않는다. 발송 훅이 클레임을 못 받았을 때 필요한 상태 한 칸은
+ * service_email_delivery_status RPC가 돌려준다(transactional.server.ts deliver).
  *
  * 어드민 화면은 사용자 세션(authenticated)으로 부른다. staff 판정은 DB가 다시 한다. */
 

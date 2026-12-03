@@ -258,10 +258,12 @@ async function deliver(
   });
   if (claimError) throw new Error('order_email_claim_failed');
   if (claimed !== true) {
-    const { data, error } = await service.from('email_deliveries').select('status')
-      .eq('dedupe_key', input.dedupeKey).maybeSingle();
-    if (!error && data?.status === 'sent') return { status: 'skipped', reason: 'already_delivered' };
-    if (!error && data?.status === 'pending') return { status: 'skipped', reason: 'delivery_in_progress' };
+    /* email_deliveries 테이블은 service role에도 닫혀 있다. 상태 한 칸만 서비스 전용 RPC로 읽는다. */
+    const { data: status, error } = await service.rpc('service_email_delivery_status', {
+      target_dedupe_key: input.dedupeKey,
+    });
+    if (!error && status === 'sent') return { status: 'skipped', reason: 'already_delivered' };
+    if (!error && status === 'pending') return { status: 'skipped', reason: 'delivery_in_progress' };
     return { status: 'failed', error: 'delivery_outcome_unknown' };
   }
 
