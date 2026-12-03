@@ -27,6 +27,12 @@ export type OrderClaimStage = (typeof ORDER_CLAIM_STAGES)[number];
 
 export const ORDER_CLAIM_REFUND_METHODS = ['pg_cancel', 'bank_transfer'] as const;
 export type OrderClaimRefundMethod = (typeof ORDER_CLAIM_REFUND_METHODS)[number];
+/**
+ * 환불 기록(refunds.method)에 남을 수 있는 수단. 운영자가 고르는 수단(위) 밖에 결제사 밖 환불(ADR-0055 — 해외 구매자처럼 한국 계좌가 없어
+ * 토스 가상계좌 환불을 못 할 때 알리페이·위챗페이 등으로 돌려준 기록)이 더 있다. 기록 전용이라 환불 양식의 선택지가 아니다.
+ */
+export const ORDER_CLAIM_RECORDED_REFUND_METHODS = [...ORDER_CLAIM_REFUND_METHODS, 'outside_provider'] as const;
+export type OrderClaimRecordedRefundMethod = (typeof ORDER_CLAIM_RECORDED_REFUND_METHODS)[number];
 
 /**
  * 클레임 사유 구분 — DB `order_cancellation_requests.reason_type` check 제약 전체.
@@ -124,9 +130,10 @@ export const ORDER_CLAIM_STAGE_LABELS: Record<OrderClaimStage, string> = {
   withdrawn: '요청 철회',
 };
 
-export const ORDER_CLAIM_REFUND_METHOD_LABELS: Record<OrderClaimRefundMethod, string> = {
+export const ORDER_CLAIM_REFUND_METHOD_LABELS: Record<OrderClaimRecordedRefundMethod, string> = {
   pg_cancel: '결제사 취소',
   bank_transfer: '계좌 송금',
+  outside_provider: '결제사 밖 환불',
 };
 
 /** 아직 처리가 끝나지 않은 단계. 목록 기본 필터와 배지가 이 집합을 쓴다. */
@@ -151,6 +158,12 @@ export function isOrderClaimStage(value: unknown): value is OrderClaimStage {
 export function isOrderClaimRefundMethod(value: unknown): value is OrderClaimRefundMethod {
   return typeof value === 'string'
     && (ORDER_CLAIM_REFUND_METHODS as readonly string[]).includes(value);
+}
+
+/** 환불 기록에서 읽은 수단(결제사 밖 환불 포함). 화면 표시·목록용이다. */
+export function isOrderClaimRecordedRefundMethod(value: unknown): value is OrderClaimRecordedRefundMethod {
+  return typeof value === 'string'
+    && (ORDER_CLAIM_RECORDED_REFUND_METHODS as readonly string[]).includes(value);
 }
 
 /**

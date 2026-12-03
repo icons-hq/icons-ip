@@ -99,6 +99,7 @@ const ACTION_LABELS: Record<string, string> = {
   'order.claim_withdrawn': '고객 요청 철회',
   'order.claim_refund_account_confirmed': '고객 환불계좌 등록',
   'admin.order.claim_refund_account_entered': '운영자 환불계좌 대신 입력',
+  'admin.order.claim_outside_refund_completed': '결제사 밖 환불로 취소 완료',
   'admin.order.bank_refund_confirm_cancellation': '무통장 취소 확정 · 재고 복원',
   /* 무통장 환불 칸의 버튼 이름·요청 상세 타임라인과 같은 말이다(환불 접수 기록 / 송금 완료 기록 / 계좌번호 전체 보기). */
   'admin.order.bank_refund_file_transfer': '환불 접수 기록',
