@@ -17,12 +17,12 @@ import {
 import { parseReturnFeeDeduction, type ReturnFeeDeduction } from '@/lib/claims/return-fee-deduction';
 import {
   isOrderClaimReasonType,
-  isOrderClaimRefundMethod,
+  isOrderClaimRecordedRefundMethod,
   isOrderClaimStage,
   isOrderClaimType,
   isOrderStaffCancellationReasonCode,
   type OrderClaimReasonType,
-  type OrderClaimRefundMethod,
+  type OrderClaimRecordedRefundMethod,
   type OrderClaimStage,
   type OrderClaimType,
   type OrderStaffCancellationReasonCode,
@@ -113,9 +113,9 @@ function toRow(row: ClaimQueueRow): AdminClaimRow {
     collectedAt: row.collected_at,
     collectionReceivedOn: row.collection_received_on ?? null,
     completedAt: row.completed_at,
-    refundMethod: (isOrderClaimRefundMethod(row.refund_method)
+    refundMethod: (isOrderClaimRecordedRefundMethod(row.refund_method)
       ? row.refund_method
-      : null) as OrderClaimRefundMethod | null,
+      : null) as OrderClaimRecordedRefundMethod | null,
     handlerName: row.handler_name?.trim() || null,
   };
 }
@@ -209,7 +209,7 @@ export interface AdminClaimDetailPayment {
 export interface AdminClaimDetailRefund {
   status: string;
   amount: number;
-  method: OrderClaimRefundMethod | null;
+  method: OrderClaimRecordedRefundMethod | null;
   filedAt: string | null;
   completedAt: string | null;
   settlementNote: string | null;
@@ -647,9 +647,9 @@ export async function loadAdminClaimDetail(
       ? {
         status: String(refund.status ?? ''),
         amount: toNumber(refund.amount as number | string),
-        method: (isOrderClaimRefundMethod(refund.method)
+        method: (isOrderClaimRecordedRefundMethod(refund.method)
           ? refund.method
-          : null) as OrderClaimRefundMethod | null,
+          : null) as OrderClaimRecordedRefundMethod | null,
         filedAt: text(refund.filedAt),
         completedAt: text(refund.completedAt),
         settlementNote: text(refund.settlementNote),

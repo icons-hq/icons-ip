@@ -107,7 +107,7 @@ async function loadServiceRow(service: ServiceClient, id: string) {
 }
 
 /** 원장 결제의 토스 결제 시도(주문 결제 하나). 금액이 원장 결제와 다르면 쓰지 않는다. */
-async function loadTossAttempt(service: ServiceClient, paymentId: string, paymentAmount: number): Promise<PaymentAttempt> {
+export async function loadTossAttempt(service: ServiceClient, paymentId: string, paymentAmount: number): Promise<PaymentAttempt> {
   const { data, error } = await service
     .from('payment_attempts')
     .select('id,provider,purpose,ref_id,amount,currency,idempotency_key,provider_order_id,provider_product_code,expires_at')

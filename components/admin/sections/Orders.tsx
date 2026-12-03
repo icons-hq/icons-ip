@@ -93,6 +93,7 @@ import { STAFF_CANCELLATION_PARTIALLY_DISPATCHED_GUIDE, orderHasUnsentShipmentAf
 import { OrderFulfillmentHoldBadges, OrderFulfillmentHoldList, OrderFulfillmentHoldNotice } from '@/components/admin/OrderFulfillmentHoldNotice';
 import { VirtualAccountRefundNotice } from '@/components/admin/VirtualAccountRefundNotice';
 import { VirtualAccountRefundAccountEntry } from '@/components/admin/VirtualAccountRefundAccountEntry';
+import { ClaimOutsideRefundEntry } from '@/components/admin/ClaimOutsideRefundEntry';
 import { adminVirtualAccountPartialCancelHint } from '@/lib/admin/virtual-account-refund-account';
 import { WarehouseStopRequirementNote, type WarehouseStopRequirementState } from '@/components/admin/OrderWarehouseStopPanel';
 import { Button, buttonVariants } from '@/components/admin/kit/ui/button';
@@ -195,6 +196,9 @@ function OrderVirtualAccountFacts({ order, canManage }: { order: AdminOrderRecor
       <VirtualAccountRefundNotice canManage={canManage} orderId={order.id} refund={account.refund} />
       {canManage && order.cancellationRequest?.stage === 'needs_review' ? <VirtualAccountRefundAccountEntry claimId={order.cancellationRequest.id}
         claimType={order.cancellationRequest.claimType} lastErrorCode={order.cancellationRequest.lastErrorCode} orderId={order.id} refundAmount={entryRefundAmount} /> : null}
+      {canManage && order.cancellationRequest ? <ClaimOutsideRefundEntry claimId={order.cancellationRequest.id} claimType={order.cancellationRequest.claimType}
+        lastErrorCode={order.cancellationRequest.lastErrorCode} orderId={order.id} orderReference={orderReferenceLabel(order.id, order.orderNumber)}
+        refundAmount={entryRefundAmount} requestedAt={order.cancellationRequest.requestedAt} stage={order.cancellationRequest.stage} /> : null}
       {account.refund && account.refund.state !== 'failed' ? <p className="text-xs leading-relaxed text-muted-foreground">{adminVirtualAccountRefundHint(account.refund)}</p> : null}
       <p className="text-xs leading-relaxed text-muted-foreground">{ADMIN_VIRTUAL_ACCOUNT_STATE_HINTS[account.state]} {adminVirtualAccountPartialCancelHint(account)}</p>
     </div>

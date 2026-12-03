@@ -12,6 +12,7 @@ import {
   isOpenOrderClaimStage,
   orderStaffClaimReasonLabel,
   type OrderClaimReasonType,
+  type OrderClaimRecordedRefundMethod,
   type OrderClaimRefundMethod,
   type OrderClaimStage,
   type OrderClaimType,
@@ -212,7 +213,7 @@ export interface AdminClaimRow {
   /** 회수 확인 때 적은 실제 입고일(KST 날짜). 환급 기한의 기산점이다. 옛 기록은 비어 있다. */
   collectionReceivedOn?: string | null;
   completedAt: string | null;
-  refundMethod: OrderClaimRefundMethod | null;
+  refundMethod: OrderClaimRecordedRefundMethod | null;
   handlerName: string | null;
 }
 
