@@ -33,6 +33,23 @@ export const SMS_NOTIFICATIONS_AND_KAKAO_PRIVACY_EFFECTIVE_DATE: string | null =
  */
 export const KAKAO_ALIMTALK_PRIVACY_EFFECTIVE_DATE: string | null = CONTACT_CHANNELS_PRIVACY_EFFECTIVE_DATE;
 
+/** 가입·취소·환불·출고 일정·배송 현황 알림톡의 추가 이용 목적을 공지하는 실제 게시일과 시행일(KST). */
+type AlimtalkNoticeDates = { announcedDate: string; effectiveDate: string };
+const EXPANDED_ALIMTALK_PRIVACY_SCHEDULE: AlimtalkNoticeDates = {
+  announcedDate: '2026-12-03',
+  effectiveDate: '2026-12-11',
+};
+
+export function expandedAlimtalkPrivacySchedule(dates: AlimtalkNoticeDates | null = EXPANDED_ALIMTALK_PRIVACY_SCHEDULE) {
+  if (!dates) return null;
+  const timestamps = [dates.announcedDate, dates.effectiveDate].map(day => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return NaN;
+    const date = new Date(day + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day ? date.getTime() : NaN;
+  });
+  return timestamps[1] - timestamps[0] >= 7 * 86_400_000 ? dates : null;
+}
+
 type RuntimeEnvironment = Readonly<Record<string, string | undefined>>;
 
 export function contactChannelsLegalGateOpen(

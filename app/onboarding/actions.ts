@@ -13,6 +13,7 @@ import { isDemographicGender, type DemographicGender } from '@/lib/customer-demo
 import { customerDemographicState, updateCustomerDemographicChoice } from '@/lib/customer-demographics.server';
 import { kakaoChannelConfig } from '@/lib/kakao/channel-config.server';
 import { syncKakaoChannelFriendReward } from '@/lib/kakao/channel-reward.server';
+import { completeOnboardingWithSignupNotice } from '@/lib/kakao/alimtalk/signup-notice.server';
 import { readMarketingChannelChoices } from '@/lib/marketing-consent';
 import { saveMyMarketingConsents } from '@/lib/marketing-consent.server';
 import { updateProfileIdentity } from '@/lib/profile.server';
@@ -255,10 +256,7 @@ async function completeOnboarding(
        (20261118157000)으로 회수됐다. 휴대폰 인증 스위치가 켜져 있으면 RPC가 같은 트랜잭션에서 인증된 번호를 다시
        확인한다(액션의 앞선 판정을 신뢰하지 않는다). */
     if (!getServiceRoleConfig().isConfigured) return { errors: { form: '온보딩 완료 상태를 저장하지 못했습니다. 다시 시도해주세요.' } };
-    const { error: completeError } = await createServiceClient().rpc('service_complete_member_onboarding_v2', {
-      p_user_id: userId,
-      p_require_phone: Boolean(phoneConfig),
-    });
+    const { error: completeError } = await completeOnboardingWithSignupNotice(createServiceClient(), userId, Boolean(phoneConfig));
 
     if (completeError) {
       if (completeError.message?.includes('onboarding_residence_country_required')) {

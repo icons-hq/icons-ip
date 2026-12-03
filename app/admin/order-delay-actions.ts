@@ -36,6 +36,12 @@ async function run(name: string, args: Record<string, unknown>): Promise<OrderDe
   }
 }
 
+function isCalendarDay(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 export async function prepareOrderDelayNoticeAction(input: PrepareOrderDelayNotice): Promise<OrderDelayNoticeActionResult> {
   if (!(await requireAdminActionAccess('/admin/sales/dispatch', { capability: 'sales.manage' }))) return { error: ADMIN_SALES_ACCESS_DENIED };
   if (
@@ -53,19 +59,19 @@ export async function prepareOrderDelayNoticeAction(input: PrepareOrderDelayNoti
     typeof input.body !== 'string' ||
     !input.body.trim() ||
     input.body.trim().length > 350 ||
-    (input.expectedShipDate !== null &&
-      (typeof input.expectedShipDate !== 'string' ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(input.expectedShipDate) ||
-        Number.isNaN(Date.parse(input.expectedShipDate)) ||
-        new Date(input.expectedShipDate).toISOString().slice(0, 10) !== input.expectedShipDate))
+    (input.expectedShipDate !== null && !isCalendarDay(input.expectedShipDate))
   )
     return { error: orderDelayNoticeError('invalid_delay_notice') };
+  if (input.nextUpdateDate != null && (input.expectedShipDate !== null || !isCalendarDay(input.nextUpdateDate))) {
+    return { error: orderDelayNoticeError('invalid_delay_notice_followup') };
+  }
   return run('admin_prepare_order_delay_notice', {
     target_notice: input.requestId.toLowerCase(),
     target_shipments: [...new Set(input.shipmentIds.map((id) => id.toLowerCase()))].sort(),
     customer_title: input.title.trim(),
     customer_body: input.body.trim(),
     expected_ship_date: input.expectedShipDate,
+    ...(input.nextUpdateDate !== undefined ? { p_next_update_date: input.nextUpdateDate } : {}),
   });
 }
 

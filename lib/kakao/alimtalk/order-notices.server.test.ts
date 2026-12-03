@@ -23,7 +23,7 @@ const CLAIM: Extract<AlimtalkClaim, { ok: true }> = {
 };
 const CONFIG: KakaoAlimtalkConfig = {
   appKey: 'AppKey1234abcd', secretKey: 'Secret12', senderKey: 'a'.repeat(40),
-  templateCodes: { order_confirmation: 'XSQ_ORDER_PAID', order_shipped: 'XSQ_ORDER_SHIPPED' },
+  templateCodes: { order_confirmation: 'XSQ_ORDER_PAID', order_shipped: 'XSQ_ORDER_SHIPPED', signup_completed: null },
 };
 
 function order(overrides: Partial<AlimtalkOrderSnapshot> = {}): AlimtalkOrderSnapshot {
@@ -59,7 +59,7 @@ describe('주문 접수 알림톡', () => {
     const repo = repository();
     const log = vi.fn();
     await expect(sendOrderConfirmationAlimtalk(ORDER_ID, { config: null, repository: repo, log })).resolves.toEqual({ status: 'skipped', reason: 'disabled' });
-    await expect(sendOrderConfirmationAlimtalk(ORDER_ID, { config: { ...CONFIG, templateCodes: { order_confirmation: null, order_shipped: 'X' } }, repository: repo, log }))
+    await expect(sendOrderConfirmationAlimtalk(ORDER_ID, { config: { ...CONFIG, templateCodes: { order_confirmation: null, order_shipped: 'X', signup_completed: null } }, repository: repo, log }))
       .resolves.toEqual({ status: 'skipped', reason: 'template_not_configured' });
     expect(repo.loadOrder).not.toHaveBeenCalled();
     expect(repo.claim).not.toHaveBeenCalled();
