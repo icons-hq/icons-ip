@@ -113,3 +113,22 @@ it('기록됐는지 모르면 입력을 잠그고 같은 내용으로만 다시 
   expect(confirm).toHaveBeenCalledOnce(); expect(mocks.complete).toHaveBeenCalledTimes(2);
   expect(mocks.complete.mock.calls[1][0]).toEqual(mocks.complete.mock.calls[0][0]);
 });
+
+it('적던 기록이 있으면 [닫기]가 확인창 뒤에만 버리고, 돌아가면 그대로 둔다', async () => {
+  click('결제사 밖 환불 기록하기');
+  fill();
+  confirm.restore(); confirm = stubAdminConfirm(false);
+  click('닫기'); await settle();
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(confirm.mock.calls[0][0]).toContain('적은 환불 수단·송금한 날짜·송금 내역이 사라집니다');
+  expect(render().some(element => element.type === 'form')).toBe(true);
+  expect(field('evidence').props.value).toBe('알리페이 1,560위안 송금, 거래번호 2026122800001');
+  confirm.restore(); confirm = stubAdminConfirm(true);
+  click('닫기'); await settle();
+  expect(render().some(element => element.type === 'form')).toBe(false);
+  // 빈 양식은 묻지 않고 닫는다.
+  click('결제사 밖 환불 기록하기');
+  click('닫기'); await settle();
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(render().some(element => element.type === 'form')).toBe(false);
+});

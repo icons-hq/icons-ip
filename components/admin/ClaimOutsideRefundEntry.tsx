@@ -11,7 +11,7 @@ import { useAdminLeaveGuard } from '@/components/admin/useAdminLeaveGuard';
 import { useClaimPreviewBusy } from '@/components/orders/claim-preview-busy';
 import {
   CLAIM_OUTSIDE_REFUND_CHANNEL_LABELS, CLAIM_OUTSIDE_REFUND_CHANNELS, CLAIM_OUTSIDE_REFUND_EVIDENCE_EXAMPLE, CLAIM_OUTSIDE_REFUND_EVIDENCE_MAX,
-  CLAIM_OUTSIDE_REFUND_SUBMIT_LABEL, CLAIM_OUTSIDE_REFUND_UNKNOWN_ERROR, claimOutsideRefundConfirm, claimOutsideRefundDraftProblem,
+  CLAIM_OUTSIDE_REFUND_SUBMIT_LABEL, CLAIM_OUTSIDE_REFUND_UNKNOWN_ERROR, claimOutsideRefundConfirm, claimOutsideRefundDiscardConfirm, claimOutsideRefundDraftProblem,
   claimOutsideRefundMode, isClaimOutsideRefundChannel, kstDateString,
 } from '@/lib/admin/claim-outside-refund';
 import { adminConfirm } from '@/lib/admin/confirm';
@@ -107,6 +107,23 @@ function EntryForm({ claimId, earliest, orderId, orderReference, refundAmount }:
     send();
   }
 
+  /* 적던 기록을 버리는 닫기는 사라지는 칸을 말하고 확인받는다(화면 규칙 7). 빈 양식은 묻지 않고 닫는다. */
+  async function close() {
+    if (pending || asking.current) return;
+    const request = claimOutsideRefundDiscardConfirm(draft);
+    if (request) {
+      asking.current = true;
+      let confirmed = false;
+      try { confirmed = await adminConfirm(request); }
+      catch { confirmed = false; }
+      finally { asking.current = false; }
+      if (!confirmed) return;
+    }
+    setOpen(false);
+    setDraft(BLANK);
+    setResult(null);
+  }
+
   function change(key: keyof typeof BLANK, value: string) {
     setDraft((previous) => ({ ...previous, [key]: value }));
     setResult(null);
@@ -142,7 +159,7 @@ function EntryForm({ claimId, earliest, orderId, orderReference, refundAmount }:
     <div className="flex flex-wrap gap-2">
       <Button disabled={pending} size="sm" type="submit" variant="destructive">{pending ? '기록 중…' : uncertain ? SAVE_CHECK_LABEL : CLAIM_OUTSIDE_REFUND_SUBMIT_LABEL}</Button>
       {uncertain ? <Button disabled={pending} onClick={() => { setUncertain(false); setResult(null); }} size="sm" variant="outline">그만두고 다시 하기</Button>
-        : <Button disabled={pending} onClick={() => { setOpen(false); setDraft(BLANK); setResult(null); }} size="sm" variant="ghost">닫기</Button>}
+        : <Button disabled={pending} onClick={() => { void close(); }} size="sm" variant="ghost">닫기</Button>}
     </div>
     {result ? <p role={result.ok ? 'status' : 'alert'}>{result.text}</p> : null}
   </form>;

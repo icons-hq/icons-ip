@@ -96,6 +96,25 @@ export function claimOutsideRefundConfirm(input: {
   };
 }
 
+/**
+ * [닫기]로 적던 기록을 버리기 전 확인(화면 규칙 7). 적은 칸이 없으면 null — 묻지 않고 닫는다. 있으면 사라지는 칸 이름을 말한다.
+ */
+export function claimOutsideRefundDiscardConfirm(draft: ClaimOutsideRefundDraft): AdminConfirmRequest | null {
+  const filled = [
+    draft.channel ? '환불 수단' : null,
+    draft.transferredOn ? '송금한 날짜' : null,
+    draft.evidence.trim() ? '송금 내역' : null,
+  ].filter((name): name is string => name !== null);
+  if (filled.length === 0) return null;
+  return {
+    title: '적던 송금 기록을 버릴까요?',
+    confirmLabel: '버리고 닫기',
+    cancelLabel: '돌아가기',
+    destructive: true,
+    message: `적은 ${filled.join('·')}이 사라집니다. 아직 기록하지 않았으니 주문·환불은 그대로입니다.`,
+  };
+}
+
 /** DB·서버가 돌려준 사유 → 운영자 문구(고칠 방법까지). 모르는 사유는 일반 문구. */
 const ERRORS: Record<string, string> = {
   outside_refund_auth_changed: '로그인 정보가 바뀌었습니다. 다시 로그인한 뒤 눌러주세요.',

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   claimOutsideRefundConfirm,
+  claimOutsideRefundDiscardConfirm,
   claimOutsideRefundDraftProblem,
   claimOutsideRefundErrorMessage,
   CLAIM_OUTSIDE_REFUND_REJECTED,
@@ -49,6 +50,14 @@ describe('결제사 밖 환불 칸', () => {
     expect(request.message).toContain('토스 결제는 취소하지 않고 그대로 둡니다');
     expect(request.message).toContain('되돌릴 수 없습니다');
     expect(claimOutsideRefundConfirm({ channel: 'other', transferredOn: '2026-12-28', refundAmount: null }).message).not.toContain('돌려준 금액');
+  });
+
+  it('적던 기록을 버리는 닫기는 사라지는 칸을 말하고, 빈 양식은 묻지 않는다', () => {
+    expect(claimOutsideRefundDiscardConfirm({ channel: '', transferredOn: '', evidence: '  ' })).toBeNull();
+    const request = claimOutsideRefundDiscardConfirm({ channel: 'alipay', transferredOn: '', evidence: '알리페이 송금 기록' });
+    expect(request?.destructive).toBe(true);
+    expect(request?.message).toContain('적은 환불 수단·송금 내역이 사라집니다');
+    expect(request?.message).not.toContain('송금한 날짜');
   });
 
   it('사유마다 고칠 방법을 말하고, 모르는 거절은 기록하지 않았다고 알린다', () => {
