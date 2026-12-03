@@ -52,7 +52,7 @@ const operators = [
   sql('order_number_time'),
   // 닫힌 주문 시도의 결제 마무리(닫힌 결제창 결제·닫힌 뒤 승인 자동 환불, 20261202155000).
   sql('closed_attempt_payments'),
-  // 클레임을 받지 못한 메일의 기록 상태 조회(20261202210050): 테이블은 닫힌 채 service_role RPC로 상태만 읽는다.
+  // 클레임을 받지 못한 메일의 기록 상태 조회(20261203110000): 테이블은 닫힌 채 service_role RPC로 상태만 읽는다.
   sql('email_delivery_dedupe_status'),
   // 결제 전 주문 내용 확인·구매 조건 동의 기록(PAY-015): service_role 멱등 기록·제한 굿즈 스냅샷·운영자 읽기.
   sql('order_purchase_acknowledgement'),
