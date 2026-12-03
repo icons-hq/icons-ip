@@ -8,7 +8,10 @@ import { readCompleteIdPages } from '@/lib/supabase/complete-id-pages';
 import { createServiceClient, getServiceRoleConfig } from '@/lib/supabase/service';
 import { isUuid } from '@/lib/uuid';
 import { createNhnAlimtalkSender, kakaoAlimtalkConfig, type AlimtalkSendResult, type KakaoAlimtalkConfig, type NhnAlimtalkSender } from './nhn.server';
-import { orderConfirmationParameters, orderShippedParameters, type AlimtalkTemplateName } from './templates';
+import { completeAlimtalkDelivery, parseAlimtalkClaim, sendClaimedAlimtalk, type AlimtalkClaim } from './delivery.server';
+import { orderConfirmationParameters, orderShippedParameters, type OrderAlimtalkTemplateName } from './templates';
+
+export type { AlimtalkClaim } from './delivery.server';
 
 /*
  * 카카오 알림톡 주문 안내 — 결제 확인(주문 접수)과 발송 시작.
@@ -30,14 +33,14 @@ export type AlimtalkNoticeResult =
   | { status: 'failed'; error: string };
 
 /* 이메일 본문이 지금도 사실인 주문 상태와 같은 집합이다(transactional.server.ts ACCURATE_ORDER_STATUSES). */
-const ACCURATE_ORDER_STATUSES: Record<AlimtalkTemplateName, readonly string[]> = {
+const ACCURATE_ORDER_STATUSES: Record<OrderAlimtalkTemplateName, readonly string[]> = {
   order_confirmation: ['paid', 'confirmed', 'shipping', 'delivered', 'done'],
   order_shipped: ['shipping', 'delivered', 'done'],
 };
 
 /* 정상 동작의 결과라 로그를 남기지 않는 건너뜀. 그 밖의 건너뜀·실패는 로그로 남긴다. */
 const EXPECTED_SKIP_REASONS: readonly string[] = [
-  'disabled', 'template_not_configured', 'already_sent', 'in_progress', 'no_verified_phone', 'unsupported_number', 'gift_order',
+  'disabled', 'template_not_configured', 'already_sent', 'in_progress', 'no_verified_phone', 'unsupported_number', 'gift_order', 'before_order_notice_activation',
 ];
 
 export interface AlimtalkOrderSnapshot {
@@ -57,15 +60,11 @@ export interface AlimtalkShipmentSnapshot {
   orderItemIds: readonly string[];
 }
 
-export type AlimtalkClaim =
-  | { ok: true; deliveryId: string; claimToken: string; recipientNo: string }
-  | { ok: false; reason: string };
-
 export interface AlimtalkNoticeRepository {
   loadOrder(orderId: string): Promise<AlimtalkOrderSnapshot | null>;
   loadShipments(orderId: string): Promise<AlimtalkShipmentSnapshot[]>;
   isGiftOrder(orderId: string): Promise<boolean>;
-  claim(template: AlimtalkTemplateName, orderId: string, shipmentId: string | null): Promise<AlimtalkClaim>;
+  claim(template: OrderAlimtalkTemplateName, orderId: string, shipmentId: string | null): Promise<AlimtalkClaim>;
   complete(claim: Extract<AlimtalkClaim, { ok: true }>, result: AlimtalkSendResult): Promise<boolean>;
 }
 
@@ -81,23 +80,6 @@ interface OrderItemRow {
   good_id: string;
   good_name_snapshot: string;
   option_sale_mode_snapshot: 'random' | null;
-}
-
-const CLAIM_REASONS = new Set([
-  'order_missing', 'shipment_missing', 'account_unavailable', 'no_verified_phone', 'unsupported_number',
-  'already_sent', 'in_progress', 'outcome_unknown', 'attempts_exhausted',
-]);
-
-function parseClaim(data: unknown): AlimtalkClaim {
-  const value = data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : null;
-  if (value?.ok === true && isUuid(value.deliveryId) && isUuid(value.claimToken)
-    && typeof value.recipientNo === 'string' && /^01[016789][0-9]{7,8}$/.test(value.recipientNo)) {
-    return { ok: true, deliveryId: value.deliveryId, claimToken: value.claimToken, recipientNo: value.recipientNo };
-  }
-  if (value?.ok === false && typeof value.reason === 'string' && CLAIM_REASONS.has(value.reason)) {
-    return { ok: false, reason: value.reason };
-  }
-  throw new Error('alimtalk_claim_invalid');
 }
 
 export function createAlimtalkNoticeRepository(service: ReturnType<typeof createServiceClient> = createServiceClient()): AlimtalkNoticeRepository {
@@ -134,23 +116,13 @@ export function createAlimtalkNoticeRepository(service: ReturnType<typeof create
       return delivery.isGift;
     },
     async claim(template, orderId, shipmentId) {
-      const { data, error } = await service.rpc('service_claim_kakao_alimtalk_delivery', {
+      const { data, error } = await service.rpc('service_claim_new_kakao_order_notice', {
         p_template: template, p_order_id: orderId, p_shipment_id: shipmentId,
       });
       if (error) throw new Error('alimtalk_claim_failed');
-      return parseClaim(data);
+      return parseAlimtalkClaim(data);
     },
-    async complete(claim, result) {
-      const { data, error } = await service.rpc('service_complete_kakao_alimtalk_delivery', {
-        p_delivery_id: claim.deliveryId,
-        p_claim_token: claim.claimToken,
-        p_status: result.status,
-        p_provider_request_id: result.status === 'sent' ? result.requestId : null,
-        p_error_code: result.status === 'sent' ? null : result.error,
-      });
-      if (error || typeof data !== 'boolean') throw new Error('alimtalk_complete_failed');
-      return data;
-    },
+    complete: (claim, result) => completeAlimtalkDelivery(service, claim, result),
   };
 }
 
@@ -198,7 +170,7 @@ interface Prepared {
   sender: Pick<NhnAlimtalkSender, 'send'>;
 }
 
-function prepare(template: AlimtalkTemplateName, dependencies: AlimtalkNoticeDependencies): Prepared | { skipped: string } {
+function prepare(template: OrderAlimtalkTemplateName, dependencies: AlimtalkNoticeDependencies): Prepared | { skipped: string } {
   const config = dependencies.config === undefined ? kakaoAlimtalkConfig() : dependencies.config;
   if (!config) return { skipped: 'disabled' };
   const templateCode = config.templateCodes[template];
@@ -215,29 +187,16 @@ function prepare(template: AlimtalkTemplateName, dependencies: AlimtalkNoticeDep
 /* 클레임 → 발송 → 결과 기록. 발송기가 던지면 접수됐을 수 있으므로 unknown으로 닫는다. */
 async function deliver(
   prepared: Prepared,
-  input: { template: AlimtalkTemplateName; orderId: string; shipmentId: string | null; parameters: Record<string, string> },
+  input: { template: OrderAlimtalkTemplateName; orderId: string; shipmentId: string | null; parameters: Record<string, string> },
   log: (line: string) => void,
 ): Promise<AlimtalkNoticeResult> {
   const claim = await prepared.repository.claim(input.template, input.orderId, input.shipmentId);
   if (!claim.ok) return { status: 'skipped', reason: claim.reason };
-  let result: AlimtalkSendResult;
-  try {
-    result = await prepared.sender.send({
-      templateCode: prepared.templateCode,
-      recipientNo: claim.recipientNo,
-      templateParameter: input.parameters,
-      idempotencyKey: claim.claimToken,
-    });
-  } catch {
-    result = { status: 'unknown', error: 'unexpected_send_failure' };
-  }
-  let recorded = false;
-  try {
-    recorded = await prepared.repository.complete(claim, result);
-  } catch {
-    recorded = false;
-  }
-  if (!recorded) log(`[alimtalk] delivery_record_failed (order:${input.orderId})`);
+  const result = await sendClaimedAlimtalk({
+    claim, sender: prepared.sender, templateCode: prepared.templateCode, parameters: input.parameters,
+    complete: (value, outcome) => prepared.repository.complete(value, outcome),
+    onRecordFailure: () => log(`[alimtalk] delivery_record_failed (order:${input.orderId})`),
+  });
   if (result.status === 'sent') return { status: 'sent' };
   return { status: 'failed', error: result.error };
 }

@@ -129,6 +129,50 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllEnvs());
 
+describe('회원가입 완료 알림톡', () => {
+  beforeEach(() => {
+    mocks.after.mockReset();
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    vi.stubEnv('ICONS_KAKAO_ALIMTALK_ENABLED', 'true');
+    vi.stubEnv('NHN_ALIMTALK_APP_KEY', 'SampleApp01');
+    vi.stubEnv('NHN_ALIMTALK_SECRET_KEY', 'SampleSecret01');
+    vi.stubEnv('NHN_ALIMTALK_SENDER_KEY', 'a'.repeat(40));
+    vi.stubEnv('NHN_ALIMTALK_TEMPLATE_SIGNUP_COMPLETE', 'XSQ_SIGNUP_COMPLETE');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('신규 가입 권한을 받은 요청만 응답 뒤에 인증 번호 1개로 고정 본문을 보낸다', async () => {
+    const claim = { ok: true, deliveryId: '148a63ba-2768-4016-8333-10cfbc28cd92', claimToken: '65f1eb22-594c-44a8-a2ba-7d16c0aa4be4', recipientNo: '01000000001' };
+    mocks.serviceRpc.mockResolvedValueOnce({ data: claim, error: null }).mockResolvedValueOnce({ data: true, error: null });
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>().mockResolvedValue(Response.json({
+      header: { isSuccessful: true, resultCode: 0 }, message: { requestId: 'test-only', sendResults: [{ resultCode: 0 }] },
+    }));
+    vi.stubGlobal('fetch', fetch);
+    await expect(completeOnboardingAction({}, onboardingForm())).rejects.toThrow('NEXT_REDIRECT');
+    expect(mocks.serviceRpc).toHaveBeenCalledWith('service_complete_member_onboarding_with_signup_notice', { p_user_id: USER_ID, p_require_phone: false });
+    expect(fetch).not.toHaveBeenCalled();
+    await mocks.after.mock.calls[0][0]();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toMatchObject({
+      templateCode: 'XSQ_SIGNUP_COMPLETE', recipientList: [{ recipientNo: claim.recipientNo, templateParameter: {}, resendParameter: { isResend: false } }],
+    });
+    expect(mocks.serviceRpc).toHaveBeenLastCalledWith('service_complete_kakao_alimtalk_delivery', expect.objectContaining({ p_status: 'sent', p_claim_token: claim.claimToken }));
+  });
+
+  it('이미 완료한 가입이면 발송을 예약하지 않는다', async () => {
+    mocks.serviceRpc.mockResolvedValueOnce({ data: { ok: false, reason: 'already_onboarded' }, error: null });
+    await expect(completeOnboardingAction({}, onboardingForm())).rejects.toThrow('NEXT_REDIRECT');
+    expect(mocks.after).not.toHaveBeenCalled();
+  });
+
+  it.each(['PGRST202', '42501'])('알림톡용 RPC 오류 %s에도 기존 가입 완료 경로를 사용한다', async code => {
+    mocks.serviceRpc.mockResolvedValueOnce({ data: null, error: { code } });
+    await expect(completeOnboardingAction({}, onboardingForm())).rejects.toThrow('NEXT_REDIRECT');
+    expect(mocks.serviceRpc).toHaveBeenLastCalledWith('service_complete_member_onboarding_v2', expect.objectContaining({ p_user_id: USER_ID }));
+    expect(mocks.after).not.toHaveBeenCalled();
+  });
+});
+
 it.each(['ZZ', '캐나다', '+1', ''])('선택 목록 밖의 거주 국가 %s는 저장하지 않는다', async value => {
   const form = onboardingForm();
   form.set('residenceCountry', value);

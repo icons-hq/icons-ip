@@ -61,4 +61,14 @@ describe('지연 안내 서버 액션',()=>{
   expect(await prepareOrderDelayNoticeAction({requestId:id,shipmentIds:[id],title:'안내',body:'내용',expectedShipDate:date})).toHaveProperty('error');
   expect(mocks.rpc).not.toHaveBeenCalled();
  });
+ it('출고일 미정이면 운영자가 입력한 다음 안내일을 저장하고 서로 다른 두 날짜의 동시 입력은 거절한다',async()=>{
+  mocks.rpc.mockResolvedValue({data:{...notice,nextUpdateDate:'2027-01-04'},error:null});
+  const input={requestId:id,shipmentIds:[id],title:'예정일 확인',body:'일정 확인 중',expectedShipDate:null,nextUpdateDate:'2027-01-04'};
+  expect((await prepareOrderDelayNoticeAction(input)).notice?.nextUpdateDate).toBe('2027-01-04');
+  expect(mocks.rpc).toHaveBeenCalledWith('admin_prepare_order_delay_notice',expect.objectContaining({p_next_update_date:'2027-01-04'}));
+  mocks.rpc.mockClear();
+  expect(await prepareOrderDelayNoticeAction({...input,expectedShipDate:'2027-01-06'})).toHaveProperty('error');
+  expect(await prepareOrderDelayNoticeAction({...input,nextUpdateDate:'2027-02-30'})).toHaveProperty('error');
+  expect(mocks.rpc).not.toHaveBeenCalled();
+ });
 });

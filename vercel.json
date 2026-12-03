@@ -33,6 +33,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/kakao-order-updates",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/order-delay-sms",
       "schedule": "* * * * *"
     },

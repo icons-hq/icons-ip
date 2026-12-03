@@ -1,7 +1,7 @@
 import 'server-only';
 
-import { KAKAO_ALIMTALK_PRIVACY_EFFECTIVE_DATE, contactChannelsLegalGateOpen, envSwitchOn } from '@/lib/auth/contact-channels';
-import type { AlimtalkTemplateName } from './templates';
+import { KAKAO_ALIMTALK_PRIVACY_EFFECTIVE_DATE, contactChannelsLegalGateOpen, envSwitchOn, expandedAlimtalkPrivacySchedule } from '@/lib/auth/contact-channels';
+import { ALIMTALK_TEMPLATES, ORDER_UPDATE_TEMPLATES, type OrderAlimtalkTemplateName, type OrderUpdateTemplate } from './templates';
 
 /*
  * NHN Cloud 알림톡(KakaoTalk Bizmessage) 발송 — 치환 발송 API v2.3.
@@ -32,7 +32,7 @@ export interface KakaoAlimtalkConfig {
   secretKey: string;
   senderKey: string;
   /** 승인된 템플릿 코드. 비어 있는 안내는 보내지 않는다(템플릿마다 따로 켤 수 있다). */
-  templateCodes: Record<AlimtalkTemplateName, string | null>;
+  templateCodes: Record<OrderAlimtalkTemplateName | 'signup_completed', string | null> & Partial<Record<OrderUpdateTemplate, string>>;
 }
 
 const APP_KEY = /^[A-Za-z0-9]{8,64}$/;
@@ -55,9 +55,19 @@ export function kakaoAlimtalkConfig(env: RuntimeEnvironment = process.env, now: 
   if (!APP_KEY.test(appKey) || !SECRET_KEY.test(secretKey) || !SENDER_KEY.test(senderKey)) return null;
   const confirmation = templateCode(env.NHN_ALIMTALK_TEMPLATE_ORDER_CONFIRMATION);
   const shipped = templateCode(env.NHN_ALIMTALK_TEMPLATE_ORDER_SHIPPED);
+  const expanded = contactChannelsLegalGateOpen(env, now, expandedAlimtalkPrivacySchedule()?.effectiveDate ?? null);
+  const signup = expanded ? templateCode(env.NHN_ALIMTALK_TEMPLATE_SIGNUP_COMPLETE) ?? null : null;
+  const updates: Partial<Record<OrderUpdateTemplate, string>> = {};
+  if (expanded) {
+    const enabled = new Set((env.NHN_ALIMTALK_ORDER_UPDATE_CODES ?? '').split(',').map(value => value.trim()).filter(Boolean));
+    for (const kind of ORDER_UPDATE_TEMPLATES) {
+      const code = ALIMTALK_TEMPLATES[kind].suggestedCode;
+      if (enabled.has(code)) updates[kind] = code;
+    }
+  }
   /* 모양이 어긋난 코드는 오타다 — 다른 안내만 보내지 않고 전체를 닫아 설정을 바로잡게 한다. */
-  if (confirmation === undefined || shipped === undefined || (!confirmation && !shipped)) return null;
-  return { appKey, secretKey, senderKey, templateCodes: { order_confirmation: confirmation, order_shipped: shipped } };
+  if (confirmation === undefined || shipped === undefined || (!confirmation && !shipped && !signup && !Object.keys(updates).length)) return null;
+  return { appKey, secretKey, senderKey, templateCodes: { order_confirmation: confirmation, order_shipped: shipped, signup_completed: signup, ...updates } };
 }
 
 export interface AlimtalkMessage {

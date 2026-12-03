@@ -16,6 +16,7 @@ export const CRON_JOBS = {
   'bank-deposits': { label: '무통장 입금 내역 수집', intervalMinutes: 15 },
   'order-shipment-emails': { label: '배송 안내 메일 발송', intervalMinutes: 1 },
   'order-delay-notices': { label: '배송 지연 안내 메일 발송', intervalMinutes: 1 },
+  'kakao-order-updates': { label: '취소·환불·배송 알림톡 발송', intervalMinutes: 1 },
   'order-delay-sms': { label: '예약 일정 변경 문자 발송', intervalMinutes: 1 },
   'marketing-messages': { label: '마케팅 메시지 발송', intervalMinutes: 1 },
   'store-analytics': { label: '매장 분석·회원 활동 기록 보존 정리', intervalMinutes: 1 },
