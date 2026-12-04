@@ -125,7 +125,9 @@ async function noteDenied() {
  * ERP 데이터 읽기 — AX 서버(ERPNext 연동)가 몰 업무 표를 이 길 하나로 읽는다(읽기 전용).
  * 문은 분리된 Bearer `ERP_SYNC_SECRET` 상수 시간 비교 하나이고, 값이 없으면 라우트가 닫힌다.
  * 표를 안 주면 읽을 수 있는 표·칸 목록, 주면 그 표의 줄 — `columns` 로 칸을 고르고 `where`({칸: [값]})로 거르고
- * 응답의 `next` 를 `after` 로 넘겨 이어 읽는다. 비밀 표·칸은 `service_erp_read` 가 막는다.
+ * 응답의 `next` 를 `after` 로 넘겨 이어 읽는다. 내주는 표는 `service_erp_read` 의 허용 목록에 적힌 것뿐이다
+ * (docs/runbooks/erp-read.md). 목록에 없는 표와 숨긴 칸으로 거르는 요청은 400 `invalid_request` 로 답하고 접근 기록에
+ * `rejected` 로 남긴다 — 요청마다 따로 답하므로 다른 표 읽기는 그대로 된다. 숨긴 칸을 `columns` 로 고르면 그 칸만 빠진다.
  * GET 은 표·칸·한도만, 값이 실리는 `after`·`where` 는 POST 본문으로만 — 쿼리는 접근 로그에 남기 때문이다.
  * 이어 읽기는 진행 중 트랜잭션 뒤의 줄을 잠시 숨기는 안전 경계(`settled_before`)를 쓴다. `settled: false` 는 전수 대사용이다.
  */
