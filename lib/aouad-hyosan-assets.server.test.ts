@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import manifest from '@/components/online-popup/aouad/hyosan/package-manifest.json';
 
@@ -21,10 +20,7 @@ const request = (method: string, path: string, encoding?: string) => new Request
   method, headers: encoding === undefined ? undefined : { 'Accept-Encoding': encoding },
 });
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-const files = manifest.files as Record<string, {
-  path: string; contentType: string; bytes: number; sha256: string;
-  encodings?: Record<string, { path: string; bytes: number; sha256: string }>;
-}>;
+const files = manifest.files as Record<string, { path: string; contentType: string; bytes: number; sha256: string }>;
 const bundle = Object.keys(files).find(path => path.endsWith('.js'))!;
 const stylesheet = Object.keys(files).find(path => path.endsWith('.css'))!;
 const environment = 'media/school-environment.glb';
@@ -91,41 +87,30 @@ describe('AOUAD embedded Hyosan package HTTP boundary', () => {
     expectPrivate(response);
   });
 
-  it.each(['br', 'gzip'])('streams %s engine and GLB representations that decode to the canonical bytes', async encoding => {
+  /* Next.js 16.4 의 sendResponse 는 Route Handler 응답의 Content-Encoding 을 지운다. 미리 압축한 바이트를 보내면 압축 표시 없이
+     나가 Vercel CDN 이 다시 압축하고, 브라우저는 한 겹만 풀어 게임이 깨진다(2026-12-04 운영 실측). 그래서 무엇을 받겠다고 하든
+     원본만 보내고 압축은 CDN 에 맡긴다. 이 시험은 라우트를 직접 불러 Next 의 헤더 제거를 거치지 않으므로, 압축 표현을 다시 고르는
+     회귀를 여기서 막는다. */
+  it.each(['br', 'gzip'])('ignores Accept-Encoding %s and streams the canonical bytes without Content-Encoding', async encoding => {
     for (const path of [bundle, stylesheet, environment]) {
       const response = await GET(request('GET', path, encoding), context(path));
       expect(response.status).toBe(200);
-      expect(response.headers.get('Content-Encoding')).toBe(encoding);
-      const encoded = Buffer.from(await response.arrayBuffer());
-      const descriptor = files[path].encodings![encoding];
-      expect(encoded.length).toBe(descriptor.bytes);
-      expect(hash(encoded)).toBe(descriptor.sha256);
-      const decoded = encoding === 'br' ? brotliDecompressSync(encoded) : gunzipSync(encoded);
-      expect(hash(decoded)).toBe(files[path].sha256);
+      expect(response.headers.get('Content-Encoding')).toBeNull();
+      expect(response.headers.get('Content-Length')).toBe(String(files[path].bytes));
+      expect(hash(new Uint8Array(await response.arrayBuffer()))).toBe(files[path].sha256);
       expectPrivate(response);
     }
   });
 
   it.each([
-    ['gzip, br', 'br'], ['gzip;q=1, br;q=0.5', 'gzip'],
-    ['br;q=0, gzip;q=0.7', 'gzip'], ['br;q=0, gzip;q=0', null],
-    ['identity;q=1, br;q=0.5', null], ['deflate', null],
-    ['*;q=0.8', 'br'], ['br;q=invalid, gzip;q=0', null],
-  ])('negotiates %s without serving the wrong representation', async (accepted, expectedEncoding) => {
-    const response = await HEAD(request('HEAD', bundle, accepted!), context(bundle));
+    'gzip, br', 'gzip;q=1, br;q=0.5', '*;q=0.8', 'deflate',
+    'identity;q=0, br;q=0, gzip;q=0', '*;q=0', 'br;q=invalid, gzip;q=0',
+  ])('answers %s with the canonical representation instead of negotiating or refusing', async accepted => {
+    const response = await HEAD(request('HEAD', bundle, accepted), context(bundle));
     expect(response.status).toBe(200);
-    expect(response.headers.get('Content-Encoding')).toBe(expectedEncoding);
-    const expected = expectedEncoding ? files[bundle].encodings![expectedEncoding] : files[bundle];
-    expect(response.headers.get('Content-Length')).toBe(String(expected.bytes));
+    expect(response.headers.get('Content-Encoding')).toBeNull();
+    expect(response.headers.get('Content-Length')).toBe(String(files[bundle].bytes));
     expect(await response.text()).toBe('');
-  });
-
-  it.each(['identity;q=0, br;q=0, gzip;q=0', '*;q=0', 'deflate, identity;q=0'])('returns 406 when every available encoding is refused: %s', async accepted => {
-    const response = await GET(request('GET', bundle, accepted), context(bundle));
-    expect(response.status).toBe(406);
-    expect(await response.text()).toBe('');
-    expect(realpath).not.toHaveBeenCalled();
-    expectPrivate(response);
   });
 
   it('serves only popup-scoped URLs and excludes development drivers from the actual bundle', async () => {

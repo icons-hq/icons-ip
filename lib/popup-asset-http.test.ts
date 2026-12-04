@@ -89,14 +89,14 @@ describe('public popup conditional HTTP requests', () => {
     }
   });
 
-  it('binds game validators to the negotiated manifest representation', async () => {
+  it('keeps one validator for the canonical game bytes whatever the client accepts', async () => {
     const path = Object.keys(manifest.files).find((name) => name.endsWith('.js'))!;
     const identity = await gameHead(request('HEAD'), context(path));
-    const compressed = await gameHead(request('HEAD', { 'Accept-Encoding': 'br', 'If-None-Match': identity.headers.get('etag')! }), context(path));
-    expect(compressed.status).toBe(200);
-    expect(compressed.headers.get('etag')).not.toBe(identity.headers.get('etag'));
-    expect(compressed.headers.get('content-encoding')).toBe('br');
-    const cached = await gameGet(request('GET', { 'Accept-Encoding': 'br', 'If-None-Match': compressed.headers.get('etag')! }), context(path));
+    const brotli = await gameHead(request('HEAD', { 'Accept-Encoding': 'br' }), context(path));
+    expect(brotli.status).toBe(200);
+    expect(brotli.headers.get('etag')).toBe(identity.headers.get('etag'));
+    expect(brotli.headers.has('content-encoding')).toBe(false);
+    const cached = await gameGet(request('GET', { 'Accept-Encoding': 'br', 'If-None-Match': identity.headers.get('etag')! }), context(path));
     expect(cached.status).toBe(304);
     expect(await cached.text()).toBe('');
   });

@@ -5,12 +5,13 @@ import { open, realpath, type FileHandle } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { Readable } from 'node:stream';
 
-type Encoding = 'br' | 'gzip' | 'identity';
+/* 미리 압축해 둔 표현(manifest 의 `encodings`, `__encoded/`)은 보내지 않는다. Next.js 16.4 부터 Route Handler 응답의
+ * `Content-Encoding` 을 `sendResponse` 가 항상 지운다(node_modules/next/dist/server/send-response.js FORBIDDEN_HEADERS).
+ * 그래서 Brotli/gzip 바이트가 압축 표시 없이 나가고, Vercel CDN 이 그 위에 다시 압축해 브라우저가 한 겹만 풀었다 —
+ * 2026-12-01 Next 16.4.6 업그레이드(#775) 뒤 효산의 기억 3D 게임이 압축 바이트를 그대로 보이며 멈췄다.
+ * 원본을 보내면 Vercel CDN 이 GLB·JS·HTML 을 받는 쪽 Accept-Encoding 에 맞춰 압축한다(2026-12-04 운영 실측). */
 type Representation = { path: string; bytes: number; sha256: string };
-export type PopupAsset = Representation & {
-  contentType: string;
-  encodings?: Partial<Record<Exclude<Encoding, 'identity'>, Representation>>;
-};
+export type PopupAsset = Representation & { contentType: string };
 type PopupAssetSource = {
   root: string;
   files: Readonly<Record<string, PopupAsset>>;
@@ -34,26 +35,6 @@ function assetFile(parts: string[], files: PopupAssetSource['files']): PopupAsse
     || parts.some(part => !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(part))) return;
   const name = parts.join('/');
   return Object.hasOwn(files, name) ? files[name] : undefined;
-}
-
-/** Prefer a requested compressed representation; identity remains the HTTP fallback. */
-export function selectAssetEncoding(header: string | null, file: PopupAsset): Encoding | null {
-  if (!header?.trim()) return 'identity';
-  const weights = new Map<string, number>();
-  for (const entry of header.split(',')) {
-    const [name, ...parameters] = entry.toLowerCase().trim().split(/\s*;\s*/);
-    const raw = parameters.find(parameter => parameter.startsWith('q='))?.slice(2) ?? '1';
-    const quality = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(raw) ? Number(raw) : 0;
-    weights.set(name, Math.max(weights.get(name) ?? 0, quality));
-  }
-  const available: Encoding[] = ['identity'];
-  if (file.encodings?.gzip) available.unshift('gzip');
-  if (file.encodings?.br) available.unshift('br');
-  const quality = (encoding: Encoding) => weights.get(encoding)
-    ?? (encoding === 'identity' ? 0 : weights.get('*') ?? 0);
-  available.sort((a, b) => quality(b) - quality(a));
-  if (quality(available[0]) > 0) return available[0];
-  return (weights.get('identity') ?? (weights.get('*') === 0 ? 0 : 1)) > 0 ? 'identity' : null;
 }
 
 type ByteRange = { start: number; end: number };
@@ -81,11 +62,8 @@ export async function createPopupAssetResponse(request: Request, parts: string[]
   let file: FileHandle | undefined;
   try {
     if (!(await source.canView())) return new Response(null, { status: 404, headers });
-    const original = assetFile(parts, source.files);
-    if (!original) return new Response(null, { status: 404, headers });
-    const encoding = selectAssetEncoding(request.headers.get('accept-encoding'), original);
-    if (!encoding) return new Response(null, { status: 406, headers });
-    const selected = encoding === 'identity' ? original : original.encodings![encoding]!;
+    const selected = assetFile(parts, source.files);
+    if (!selected) return new Response(null, { status: 404, headers });
     const pathname = join(source.root, selected.path);
     const root = await realpath(source.root);
     const resolved = await realpath(pathname);
@@ -99,9 +77,8 @@ export async function createPopupAssetResponse(request: Request, parts: string[]
     // proves equivalent content without promising identical transfer bytes.
     const tagValue = `"${selected.sha256}"`;
     const etag = `W/${tagValue}`;
-    headers.set('Content-Type', original.contentType);
+    headers.set('Content-Type', selected.contentType);
     headers.set('Accept-Ranges', 'bytes');
-    if (encoding !== 'identity') headers.set('Content-Encoding', encoding);
     const matches = request.headers.get('if-none-match')?.split(',').some(value => {
       const tag = value.trim();
       return tag === '*' || tag.replace(/^W\//, '') === tagValue;
