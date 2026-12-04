@@ -5,9 +5,11 @@ const mocks = vi.hoisted(() => ({
   AOUAD_POPUP_ENABLED: true,
   AOUAD_POPUP_PUBLIC: false,
   auth: vi.fn(),
+  share: vi.fn(),
 }));
 
 vi.mock('./aouad-popup', () => mocks);
+vi.mock('./aouad-share.server', () => ({ hasAouadShareAccess: mocks.share }));
 vi.mock('@/lib/auth/admin', () => ({ getCurrentAdminAuthState: mocks.auth }));
 
 import { canViewAouadPopup, isAouadLocalPreviewEnabled } from './aouad-popup.server';
@@ -16,6 +18,7 @@ beforeEach(() => {
   mocks.AOUAD_POPUP_ENABLED = true;
   mocks.AOUAD_POPUP_PUBLIC = false;
   mocks.auth.mockReset().mockResolvedValue({ isStaff: false });
+  mocks.share.mockReset().mockResolvedValue(false);
   vi.stubEnv('NODE_ENV', 'production');
   vi.stubEnv('ICONS_AOUAD_LOCAL_PREVIEW', '');
 });
@@ -48,6 +51,19 @@ describe('AOUAD 프레젠테이션 서버 권한', () => {
     mocks.AOUAD_POPUP_PUBLIC = true;
     await expect(canViewAouadPopup()).resolves.toBe(true);
     expect(mocks.auth).not.toHaveBeenCalled();
+  });
+
+  it('비공개 동안 유효한 공유 링크 쿠키가 있으면 운영자 확인 없이 연다', async () => {
+    mocks.share.mockResolvedValue(true);
+    await expect(canViewAouadPopup()).resolves.toBe(true);
+    expect(mocks.auth).not.toHaveBeenCalled();
+  });
+
+  it('킬스위치는 공유 링크보다 우선한다', async () => {
+    mocks.AOUAD_POPUP_ENABLED = false;
+    mocks.share.mockResolvedValue(true);
+    await expect(canViewAouadPopup()).resolves.toBe(false);
+    expect(mocks.share).not.toHaveBeenCalled();
   });
 
   it('킬스위치는 공개·로컬 QA 설정보다 우선한다', async () => {

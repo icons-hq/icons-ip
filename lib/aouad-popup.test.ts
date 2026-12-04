@@ -1,8 +1,13 @@
 const { legacyOperatorAccessFixture } = await vi.hoisted(() => import('@/lib/admin/access.test-fixtures'));
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), shareCookie: undefined as string | undefined }));
 vi.mock('@/lib/auth/admin', () => ({ getCurrentAdminAuthState: mocks.auth }));
+vi.mock('next/headers', () => ({
+  cookies: async () => ({
+    get: (name: string) => (name === 'aouad_share' && mocks.shareCookie ? { value: mocks.shareCookie } : undefined),
+  }),
+}));
 
 import { AOUAD_POPUP_ENABLED, AOUAD_POPUP_PUBLIC } from './aouad-popup';
 import { canViewAouadPopup } from './aouad-popup.server';
@@ -12,6 +17,7 @@ import { canViewAouadPopup } from './aouad-popup.server';
    사이트맵에 이 경로가 없다는 것은 search-engines.test.ts가 잠근다. */
 beforeEach(() => {
   mocks.auth.mockReset().mockResolvedValue({ isStaff: false });
+  mocks.shareCookie = undefined;
   vi.stubEnv('NODE_ENV', 'production');
   vi.stubEnv('ICONS_AOUAD_LOCAL_PREVIEW', '');
 });
@@ -29,5 +35,11 @@ describe('AOUAD 시연 스위치 기본값', () => {
 
     mocks.auth.mockResolvedValue({ isStaff: true, operatorAccess: legacyOperatorAccessFixture() });
     await expect(canViewAouadPopup()).resolves.toBe(true);
+  });
+
+  it('맞지 않는 공유 링크 쿠키로는 열리지 않고 운영자 확인으로 넘어간다', async () => {
+    mocks.shareCookie = 'Abcdefghijklmnopqrstuv';
+    await expect(canViewAouadPopup()).resolves.toBe(false);
+    expect(mocks.auth).toHaveBeenCalledOnce();
   });
 });

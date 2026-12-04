@@ -8,11 +8,22 @@
 
 - 2026-12-01부터 기본값은 `AOUAD_POPUP_ENABLED=true`, `AOUAD_POPUP_PUBLIC=false`다(오픈 전 총점검 T1-F15 — 권리 확인 전 공개 중단). `platform.manage` 운영자(통합·주매니저)만 `/ip`와 GNB **POP-UP**(`/popups`) 제목 아래의 카드를 보고 `/ip/aouad`·`/games/hyosan-memories`에 들어가며, 전용 에셋 GET·HEAD·Range도 사용할 수 있다. 비로그인·일반 회원은 볼 수 없다 — 두 페이지 모두 404이고, 404의 탭 제목에도 캠페인·게임 이름이 실리지 않는다. Next.js의 스트리밍 응답은 HTTP 200일 수 있으므로 페이지 검증 때 상태 코드만 보지 않고 시연 본문·noindex와 본문의 `NEXT_HTTP_ERROR_FALLBACK;404`를 함께 확인한다.
 - 2026-12-03 관리자 진입점: `/ip` 디렉토리는 GNB에 없어 운영자도 주소를 직접 쳐야 들어갈 수 있었다. 운영자가 GNB의 POP-UP을 누르면 진행 중 팝업 목록(또는 빈 상태) 위에 같은 시연 카드가 보인다. 카드 마크업은 운영 권한 readback이 참일 때만 생기므로 서버 HTML·공유 캐시에는 없다.
-- 서버 페이지·에셋의 공통 게이트는 `lib/aouad-popup.server.ts`의 `canViewAouadPopup()`이다. 공개 모드에서는 인증 전에 통과하고, `AOUAD_POPUP_PUBLIC=false`인 비공개 모드에서만 `getCurrentAdminAuthState()`로 정지되지 않은 계정의 현재 `platform.manage` 권한을 확인한다. `profiles.role`의 staff/admin은 이 권한을 대신하지 않는다([ADR-0020](../adr/0020-store-manager-capabilities.md)). 디렉토리 카드는 같은 능력의 `has_operator_capability('platform.manage')` readback으로 노출하며 서버 검사를 대신하지 않는다.
+- 서버 페이지·에셋의 공통 게이트는 `lib/aouad-popup.server.ts`의 `canViewAouadPopup()`이다. 공개 모드에서는 인증 전에 통과하고, `AOUAD_POPUP_PUBLIC=false`인 비공개 모드에서는 유효한 공유 링크 쿠키(아래 '공유 링크')를 먼저 보고, 없으면 `getCurrentAdminAuthState()`로 정지되지 않은 계정의 현재 `platform.manage` 권한을 확인한다. `profiles.role`의 staff/admin은 이 권한을 대신하지 않는다([ADR-0020](../adr/0020-store-manager-capabilities.md)). 디렉토리 카드는 같은 능력의 `has_operator_capability('platform.manage')` readback으로 노출하며 서버 검사를 대신하지 않는다.
 - 공개 전환은 `lib/aouad-popup.ts`의 `AOUAD_POPUP_PUBLIC`을, 전체 회수는 `AOUAD_POPUP_ENABLED`를 변경한 뒤 같은 검증·배포 경로로 반영한다. 현재 공개 상태는 환경 변수로 우회하지 않으며, `AOUAD_POPUP_PUBLIC=false`로 되돌릴 때는 아래 비공개 접근 검증을 다시 적용한다.
 - 2026-09-10 PM이 현재 시연 스틸의 Netflix 검토용 공유에 대한 사용을 승인했다. 공개 모드는 페이지뿐 아니라 현재 시연의 이미지·영상도 익명으로 열며, `noindex`·캐시 지시자는 접근 통제가 아니다. 원본 권리 기록과 이번 시연 사용 승인 범위는 [모듈 README](../../components/online-popup/aouad/README.md#시연과-운영의-경계)에 구분해 둔다.
 - 페이지는 `force-dynamic`이고 `noindex, nofollow`다. 전용 화면의 ICONS 복귀 링크로 `/ip`에 돌아온다.
 - 이미지·영상·오디오·게임 JSON 229개는 `private/ip-popups/aouad/`에 둔다. 같은 URL의 `/ip-popups/aouad/[...asset]` Route Handler가 GET·HEAD마다 같은 공개·회수 스위치를 확인하므로 현재 공개 모드에서는 비로그인 요청도 통과한다. 비활성화·manifest 밖 경로·경로 탈출·symlink는 HTTP 404와 빈 본문으로 닫힌다. 정상 응답은 `private, max-age=0, must-revalidate, no-transform`와 manifest SHA 기반 약한 ETag를 제공하며 영상은 스트리밍과 단일 byte Range를 지원한다. 브라우저는 매번 재검증하고 같은 ETag면 본문 없는 304를 받는다. 권한·allowlist·realpath 검사는 조건부 응답보다 먼저 수행하므로 회수된 파일은 같은 ETag로 재요청해도 404와 `private, no-store, max-age=0`을 받는다. CDN 캐시는 금지한다. 에셋을 `public`으로 복사하면 Route Handler의 allowlist·경로 보호를 우회하므로 금지한다. 새 파일은 `asset-index.json`의 크기·SHA와 생성 이미지 manifest를 함께 갱신한다.
+
+## 공유 링크 — 2026-12-04
+
+IR 자료·제안서처럼 운영자 계정이 없는 사람에게 비공개 시연을 보여 줄 때 쓴다. 공개 스위치(`AOUAD_POPUP_PUBLIC`)는 그대로 닫아 둔다.
+
+- 링크는 `https://xsquare.kr/ip/aouad/share/<토큰>`이다. 열면 `app/ip/aouad/share/[token]/route.ts`가 토큰을 확인하고, 맞으면 HttpOnly·SameSite=Lax 출입 쿠키 `aouad_share`(production 빌드에서는 Secure)를 심은 뒤 `/ip/aouad`로 303 이동한다. 쿠키 수명은 7일이고 링크 만료 시각을 넘지 않는다 — 링크를 다시 열면 새로 심는다. 틀리거나 만료·회수된 토큰과 `AOUAD_POPUP_ENABLED=false`는 쿠키 없이 같은 주소로 보내 사이트의 404 화면(중립 제목)을 받게 한다 — Route Handler의 `notFound()`는 빈 본문이라 쓰지 않는다. 이동은 상대 주소(`Location: /ip/aouad`)다. 이동 응답은 `private, no-store`·`Referrer-Policy: no-referrer`·`X-Robots-Tag: noindex, nofollow`다.
+- 쿠키가 있는 브라우저는 `/ip/aouad`, 체험존 3D 게임, 전용 에셋을 로그인 없이 연다. `/games/hyosan-memories`는 경로 게이트를 지나도 기존 로그인·온보딩 확인을 그대로 거친다(시연 화면은 이 경로로 연결하지 않는다). POP-UP·`/ip` 카드는 운영 권한 readback이라 공유 링크 방문자에게는 보이지 않는다.
+- 토큰 원문은 저장소에 두지 않는다. `lib/aouad-share.server.ts`의 `AOUAD_SHARE_LINKS`에 용도(`label`)·SHA-256 해시·만료 시각만 둔다. 매 요청 쿠키의 토큰을 이 목록과 다시 대조하므로, 항목을 지우거나 만료 시각이 지나면 이미 쿠키를 받은 브라우저도 다음 요청부터 404다. 링크를 받은 사람이 다시 전달하면 그 사람도 열 수 있으므로 용도별로 따로 만들고 따로 회수한다.
+- 새 링크: `node -e 'const c=require("crypto");const t=c.randomBytes(16).toString("base64url");console.log(t, c.createHash("sha256").update(t).digest("hex"))'`로 토큰과 해시를 만들고, 해시와 만료 시각만 목록에 추가해 PR·배포한다. 토큰은 링크를 넣을 자료에만 적는다. 연장은 `expiresAt`만, 회수는 항목 삭제만 바꿔 같은 경로로 배포한다.
+- 현재 링크: `IR 자료(2026-12)` — 만료 2027-07-01 00:00(KST).
+- 확인: 새 시크릿 창에서 링크를 열면 시연 본문이 보이고, 같은 창에서 `/ip/aouad`를 다시 열어도 보인다. 다른 시크릿 창에서 `/ip/aouad`와 토큰 한 글자를 바꾼 링크는 404다.
 
 ## 로컬 시연
 
