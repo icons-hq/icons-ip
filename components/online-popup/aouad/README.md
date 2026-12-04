@@ -57,7 +57,7 @@
 
 ## 접근과 검증
 
-정본 경로는 `/ip/aouad`입니다. 2026-12-01부터 `AOUAD_POPUP_PUBLIC=false`인 비공개 모드라서 `platform.manage` 권한 운영자만 `/ip`의 프레젠테이션 카드와 직접 경로를 사용할 수 있습니다(오픈 전 총점검 T1-F15). 다시 공개하려면 `lib/aouad-popup.ts`의 코드 상수를 `AOUAD_POPUP_PUBLIC=true`로 바꾸고 배포합니다. 전체 회수도 `AOUAD_POPUP_ENABLED=false` 코드 변경과 배포가 필요합니다. 서버 공개·회수 스위치, 로컬 QA, 배포 후 확인 순서는 [시연 운영 가이드](../../../docs/runbooks/aouad-executive-demo.md)를 따릅니다. 공개 카탈로그에 가짜 IP나 굿즈 행을 추가하지 않습니다.
+정본 경로는 `/ip/aouad`입니다. 2026-12-01부터 `AOUAD_POPUP_PUBLIC=false`인 비공개 모드라서 `platform.manage` 권한 운영자만 `/ip`·POP-UP(`/popups`)의 프레젠테이션 카드와 직접 경로(`/ip/aouad`·`/games/hyosan-memories`)를 사용할 수 있습니다(오픈 전 총점검 T1-F15, POP-UP 카드와 게임 경로 게이트는 2026-12-03). 다시 공개하려면 `lib/aouad-popup.ts`의 코드 상수를 `AOUAD_POPUP_PUBLIC=true`로 바꾸고 배포합니다. 전체 회수도 `AOUAD_POPUP_ENABLED=false` 코드 변경과 배포가 필요합니다. 서버 공개·회수 스위치, 로컬 QA, 배포 후 확인 순서는 [시연 운영 가이드](../../../docs/runbooks/aouad-executive-demo.md)를 따릅니다. 공개 카탈로그에 가짜 IP나 굿즈 행을 추가하지 않습니다.
 
 에셋 229개는 `public` 밖에 보관하고 `/ip-popups/aouad/[...asset]`의 Node Route Handler가 화면과 동일한 공개·회수 스위치를 매 요청 확인합니다. 현재 공개 모드에서는 인증 없이 통과하지만, `asset-index.json`에 기록된 파일만 허용하고 GET·HEAD·영상 Range의 정상 응답은 `private, max-age=0, must-revalidate, no-transform`와 manifest SHA 기반 약한 ETag를 제공합니다. 매번 서버에 재검증하고 변경이 없으면 본문 없는 304를 반환합니다. 두 에셋 라우트는 `lib/popup-assets.server.ts`의 파일 검사·스트리밍과 보안 헤더를 공유하며 CDN 캐시는 허용하지 않습니다. 비활성화·잘못된 경로·경로 탈출·symlink는 ETag 검사보다 먼저 차단하며 오류 응답은 `private, no-store, max-age=0`을 유지합니다. 인증이 필요한 비공개 모드의 이미지는 Next 이미지 최적화 프록시를 거치지 않습니다. Vercel 출력 추적은 이 에셋 라우트에만 비공개 파일을 포함합니다. 저장 위치 변경 전후 229개 SHA가 일치하며, `provenance.json`은 원본 입력 경로 기록이므로 보존합니다.
 
