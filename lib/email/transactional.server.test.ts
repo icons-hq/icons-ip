@@ -22,7 +22,10 @@ const mocks = vi.hoisted(() => ({
   gift: false,
   giftRecipientEmail: 'recipient@example.com' as string | null,
   receipt: null as import('@/lib/checkout-transaction').CheckoutTransactionReceipt | null,
-  deliveryStatus: 'sent',
+  deliveryStatus: 'sent' as string | null,
+  deliveryStatusError: null as { message: string } | null,
+  /** 클레임을 못 받은 발송이 상태를 읽은 dedupe 키. */
+  deliveryStatusReads: [] as string[],
   order: null as Record<string, unknown> | null,
   orderError: null as { message: string } | null,
   items: [] as Record<string, unknown>[],
@@ -44,7 +47,14 @@ const POSTGREST_MAX_ROWS = 1000;
 vi.mock('../supabase/service', () => ({
   getServiceRoleConfig: () => ({ isConfigured: mocks.serviceConfigured }),
   createServiceClient: () => ({
-    rpc: mocks.rpc,
+    /* 클레임을 못 받은 발송의 상태 조회는 테스트별 rpc 대역과 따로 mocks.deliveryStatus를 돌려준다. */
+    rpc: (name: string, args?: Record<string, unknown>) => {
+      if (name !== 'service_email_delivery_status') return mocks.rpc(name, args);
+      mocks.deliveryStatusReads.push(String(args?.target_dedupe_key));
+      return Promise.resolve(mocks.deliveryStatusError
+        ? { data: null, error: mocks.deliveryStatusError }
+        : { data: mocks.deliveryStatus, error: null });
+    },
     from: (table: string) => {
       let after = '', limit = 500, profileId = '';
       let since: string | null = null, orderColumn = 'id', ascending = true, limited = false;
@@ -79,7 +89,10 @@ vi.mock('../supabase/service', () => ({
           if (table === 'goods') {
             return { data: mocks.goodError ? null : mocks.good, error: mocks.goodError };
           }
-          if (table === 'email_deliveries') return { data: {status: mocks.deliveryStatus}, error: null };
+          /* 운영과 같다: 이 테이블은 service role에도 revoke되어 있다(20260807130001). */
+          if (table === 'email_deliveries') {
+            return { data: null, error: { code: '42501', message: 'permission denied for table email_deliveries' } };
+          }
           return { data: profileId === 'gift-recipient' ? { email: mocks.giftRecipientEmail } : mocks.profile, error: null };
         },
       };
@@ -124,6 +137,7 @@ let errorLog: Mock<Console['error']>;
 beforeEach(() => {
   mocks.serviceConfigured = true;
   mocks.gift = false; mocks.giftRecipientEmail = 'recipient@example.com'; mocks.receipt = null; mocks.deliveryStatus = 'sent';
+  mocks.deliveryStatusError = null; mocks.deliveryStatusReads = [];
   mocks.providerConfigured = true;
   mocks.send.mockReset();
   mocks.send.mockResolvedValue({ status: 'sent' });
@@ -250,6 +264,23 @@ describe('sendOrderConfirmationEmail', () => {
     const result = await sendOrderConfirmationEmail(ORDER_ID);
 
     expect(result).toEqual({ status: 'skipped', reason: 'already_delivered' });
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(rpcCalls('complete_email_delivery')).toHaveLength(0);
+    /* 상태는 테이블 직접 조회(운영에서 permission denied)가 아니라 서비스 전용 RPC로, 클레임과 같은 키로 읽는다. */
+    expect(mocks.deliveryStatusReads).toEqual([rpcCalls('claim_email_delivery')[0][1].target_dedupe_key]);
+  });
+
+  it('클레임을 못 받았는데 상태를 읽지 못하거나 재시도 상한이면 결과를 모른다고 남긴다', async () => {
+    mocks.rpc.mockImplementation(async (name: string) => (
+      name === 'claim_email_delivery' ? { data: false, error: null } : { data: null, error: null }
+    ));
+
+    mocks.deliveryStatusError = { message: 'boom' };
+    expect(await sendOrderConfirmationEmail(ORDER_ID)).toEqual({ status: 'failed', error: 'delivery_outcome_unknown' });
+
+    mocks.deliveryStatusError = null; mocks.deliveryStatus = 'failed';
+    expect(await sendOrderConfirmationEmail(ORDER_ID)).toEqual({ status: 'failed', error: 'delivery_outcome_unknown' });
+
     expect(mocks.send).not.toHaveBeenCalled();
     expect(rpcCalls('complete_email_delivery')).toHaveLength(0);
   });

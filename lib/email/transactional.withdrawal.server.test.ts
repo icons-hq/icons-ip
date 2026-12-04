@@ -20,11 +20,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../supabase/service', () => ({
   getServiceRoleConfig: () => ({ isConfigured: mocks.serviceConfigured }),
   createServiceClient: () => ({
-    rpc: mocks.rpc,
-    from: (table: string) => ({
+    /* 클레임을 못 받은 발송의 상태는 서비스 전용 RPC로 읽는다. 테스트별 rpc 대역과 따로 mocks.deliveryStatus를 돌려준다. */
+    rpc: (name: string, args?: Record<string, unknown>) => (name === 'service_email_delivery_status'
+      ? Promise.resolve({ data: mocks.deliveryStatus, error: null })
+      : mocks.rpc(name, args)),
+    /* 운영과 같다: email_deliveries 테이블은 service role에도 revoke되어 있다(20260807130001). */
+    from: () => ({
       select: () => ({
         eq: () => ({
-          maybeSingle: async () => ({ data: table === 'email_deliveries' && mocks.deliveryStatus ? { status: mocks.deliveryStatus } : null, error: null }),
+          maybeSingle: async () => ({ data: null, error: { code: '42501', message: 'permission denied' } }),
         }),
       }),
     }),

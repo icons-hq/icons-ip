@@ -166,6 +166,12 @@ provider callback replay와 known-only Toss webhook 재전달이 겹쳐도 legac
 응답이 유실돼 `pending`으로 남은 클레임은 10분(`target_retry_after`) 뒤에 다시 잡을 수 있어,
 한 번의 사고로 메일이 영구히 막히지 않는다.
 
+클레임을 받지 못한 호출자(`false`)는 `service_email_delivery_status(dedupe_key)`로 그 행의 상태
+한 칸만 읽어 `sent`면 "이미 보냄"(`already_delivered`), `pending`이면 "보내는 중"
+(`delivery_in_progress`)으로 돌려준다. 그 밖(`failed` 재시도 상한·조회 실패)은 "결과 모름"
+(`delivery_outcome_unknown`)이다. 출고 메일 작업은 이 구분으로 완료·재시도·확인 필요를 가르고,
+탈퇴 완료 안내는 "이미 보냄"일 때만 끝난 것으로 기록한다.
+
 ### 금액 표기
 
 주문 확인 메일은 계약내용 서면이라 금액 줄의 합이 총 결제금액과 맞아야 한다. 메일은 주문
@@ -286,6 +292,7 @@ SPF·DKIM만으로는 수신 측 정책이 없다. 리포트부터 받는 정책
 |---|---|---|
 | `admin_search_email_deliveries(p_status, p_limit, p_offset)` | `authenticated` (내부에서 `is_staff()`) | 상태별 발송 이력 조회. 앱은 `lib/email/deliveries.server.ts`로 부른다 |
 | `admin_request_email_resend(p_dedupe_key)` | `authenticated` (내부에서 `is_staff()`) | 재발송 게이트. 통과하면 `audit_log`에 `admin.email_delivery.resend_requested`를 남기고 템플릿 이름을 돌려준다 |
+| `service_email_delivery_status(target_dedupe_key)` | `service_role` | 클레임을 못 받은 발송 훅이 상태(`sent`·`pending`·`failed`·없음) 한 칸만 읽는다. 받는 사람·제목은 내보내지 않는다 |
 
 재발송이 멱등을 깨지 않는 이유는 두 겹이다. `admin_request_email_resend`가 이미 `sent`인
 건을 거절하고, 통과하더라도 실제 발송은 `claim_email_delivery`를 다시 잡는 기존 훅이 한다.
